@@ -10,6 +10,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
+from pyramid_model_receipts import verified_run
+from pyramid_stage_runner import checks_after_commit
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_files import project_paths, project_lock, load_json, write_json, utc_now, parse_time, _handoff_identifier
 from pyramid_storage import load_project, load_assurance_bundle, implementation_frontier, commit_event
 from pyramid_publication import compile_project, _compile_project_locked
@@ -413,6 +416,7 @@ def update_task(
     expected_guard: str | None = None,
     *,
     ports: TaskPorts | None = None,
+    check_context_bytes: int = DEFAULT_CONTEXT_BYTES,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if status not in {"implemented", "blocked", "at-risk", "clear", "release"}:
@@ -443,11 +447,15 @@ def update_task(
         scope_drift: list[str] = []
         assurance_invalidated: list[str] = []
         stale_inspections: list[str] = []
+        model_run = {}
         if status == "implemented":
             if item["execution"] != "working":
                 raise PyramidError(f"{nid} must be working before it can be implemented")
             if result is None:
                 raise PyramidError("implemented requires --result agent-result-v1 JSON")
+            if "model_policy" in plan:
+                guard = task_mutation_guard(plan, state, nid, baseline, assurance)
+                model_run = verified_run(paths, plan, "work", result, nodes[nid], guard)
             result = _normalize_proofs(paths, plan, state, nid, result)
             errors = _validate_agent_result(result, nodes[nid])
             if errors:
@@ -507,6 +515,7 @@ def update_task(
             after=copy.deepcopy(item),
             payload={
                 "reason": reason,
+                **model_run,
                 "result": result,
                 "scope_drift": scope_drift,
                 "assurance_invalidated": assurance_invalidated,
@@ -517,7 +526,7 @@ def update_task(
     paths, plan, state = ports.read_project(project)
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier = implementation_frontier(paths)
-    return {
+    response = {
         "status": status,
         "event": event,
         "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
@@ -525,6 +534,9 @@ def update_task(
         "assurance_invalidated": assurance_invalidated,
         "stale_inspections": stale_inspections,
     }
+    if model_run and status == "implemented":
+        response["stage_checks"] = checks_after_commit(project, event, nid, check_context_bytes)
+    return response
 
 
 def audit_node(
@@ -561,6 +573,10 @@ def audit_node(
             )
         else:
             check_expected_version(plan, state, expected_version)
+        model_run = {}
+        if "model_policy" in plan:
+            guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
+            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
         if result_value == "pass":
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)
             prerequisite_errors = _audit_prerequisite_errors(plan, state, nodes[nid])
@@ -614,6 +630,7 @@ def audit_node(
             before=before,
             after=copy.deepcopy(item),
             payload={
+                **model_run,
                 "audit": evidence,
                 "invalidated": invalidated,
                 "stale_inspections": stale_inspections,
@@ -630,6 +647,8 @@ def audit_node(
         "invalidated": invalidated,
         "stale_inspections": stale_inspections,
     }
+    if model_run and result_value == "pass":
+        response["stage_checks"] = checks_after_commit(project, event)
     if result_value == "pass" and nid == plan["intent"]["id"]:
         response["next_action"] = "close"
     return response

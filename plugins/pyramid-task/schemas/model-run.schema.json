@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Verified Pyramid model run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "binding",
+    "output_sha256",
+    "observation"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-model-run-v1"
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "role",
+        "model",
+        "operation",
+        "plan_id",
+        "policy_sha256",
+        "node",
+        "guard"
+      ],
+      "properties": {
+        "host": {
+          "enum": [
+            "codex",
+            "claude"
+          ]
+        },
+        "role": {
+          "enum": [
+            "plan",
+            "execute",
+            "check",
+            "advise"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "enum": [
+            "plan",
+            "replan",
+            "expand",
+            "work",
+            "audit",
+            "advise",
+            "review"
+          ]
+        },
+        "plan_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guard": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolved": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "host": {
+                "const": "claude"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "resolved"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "resolved"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "output_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested",
+        "effective",
+        "session",
+        "turn"
+      ],
+      "properties": {
+        "requested": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effective": {
+          "type": "string",
+          "minLength": 1
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "turn": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "continuation_notes": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 400,
+        "pattern": "\\S"
+      }
+    },
+    "context_recovery": {
+      "type": "object", "additionalProperties": false,
+      "required": ["request", "observation", "base_context_sha256", "excerpt_sha256", "excerpt_bytes"],
+      "properties": {
+        "request": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "source", "sha256"],
+          "oneOf": [{"required": ["index"]}, {"required": ["key"]}],
+          "properties": {
+            "status": {"const": "needs_context"},
+            "source": {"type": "string", "minLength": 1},
+            "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "index": {"type": "integer", "minimum": 0},
+            "key": {"type": "string"}
+          }
+        },
+        "observation": {"$ref": "#/properties/observation"},
+        "base_context_sha256": {"$ref": "#/properties/stage_context_sha256"},
+        "excerpt_sha256": {"$ref": "#/properties/stage_context_sha256"},
+        "excerpt_bytes": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    },
+    "stage_context_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

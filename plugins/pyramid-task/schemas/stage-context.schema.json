@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/stage-context.schema.json",
+  "title": "Context delivered to a Pyramid stage worker",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "role", "operation", "node", "plan_id", "revision", "guard", "background"],
+  "properties": {
+    "schema": {"const": "pyramid-stage-context-v1"},
+    "operation": {"enum": ["plan", "work", "replan", "expand", "audit", "advise", "review"]},
+    "role": {"enum": ["plan", "execute", "check", "advise"]},
+    "node": {"type": ["string", "null"]},
+    "plan_id": {"type": ["string", "null"]},
+    "revision": {"type": ["integer", "null"]},
+    "guard": {"type": ["string", "null"]},
+    "intent": {"type": "object"},
+    "task": {"type": "object"},
+    "decisions": {"type": "array", "items": {"type": "object"}},
+    "contradictions": {"type": "array", "items": {"type": "object"}},
+    "assurance": {"type": "object"},
+    "target_contract": {"type": "object"},
+    "incident_edges": {"type": "array", "items": {"type": "object"}},
+    "current_plan": {"type": "object"},
+    "nodes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["execution", "verification", "health", "title"]
+      }
+    },
+    "audit_blockers": {"type": "array", "items": {"type": "string"}},
+    "last_handoff": {"type": "object", "required": ["source", "recommended_first_action", "accepted_stale_drift"]},
+    "worker_notes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["operation", "output_sha256", "notes"],
+        "properties": {
+          "operation": {"enum": ["advise", "review", "work"]},
+          "output_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "notes": {"type": "array", "maxItems": 6, "items": {"type": "string", "minLength": 1, "maxLength": 400}}
+        }
+      }
+    },
+    "resolved_context": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "sha256", "value"],
+      "oneOf": [{"required": ["index"]}, {"required": ["key"]}],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "index": {"type": "integer", "minimum": 0},
+        "key": {"type": "string"},
+        "value": {}
+      }
+    },
+    "background": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["source", "sha256"],
+        "properties": {
+          "source": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "value": {}
+        }
+      }
+    }
+  },
+  "if": {"properties": {"operation": {"const": "plan"}}},
+  "then": {"properties": {"plan_id": {"type": "null"}, "node": {"type": "null"}, "guard": {"type": "null"}}},
+  "else": {
+    "required": ["worker_notes", "nodes"],
+    "properties": {"plan_id": {"type": "string"}, "guard": {"type": "string"}, "revision": {"type": "integer"}}
+  }
+}

@@ -1,0 +1,108 @@
+"""Bind accepted host outputs to the active intent, operation and scoped guard."""
+from pyramid_errors import PyramidError
+from pyramid_files import load_json, write_json
+from pyramid_model_policy import route
+from pyramid_state import canonical_sha256
+
+
+def run_binding(plan, operation, node=None, guard=None):
+    return {
+        **route(plan["model_policy"], operation, node),
+        "operation": operation,
+        "plan_id": plan["plan_id"],
+        "policy_sha256": canonical_sha256(plan["model_policy"]),
+        "node": node["id"] if node else None,
+        "guard": guard,
+    }
+
+
+def receipt_path(paths, binding, digest):
+    key = canonical_sha256([binding, digest])
+    return paths["meta"] / "model-runs" / (key + ".json")
+
+
+def policy_marker(paths, plan_id):
+    return paths["meta"] / "model-runs" / ("intent-" + canonical_sha256(plan_id) + ".json")
+
+
+def check_observation(binding, observed):
+    if not isinstance(observed, dict) or not all(isinstance(observed.get(k), str) and observed[k]
+            for k in ("session", "turn", "effective", "requested")):
+        raise PyramidError("Incomplete model host observation")
+    requested = binding["model"]
+    if observed["requested"] != requested:
+        raise PyramidError("Host observation belongs to another requested model")
+    if binding["host"] == "codex" and observed["effective"] != requested:
+        raise PyramidError("Codex effective model differs from the selection")
+    if binding["host"] == "claude" and observed["effective"] != binding["resolved"].removesuffix("[1m]"):
+        raise PyramidError("Claude effective model differs from the selection")
+
+
+def notes_path(paths, binding):
+    return paths["meta"] / "model-runs" / "notes" / (canonical_sha256(binding) + ".json")
+
+
+def current_worker_notes(paths, plan, nid, guard):
+    """Only verified, same-scope intermediate findings can cross a worker boundary."""
+    node = next((n for n in plan["nodes"] if n["id"] == nid), None)
+    notes = []
+    for operation in (("advise", "review", "work") if node else ("advise", "review")):
+        binding = run_binding(plan, operation, node, guard)
+        path = notes_path(paths, binding)
+        if not path.exists():
+            continue
+        saved = load_json(path)
+        digest = saved.get("output_sha256")
+        if saved.get("binding") != binding or not isinstance(digest, str):
+            raise PyramidError("Stage notes do not match their verified model run")
+        record = load_json(receipt_path(paths, binding, digest))
+        if (record.get("binding") != binding or record.get("output_sha256") != digest or
+                not isinstance(record.get("continuation_notes"), list) or
+                record["continuation_notes"] != saved.get("continuation_notes")):
+            raise PyramidError("Stage notes do not match their verified model run")
+        check_observation(binding, record.get("observation"))
+        notes.append({"operation": operation, "output_sha256": digest, "notes": record["continuation_notes"]})
+    return notes
+
+
+def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None):
+    check_observation(binding, observation)
+    if binding["operation"] == "plan":
+        # The caller holds the project lock. Keep retries on the original choices
+        # and detect a stripped policy even before the first canonical plan exists.
+        marker = policy_marker(paths, binding["plan_id"])
+        policy = output["model_policy"]
+        if marker.exists() and load_json(marker) != policy:
+            raise PyramidError("The model selections for this intent have already been confirmed")
+        write_json(marker, policy)
+    digest = canonical_sha256(output)
+    record = {"schema": "pyramid-model-run-v1", "binding": binding,
+              "output_sha256": digest, "observation": observation}
+    if stage_context_sha256 is not None:
+        record["stage_context_sha256"] = stage_context_sha256
+    if recovery is not None:
+        record["context_recovery"] = recovery
+    if notes is not None:
+        record["continuation_notes"] = notes
+    write_json(receipt_path(paths, binding, digest), record)
+    return record
+
+
+def verified_run(paths, plan, operation, output, node=None, guard=None):
+    if operation == "plan":
+        marker = policy_marker(paths, plan["plan_id"])
+        if marker.exists() and load_json(marker) != plan.get("model_policy"):
+            raise PyramidError("The candidate must preserve its confirmed model selections")
+    if "model_policy" not in plan:
+        return {}
+    binding = run_binding(plan, operation, node, guard)
+    digest = canonical_sha256(output)
+    path = receipt_path(paths, binding, digest)
+    if not path.is_file():
+        raise PyramidError(f"Missing verified {binding['role']} output. Run models run --operation {operation} with the current packet.")
+    record = load_json(path)
+    if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
+            or record.get("output_sha256") != digest):
+        raise PyramidError("Model run receipt does not match the selected model and output")
+    check_observation(binding, record.get("observation"))
+    return {"model_run": record}

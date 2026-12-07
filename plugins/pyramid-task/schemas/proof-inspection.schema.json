@@ -497,6 +497,17 @@
         "schema": {
           "const": "pyramid-audit-readiness-summary-v1"
         },
+        "model_route": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["host", "role", "model"],
+          "properties": {
+            "host": {"enum": ["codex", "claude"]},
+            "role": {"const": "check"},
+            "model": {"type": "string", "minLength": 1},
+            "resolved": {"type": "string", "minLength": 1}
+          }
+        },
         "target": {
           "type": "string"
         },

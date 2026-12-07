@@ -5,6 +5,7 @@ No project I/O or current clock. Existing state defaulting by guard/lifecycle
 rules is preserved; the publication layer remains responsible for file writes.
 """
 from __future__ import annotations
+from pyramid_model_policy import route
 import copy
 import re
 from collections import defaultdict, deque
@@ -120,6 +121,9 @@ def task_packet(
             ),
         },
     }
+    if 'model_policy' in plan:
+        packet['model_route'] = route(plan['model_policy'], 'work', node)
+        packet['audit_model_route'] = route(plan['model_policy'], 'audit', node)
     packet["mutation_guard"] = packet["mutation_guards"]["task"]
     if plan.get("schema_version") == 2 and node["selection"] == "primary":
         packet["required_evidence"] = [

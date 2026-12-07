@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from typing import Any, Iterable
 
+from pyramid_model_policy import policy_errors
 from pyramid_graph import (
     AUDIT_BLOCKING, EDGE_TYPES, EXECUTABLE_KINDS, ID_PATTERN, NODE_KINDS,
     SELECTIONS, START_BLOCKING,
@@ -346,6 +347,8 @@ def _validate_plan_joint_gates(edges, node_map, primary_ids, contributing_childr
 
 def validate_plan(plan: dict[str, Any]) -> list[str]:
     errors: list[str] = []
+    if 'model_policy' in plan:
+        errors.extend(policy_errors(plan['model_policy']))
     required_top = {
         "schema_version",
         "plan_id",

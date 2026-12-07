@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Results of dispatching pending Check workers",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["node", "status"],
+    "properties": {
+      "node": {"type": ["string", "null"]},
+      "status": {"enum": ["running", "waiting", "ready", "retryable", "superseded"]},
+      "blockers": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+      "output": {"type": "string", "minLength": 1},
+      "model_run": {"type": "object", "required": ["schema", "binding", "observation", "output_sha256"]},
+      "reason": {"type": "string"}
+    },
+    "allOf": [
+      {"if": {"properties": {"status": {"const": "ready"}}}, "then": {"required": ["output", "model_run"]}},
+      {"if": {"properties": {"status": {"const": "waiting"}}}, "then": {"required": ["blockers"]}},
+      {"if": {"properties": {"status": {"const": "retryable"}}}, "then": {"required": ["reason"]}}
+    ]
+  }
+}

@@ -22,6 +22,51 @@
         2
       ]
     },
+    "model_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "roles"
+      ],
+      "properties": {
+        "host": {
+          "enum": [
+            "codex",
+            "claude"
+          ]
+        },
+        "roles": {
+          "$ref": "#/$defs/modelRoles"
+        },
+        "resolved": {
+          "$ref": "#/$defs/modelRoles"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "host": {
+                "const": "claude"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "resolved"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "resolved"
+              ]
+            }
+          }
+        }
+      ]
+    },
     "plan_id": {
       "type": "string",
       "minLength": 1
@@ -64,6 +109,34 @@
     }
   },
   "$defs": {
+    "modelRoles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan",
+        "execute",
+        "check",
+        "advise"
+      ],
+      "properties": {
+        "plan": {
+          "type": "string",
+          "pattern": "^\\S(?:.*\\S)?$"
+        },
+        "execute": {
+          "type": "string",
+          "pattern": "^\\S(?:.*\\S)?$"
+        },
+        "check": {
+          "type": "string",
+          "pattern": "^\\S(?:.*\\S)?$"
+        },
+        "advise": {
+          "type": "string",
+          "pattern": "^\\S(?:.*\\S)?$"
+        }
+      }
+    },
     "id": {
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9-]*$"

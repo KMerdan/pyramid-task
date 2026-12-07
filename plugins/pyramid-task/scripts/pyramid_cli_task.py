@@ -1,6 +1,7 @@
 """task CLI family; existing parser order and operation branches."""
 from __future__ import annotations
 from pyramid_errors import PyramidError
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_cli_options import add_json
 from pyramid_cli_options import add_project
 from pyramid_cli_options import add_scoped_guard
@@ -54,6 +55,8 @@ def add_initial_commands(sub):
     update.add_argument("--status", required=True, choices=["implemented", "blocked", "at-risk", "clear", "release"])
     update.add_argument("--reason")
     update.add_argument("--result")
+    update.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
+                        help="UTF-8 byte budget for the automatic Check worker")
     add_version(update)
     add_scoped_guard(update)
     add_json(update)
@@ -136,6 +139,7 @@ def run_task(args):
                 args.status,
                 reason=args.reason,
                 result_path=args.result,
+                check_context_bytes=args.context_bytes,
                 expected_version=expected_guard(args),
                 expected_guard=args.expected_guard,
             ), 0

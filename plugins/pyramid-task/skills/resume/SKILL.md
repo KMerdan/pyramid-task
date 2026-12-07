@@ -5,6 +5,8 @@ description: Resume a paused Pyramid Task V3 executable node from its canonical 
 
 # Resume a Pyramid Task
 
+When the resumed packet includes `model_route`, dispatch through `../../references/model-routing.md`. The stage context carries the recorded handoff and any accepted stale drift. Supply fresh observations from the resumed worktree.
+
 Read `../../references/handoff-contract.md`. Load `../../references/agent-contracts.md` only for ownership edge cases, `../../references/brownfield-assurance.md` only when drift includes assurance, and `../../references/lifecycle-contract.md` only if the plan is inactive.
 
 If the packet has `harness`, follow `../../references/development-harness.md` for collection/reuse. Re-establish candidate and fixture/process identity from the handoff, then query `inspect --harness <node>` before new checks. Do not assume a browser/server session or screenshot remains current after a pause.

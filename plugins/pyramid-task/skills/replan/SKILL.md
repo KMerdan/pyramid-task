@@ -5,6 +5,8 @@ description: Revise a Pyramid Task V3 plan when evidence changes its path, topol
 
 # Replan a Pyramid Task Path
 
+Use the intent’s Plan selection through `../../references/model-routing.md` for a routed replan candidate. Preserve the four confirmed choices.
+
 For additive file/context discoveries inside an unchanged owned task, first read only `../../references/task-amendments.md` and use `amend` if eligible. Do not load the full planning references or regenerate the plan for that path.
 
 For a semantic or topology replan, read `../../references/graph-contract.md` and `../../references/plan-refinement.md`. Load `../../references/pathfinder-workflow.md` only for a changed path or load-bearing uncertainty; `../../references/demonstrable-increments.md` for changed increment/composition boundaries; `../../references/agent-contracts.md` for changed packet/result details; `../../references/brownfield-assurance.md` in brownfield mode; and `../../references/lifecycle-contract.md` when the plan is inactive. Reuse current references already in context.

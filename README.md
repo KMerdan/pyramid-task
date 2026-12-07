@@ -7,13 +7,13 @@
 
 Pyramid Task turns a software intent into an evidence-backed ladder of demonstrable increments and an execution graph for reaching them. In an existing repository, it also maintains a change-assurance case: what exists, what a task may affect, which evidence remains fresh, and whether the completed branches actually establish a runnable or otherwise usable outcome.
 
-Version 4.3.1 repairs live startup publication races and bounded best-effort usage recording. It retains the lean proof inspection and workflow guidance introduced in 4.3.0. V3 acceptance and event protocols remain unchanged. See the [release scope and qualification](docs/releases/4.3.1.md).
+Version 4.4.0 routes planning, execution, verification and advice to models you select once per intent in Codex or Claude Code. Each worker receives the task context for its operation. [Release notes](docs/releases/4.4.0.md)
 
 Version 4.2.2 supports a hash-bound greenfield-to-brownfield successor through `new-intent --mode brownfield`. Preview and apply honor the explicit mode, preserve the old archive/history, and initialize incomplete assurance for normal assess/impact. `auto` still inherits an existing project's mode; brownfield-to-greenfield requests are refused. See the [transition contract](plugins/pyramid-task/references/new-intent-contract.md#project-mode) and [release qualification](docs/releases/4.2.2.md).
 
 The inherited 4.2.1 runtime separates rules, storage, publication, commands, queries and viewer resources into explicit modules while preserving public CLI/API and canonical contracts. Skill entry guidance keeps helper selection criteria visible and routes detailed reading by need. See its [qualification](docs/releases/4.2.1.md) and [runtime navigation](docs/runtime-navigation.md). Static source measurements do not establish agent token or speed savings.
 
-The inherited 4.2 proof analysis inspects producer input footprint, declared write overlap, current proof blockers and reusable evidence. Dependency facts cover JS, JSX, TS, TSX and Rust through Python by default, without discovering or requiring ast-grep. Explicit optional AST extraction remains available. Analysis never changes proof inputs or waives checks. The project format remains V3, with 17 skills and 26 CLI commands. Codex and Claude Code share the same `main` source package.
+The inherited 4.2 proof analysis inspects producer input footprint, declared write overlap, current proof blockers and reusable evidence. Dependency facts cover JS, JSX, TS, TSX and Rust through Python by default, without discovering or requiring ast-grep. Explicit optional AST extraction remains available. Analysis never changes proof inputs or waives checks. Pyramid uses project format V3. Codex and Claude Code share the same `main` source package.
 
 [4.2 qualification](docs/planning/proof-efficiency/qualification-4.2.md) records measured no-tool and optional AST results. The small fresh Rust pilot has 50% file-resolution recall; no automatic input removal or end-to-end speedup is qualified. Publishing a version does not update existing installations or migrate plans.
 
@@ -120,6 +120,21 @@ See the [development harness contract](plugins/pyramid-task/references/developme
 Pyramid Task separates agent guidance from runtime enforcement. Specialized skills help agents choose the right workflow and produce bounded task or audit artifacts; the Python runtime validates every transition, maintains canonical `.pyramid` state, records immutable events, and regenerates disposable projections.
 
 [![Pyramid Task logical workflow architecture](docs/images/pyramid-task-logical-workflow.svg)](docs/images/pyramid-task-logical-workflow.svg)
+
+### How a task changes models
+
+At intent creation, Pyramid reads the current host’s catalog and presents **Plan, Execute, Check and Advise together**. Accept the four suggestions or change any of them. The choices belong to the intent. The operation determines which choice to use each time a task needs reasoning.
+
+| Role | When Pyramid uses it |
+| --- | --- |
+| Plan | Create or revise the plan, expand a task, or work on a contract. |
+| Execute | Implement, integrate, or carry out a risk control, including a repair after a failed check. |
+| Check | Work on an audit node, audit any node, or review a draft. |
+| Advise | Investigate a research node or answer an advisory question. |
+
+For example, suppose you choose Astra for Plan and Check and Sol for Execute and Advise. Plan uses Astra to define a task and its acceptance criteria. Claiming that task records ownership without calling a model. Sol then receives the task scope and dependencies. Once its implementation is accepted and proof prerequisites are ready, Pyramid launches Astra with the changes, check results and proof references. The coordinator submits Astra’s verdict through the guarded audit command. If the audit fails, the next repair on that same task goes back to Sol with the failed checks and recommended action.
+
+The coordinator stays in its original chat. Pyramid invokes a fresh worker on the chosen host and verifies its model before accepting a routed result. Each worker starts with a new stage packet. When a background record exceeds the byte budget, the packet carries a source and digest. A worker that needs a missing detail can request one verified excerpt and retry within the same budget. Preview a packet with `models context`. [Dispatch sequence and recovery](docs/architecture.md#stage-dispatch-and-memory) · [Command reference](plugins/pyramid-task/references/model-routing.md)
 
 | Layer | Canonical purpose | Agent-loading behavior |
 | --- | --- | --- |
@@ -263,7 +278,7 @@ python3 plugins/pyramid-task/scripts/pyramid.py inspect --usage --usage-days 30 
 python3 plugins/pyramid-task/scripts/pyramid.py inspect --usage --usage-days 30 --full --json
 ```
 
-No project is required. The report includes every CLI command, including zero-count commands; compact zero-count rows omit redundant outcome/cost fields. Reading it does not create or update counters. This adds no new skill or top-level command: the current source has 17 skills and 26 CLI commands after removing `upgrade`. Recorded counts for older removed commands remain visible as history, not available operations.
+No project is required. The report includes every CLI command, including zero-count commands; compact zero-count rows omit redundant outcome/cost fields. Reading it does not create or update counters. The runtime lists 27 top-level commands, including `models`. Recorded counts for older removed commands remain visible as history, not available operations.
 
 The shared default store is `~/.local/state/pyramid-task/usage.sqlite3` (`$XDG_STATE_HOME/pyramid-task/usage.sqlite3` when configured). Codex and Claude Code aggregate into the same store when they share this location. Use an absolute `PYRAMID_USAGE_DIR` to choose another directory, or `PYRAMID_USAGE=off` to disable collection while retaining readable prior counts. The store is separate from project `.pyramid` artifacts and versioned plugin caches, so project cleanup and plugin updates do not reset it. It is machine-local, not synchronized across devices.
 
@@ -434,7 +449,7 @@ Both examples register the GitHub repository, so marketplace refreshes can fetch
 
 ## Recommended workflow
 
-1. Establish the current demonstrable baseline, define the smallest honest increment ladder, and create the intent graph. Existing repositories default to brownfield mode.
+1. Choose the four role models together. Use the selected planner to establish the current demonstrable baseline, define the smallest honest increment ladder, and create the intent graph. Existing repositories default to brownfield mode.
 2. Assess the system baseline and map change impact before relying on brownfield audits.
 3. Inspect the compact ready frontier; derive one conflict-safe parallel group when multiple agent slots are available.
 4. Claim each selected task with its scoped guard, give graph workers exact packets first, then use spare slots for bounded snapshot-safe helpers.
@@ -568,6 +583,8 @@ tools/validate_repository.py           Repository-level contract validation
 ```
 
 ## Development
+
+For 4.4.0, use the [runtime navigation](docs/runtime-navigation.md) to locate model selection, host dispatch, context packing and receipt tests.
 
 Version 4.3.1 repairs live startup publication races and usage lock
 handling. Usage initialization writes the schema only for version-zero databases;

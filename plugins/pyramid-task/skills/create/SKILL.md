@@ -5,6 +5,8 @@ description: Create the first Pyramid Task V3 plan from an intent or proposal, w
 
 # Create a Pyramid Task Plan
 
+Before drafting a fresh intent, follow `../../references/model-routing.md`. Show the host’s live Plan, Execute, Check and Advise choices together once. Dispatch planning with the confirmed policy and use its verified candidate throughout review and creation. Reuse selections already made by new-intent.
+
 Create a plan only after the intended final state is clear enough to test. Begin with the current demonstrable baseline and the smallest honest ladder of usable states to that intent, then decompose the ladder into a claim-and-evidence task pyramid.
 
 Read `../../references/development-harness.md` while defining proof. Create schema-2 plans with minimal outcome-scoped external, internal and applicable visual observations; reuse current tools and checks and add only missing capability before acceptance. Use `../../assets/example-harness-plan.json` for the current contract; the schema-1 example covers unbound verification within V3, not V2 project support.

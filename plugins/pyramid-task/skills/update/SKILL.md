@@ -5,6 +5,8 @@ description: Record progress, blockers, risk, release, or implementation complet
 
 # Update a Pyramid Task
 
+For a routed intent, submit the exact work result emitted by the dispatcher in `../../references/model-routing.md`. Send new proof or corrections back to the selected worker before submission. After implementation, inspect `stage_checks` and use the ready Check candidate for audit.
+
 Read `../../references/agent-contracts.md` when constructing a result or resolving a contract question, not for a simple health/release update with a current packet. Load `../../references/brownfield-assurance.md` only when reporting changed assets or drift, and `../../references/lifecycle-contract.md` only if the plan is inactive.
 
 When submitting harness evidence, follow `../../references/development-harness.md`: submit performed observations and hashed artifacts or valid run references with the existing result. Reuse the contract already in context; a health/release update does not require another harness read or test run. Never refresh a pre-run fingerprint after checking to disguise changed inputs. Stage evidence outside `.pyramid`; the update imports it. Keep failed/unperformed checks visible. After a relevant failure, record its candidate/environment, affected check and evidence-based disposition in existing result checks/risks or a finding/handoff before selecting an older RUN. Unexplained failure stays blocked or at risk; a valid RUN does not resolve it.

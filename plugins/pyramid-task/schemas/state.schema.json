@@ -5,8 +5,14 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "graph_version", "created_at", "updated_at", "lifecycle", "nodes"],
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": 2}}},
+    "then": {"required": ["model_policy_sha256"]},
+    "else": {"not": {"required": ["model_policy_sha256"]}}
+  }],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"enum": [1, 2]},
+    "model_policy_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "graph_version": {"type": "integer", "minimum": 1},
     "context_id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},
     "created_at": {"type": "string"},

@@ -5,6 +5,8 @@ description: Verify a Pyramid Task V3 task, composition or increment gate, outco
 
 # Audit a Pyramid Task
 
+Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.
+
 Route command usage audits to `pyramid-task:inspect`; they do not verify task evidence or change graph state.
 
 Read `../../references/agent-contracts.md` for audit-result rules. Load `../../references/demonstrable-increments.md` for an increment outcome or gate, `../../references/graph-contract.md` only for composition or parent claims, `../../references/brownfield-assurance.md` only when the packet has assurance context, and `../../references/lifecycle-contract.md` only when auditing closure or inactive work.

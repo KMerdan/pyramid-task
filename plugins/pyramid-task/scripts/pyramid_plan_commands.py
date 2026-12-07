@@ -7,6 +7,8 @@ from pathlib import Path
 from pyramid_assurance_contracts import PROJECT_FORMAT_VERSION
 from pyramid_change_io import _invalidate_assurance_for_change
 from pyramid_errors import PyramidError
+from pyramid_model_receipts import verified_run
+from pyramid_state import task_mutation_guard
 from pyramid_files import load_json
 from pyramid_files import project_lock
 from pyramid_files import project_paths
@@ -28,7 +30,7 @@ from pyramid_projection import _report_markdown
 from pyramid_projection import slugify
 from pyramid_projection import task_packet
 from pyramid_proof_io import _proof_errors
-from pyramid_state import SCHEMA_VERSION
+from pyramid_state import state_contract
 from pyramid_state import canonical_sha256
 from pyramid_state import check_expected_version
 from pyramid_state import clear_active_pause
@@ -73,6 +75,7 @@ def create_project(
         paths, plan, actor, mode, baseline_path, assurance_path
     )
     with project_lock(paths):
+        model_run = verified_run(paths, plan, "plan", plan)
         if paths["plan"].exists():
             if force:
                 raise PyramidError("Unsafe replacement is disabled; use reset so the current plan is archived first")
@@ -91,7 +94,7 @@ def create_project(
             )
         timestamp = ports.clock()
         state = {
-            "schema_version": SCHEMA_VERSION,
+            **state_contract(plan),
             "graph_version": 1,
             "created_at": timestamp,
             "updated_at": timestamp,
@@ -113,7 +116,7 @@ def create_project(
             "node": plan["intent"]["id"],
             "before": None,
             "after": {"plan_id": plan["plan_id"], "revision": plan["revision"]},
-            "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION},
+            "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION, **model_run},
         }
         _persist_event(paths, plan, state, event)
         try:
@@ -180,6 +183,11 @@ def expand_project(
             "state": copy.deepcopy(state["nodes"][target]),
         }
         timestamp = ports.clock()
+        model_run = {}
+        if "model_policy" in current:
+            _, baseline, assurance = load_assurance_bundle(paths, current)
+            guard = task_mutation_guard(current, state, target, baseline, assurance)
+            model_run = verified_run(paths, current, "expand", proposal, node_map(current)[target], guard)
         parent_state = state["nodes"][target]
         parent_state.update(
             {
@@ -224,6 +232,7 @@ def expand_project(
                 "added_nodes": diff["added_nodes"],
             },
             payload={
+                **model_run,
                 "proposal": proposal,
                 "proposal_sha256": proposal_hash,
                 "approval": {
@@ -285,6 +294,7 @@ def replan_project(
         paths, current, state = ports.read_project(project)
         check_expected_version(current, state, expected_version)
         require_active(state, "replan")
+        model_run = verified_run(paths, current, "replan", candidate, guard=context_identity(current, state)["id"])
         merged, diff = prepare_replan(current, candidate, allow_intent_change)
         before = {"revision": current["revision"], "graph_version": state["graph_version"]}
         current_nodes = node_map(current)
@@ -354,6 +364,7 @@ def replan_project(
             payload={
                 "reason": reason,
                 "diff": diff,
+                **model_run,
                 "invalidated_claims": sorted(stale_claims),
                 "stale_inspections": stale_inspections,
                 "proof_contract_bindings": {

@@ -5,6 +5,8 @@ description: Review and simplify a generated or existing Pyramid Task V3 plan wi
 
 # Simplify a Pyramid Task Plan
 
+For a routed intent, use the Check worker for review and the Plan worker for any revised candidate through `../../references/model-routing.md`.
+
 Reduce unjustified graph complexity without weakening the outcome or its proof.
 
 When refining proof, read `../../references/development-harness.md`. Challenge duplicate test execution and speculative setup; preserve distinct external, internal and applicable visual claims. Use shared proof references only when the same run establishes each consumer's criterion.

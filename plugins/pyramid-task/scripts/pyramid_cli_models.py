@@ -1,0 +1,122 @@
+"""Host selection and checked dispatch for a single intent."""
+import sys
+from pathlib import Path
+
+from pyramid_errors import PyramidError
+from pyramid_files import load_json, project_lock, project_paths
+from pyramid_model_hosts import available_models, run_worker
+from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
+from pyramid_stage_runner import pending_checks
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, pack_context
+from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
+from pyramid_state import canonical_sha256
+
+
+def add_commands(sub):
+    parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
+    actions = parser.add_subparsers(dest="action", required=True)
+    for action in ("catalog", "select", "context", "run", "pending-checks"):
+        cmd = actions.add_parser(action)
+        cmd.add_argument("--host", required=True, choices=HOSTS, help="Current coordinating host")
+        cmd.add_argument("--project", required=True)
+        cmd.add_argument("--json", action="store_true")
+        if action == "select":
+            cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
+            for role in ROLES:
+                cmd.add_argument("--" + role)
+        if action in ("select", "run"):
+            cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
+        if action in ("run", "context"):
+            cmd.add_argument("--operation", required=True, choices=OPERATIONS)
+            cmd.add_argument("--policy", help="Four selected models, for initial planning only")
+        if action in ("run", "context", "pending-checks"):
+            cmd.add_argument("--node")
+            cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
+                             help="UTF-8 byte budget for automatic stage context (default 49152)")
+        if action == "run":
+            cmd.add_argument("--input", required=True, help="UTF-8 instructions and scoped evidence for the worker")
+
+
+def select_policy(menu, choices):
+    models = menu["models"]
+    values = {m["value"] for m in models}
+    if all(v is None for v in choices.values()) and sys.stdin.isatty():
+        by_number = {str(i): entry for i, entry in enumerate(models, 1)}
+        numbers = {m["value"]: number for number, m in by_number.items()}
+        for number, m in by_number.items():
+            print(f"{number}. {m['label']} ({m['value']})", file=sys.stderr)
+        defaults = [numbers[menu["suggestions"][r]] for r in ROLES]
+        print("Plan / Execute / Check / Advise — model numbers (Enter accepts "
+              + " / ".join(defaults) + "): ", end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        if not line:
+            raise PyramidError("Model selection cancelled")
+        indices = line.replace("/", " ").split() or defaults
+        if len(indices) != 4 or any(i not in by_number for i in indices):
+            raise PyramidError("Select four listed model numbers, in role order")
+        choices = {r: by_number[i]["value"] for r, i in zip(ROLES, indices)}
+    if any(v not in values for v in choices.values()):
+        raise PyramidError("Choose all four roles from the current host catalog")
+    policy = {"host": menu["host"], "roles": choices}
+    if menu["host"] == "claude":
+        resolved = {m["value"]: m.get("resolved") for m in models}
+        if not all(resolved[v] for v in choices.values()):
+            raise PyramidError("Claude did not resolve a selected alias to a verifiable model ID")
+        policy["resolved"] = {role: resolved[value] for role, value in choices.items()}
+    return policy
+
+
+def output_path(paths, name):
+    path = Path(name).expanduser().resolve()
+    if path.exists() or path.is_relative_to(paths["meta"]) or path.is_relative_to(paths["docs"]):
+        raise PyramidError("Use a new output file outside .pyramid and docs/tasks")
+    if not path.parent.is_dir():
+        raise PyramidError("Output directory does not exist")
+    return path
+
+
+def prepare_context(args, paths):
+    initial = args.operation == "plan"
+    policy = None
+    if initial != bool(args.policy) or (initial and args.node):
+        raise PyramidError("Only initial planning takes --policy and requires it; omit --node")
+    if initial:
+        policy = load_json(Path(args.policy))
+        selection = route(policy, "plan")
+        memory = pack_context({"role": selection["role"], "operation": "plan", "node": None,
+                               "plan_id": None, "revision": None, "guard": None}, [], args.context_bytes)
+    else:
+        if not paths["plan"].is_file():
+            raise PyramidError("A published Pyramid plan is required for this stage")
+        with project_lock(paths):
+            selection, memory = active_binding(paths["root"], args.operation, args.node, args.context_bytes)
+    if selection["host"] != args.host:
+        raise PyramidError(f"This intent selected {selection['host']}; current host is {args.host}")
+    return selection, memory, policy
+
+
+def run(args):
+    paths = project_paths(args.project)
+    try:
+        if args.action in ("select", "catalog"):
+            menu = model_menu(args.host, available_models(args.host, paths["root"]))
+            menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])
+            if args.action == "catalog":
+                return menu, 0
+            if args.expected_catalog and args.expected_catalog != menu["catalog_sha256"]:
+                raise PyramidError("The displayed model catalog changed; refresh the four-role selection")
+            policy = select_policy(menu, {r: getattr(args, r) for r in ROLES})
+            publish_output(output_path(paths, args.output), policy)
+            return policy, 0
+        if args.action == "pending-checks":
+            checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host)
+            return {"stage_checks": checks}, int(any(c["status"] == "retryable" for c in checks))
+        if args.action == "context":
+            return prepare_context(args, paths)[1], 0
+        output = output_path(paths, args.output)
+        selection, memory, policy = prepare_context(args, paths)
+        instructions = Path(args.input).expanduser().read_text(encoding="utf-8").strip()
+        return dispatch_stage(paths, args.operation, args.node, args.context_bytes, selection, memory,
+                              instructions, output, worker=run_worker, policy=policy), 0
+    except OSError as exc:
+        raise PyramidError(str(exc)) from exc

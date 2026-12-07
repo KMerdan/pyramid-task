@@ -11,6 +11,8 @@ def readiness_summary(data: dict[str, Any], project: str, *, stale_reason_count:
     result = {key: copy.deepcopy(data[key]) for key in (
         'target', 'graph_version', 'context', 'audit_guard', 'ready', 'harness_query',
     )}
+    if 'model_route' in data:
+        result['model_route'] = copy.deepcopy(data['model_route'])
     result['schema'] = 'pyramid-audit-readiness-summary-v1'
     counts, omitted = {'global_stale_reasons': stale_reason_count}, {}
     for key, limit, width in (

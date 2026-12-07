@@ -67,6 +67,12 @@ def canonical_sha256(value: Any) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def state_contract(plan: dict[str, Any]) -> dict[str, Any]:
+    if "model_policy" in plan:
+        return {"schema_version": 2, "model_policy_sha256": canonical_sha256(plan["model_policy"])}
+    return {"schema_version": SCHEMA_VERSION}
+
+
 def canonical_context_id(plan: dict[str, Any], state: dict[str, Any]) -> str:
     state_material = copy.deepcopy(state)
     state_material.pop("context_id", None)
@@ -227,8 +233,11 @@ def clear_active_pause(item: dict[str, Any]) -> None:
 
 def validate_state(plan: dict[str, Any], state: dict[str, Any]) -> list[str]:
     errors: list[str] = validate_proof_bindings(plan, state)
-    if state.get("schema_version") != SCHEMA_VERSION:
-        errors.append(f"state.schema_version must be {SCHEMA_VERSION}")
+    expected = state_contract(plan)
+    if state.get("schema_version") != expected["schema_version"]:
+        errors.append(f"state.schema_version must be {expected['schema_version']}")
+    if state.get("model_policy_sha256") != expected.get("model_policy_sha256"):
+        errors.append("state model policy binding differs from the intent selections")
     if not isinstance(state.get("graph_version"), int) or state["graph_version"] < 1:
         errors.append("state.graph_version must be a positive integer")
     if state.get("context_id") is not None and (

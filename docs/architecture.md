@@ -8,6 +8,44 @@ Plan refinement follows the same boundary. The `simplify` skill fact-checks and 
 
 Intra-task helper delegation follows that boundary too. Skills decide when spare host capacity justifies a research or validation helper. `helper-job.schema.json` and `helper-result.schema.json` validate compact envelopes, but no runtime file stores helper lifecycle and no helper owns a graph mutation.
 
+## Stage dispatch and memory
+
+The intent stores a host and four model selections. The coordinator invokes `models run` for substantive operations. The policy resolves the role from the operation and, for `work`, the node kind. Reads, claims, pauses and other bookkeeping use ordinary runtime commands. Dispatch starts a fresh Codex or Claude Code worker and checks the effective model. The coordinator owns file changes, proof collection and guarded lifecycle submissions.
+
+The sequence below follows one routed implementation whose proof prerequisites are ready. The second dispatch starts inside the accepted update, after the project lock is released.
+
+```mermaid
+sequenceDiagram
+    participant C as Coordinator
+    participant R as Pyramid runtime
+    participant M as Context builder
+    participant E as Execute model
+    participant K as Check model
+    C->>R: Claim implementation node
+    R-->>C: Task packet and mutation guard
+    C->>R: Dispatch work with current observations
+    R->>M: Build Execute packet for this node
+    R->>E: Start selected worker with packet
+    opt Required detail exists only in omitted background
+        E-->>R: Request source, digest and one index or key
+        R->>M: Verify reference and fit excerpt into original budget
+        R->>E: Retry same model in a fresh session
+    end
+    E-->>R: Implementation result
+    R-->>C: Output and model receipt
+    C->>R: Submit implemented result and evidence
+    R->>R: Validate and commit, release lock, check readiness
+    R->>M: Build Check packet from committed evidence
+    R->>K: Start selected auditor
+    K-->>R: Audit candidate
+    R-->>C: Candidate path and model receipt
+    C->>R: Submit verdict with current guard and proof
+```
+
+- **Routing and authority.** `pyramid_model_policy.py` resolves the role. `pyramid_stage_dispatch.py` invokes the host adapter, checks freshness and obtains a receipt binding the output to its model, operation and project context. A mismatched model, stale guard or altered output prevents acceptance.
+- **Memory.** `pyramid_stage_context.py` keeps the required contract and reserves references to background records before adding whole values in priority order. The default stage packet budget is 48 KiB. The caller’s explicit instructions and the output schema are additional. On a single recovery request, one array element or object member of up to 4,096 serialized UTF-8 bytes can be returned. Task evidence remains in canonical storage for later stages.
+- **Automatic Check.** `pyramid_stage_runner.py` claims each eligible node while producing an audit candidate. A successful audit rechecks waiting implementations. A host interruption leaves the implementation committed. `models pending-checks` resumes this work and can reuse a current, verified candidate. Only the subsequent guarded audit can advance verification. [Routing contract](../plugins/pyramid-task/references/model-routing.md)
+
 ## Current module boundaries
 
 The [runtime navigation](runtime-navigation.md) maps behavior to its implementation and tests. Start with that row; expand to consumed dependencies instead of loading the full runtime and evidence history.

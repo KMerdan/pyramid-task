@@ -5,6 +5,8 @@ description: Claim one ready implementation or research task in Pyramid Task V3 
 
 # Take a Pyramid Task
 
+For a packet with `model_route`, dispatch through `../../references/model-routing.md`. Add fresh source excerpts and observations to the automatic stage context. Carry unresolved questions in `continuation_notes`. Return proposals for edits and proof collection, then obtain the bound result for update.
+
 Use the compact ready frontier first. Load `../../references/agent-contracts.md` only for ownership or packet-contract questions, `../../references/brownfield-assurance.md` only when the selected packet contains assurance, and `../../references/lifecycle-contract.md` only if the plan is inactive.
 
 Consider a read-only helper for an independent repository/dependency question, test discovery, or review of a frozen candidate when it can resolve uncertainty or shorten the remaining work. Weigh that benefit against duplicated context and coordination cost. Check authorization and capacity, then read `../../references/intra-task-helpers.md` before deciding or spawning. Continue serially when those conditions are absent. A dependency investigation independent of the current edit may qualify; reading one known file does not.

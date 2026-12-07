@@ -10,8 +10,18 @@ from pyramid_assurance_contracts import CHANGE_CLASSES
 from pyramid_changes import _classified_changes, _generated_assets_for_path, _path_matches
 
 
+def continuation_errors(record):
+    if "continuation_notes" not in record:
+        return []
+    notes = record["continuation_notes"]
+    if (not isinstance(notes, list) or len(notes) > 6 or
+            any(not isinstance(note, str) or not note.strip() or len(note) > 400 for note in notes)):
+        return ["continuation_notes must contain at most six nonempty strings of up to 400 characters each"]
+    return []
+
+
 def _validate_agent_result(result: dict[str, Any], node: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
+    errors = continuation_errors(result)
     if result.get("schema") != "agent-result-v1":
         errors.append("result.schema must be agent-result-v1")
     if result.get("task") != node["id"]:
@@ -108,7 +118,7 @@ def _audit_prerequisite_errors(plan: dict[str, Any], state: dict[str, Any], node
 
 
 def _validate_audit_result(result: dict[str, Any], nid: str, expected_result: str) -> list[str]:
-    errors: list[str] = []
+    errors = continuation_errors(result)
     if result.get("schema") != "audit-result-v1":
         errors.append("audit schema must be audit-result-v1")
     if result.get("target") != nid:

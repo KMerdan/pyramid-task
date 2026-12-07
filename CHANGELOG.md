@@ -2,6 +2,12 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## 4.4.0 — 2026-12-07
+
+- Choose Plan, Execute, Check and Advise once per intent from the current Codex or Claude Code catalog. Route each reasoning operation through the selected host and verify its model receipt on submission.
+- Build a bounded stage packet from canonical task records. Carry failed checks into repair and let a worker recover one verified excerpt from omitted background.
+- Start Check after an accepted routed implementation becomes audit-ready. Resume pending checks after interruption and submit verdicts through the guarded audit. [Release notes](docs/releases/4.4.0.md)
+
 ## 4.3.1 — 2026-10-20
 
 - Revalidate the initial live snapshot before acknowledging publication signatures, so a concurrent startup publication cannot leave the Observer on an old graph. Compare with the publisher's implementation frontier so legitimate brownfield blockers are preserved. Keep the event protocol and tampered-projection rejection unchanged; wait for target version/context in tests and retain bounded event diagnostics.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="diagram-title diagram-desc">
   <title id="diagram-title">Pyramid Task logical workflow architecture</title>
-  <desc id="diagram-desc">An intent enters agent skills and a deterministic runtime. The runtime maintains an active demonstrable-increment loop and an append-only intent chronicle, connects clean Git commits as exact provenance, and publishes separate human and agent views.</desc>
+  <desc id="diagram-desc">The user selects four models once per intent. Skills request operations. The runtime resolves each role, builds a bounded context packet and verifies the worker receipt. An accepted implementation triggers an eligible Check. State, evidence, history and Git provenance support the delivery loop.</desc>
   <defs>
     <marker id="arrow-ink" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#2d3142"/></marker>
     <marker id="arrow-accent" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#eb6c36"/></marker>
@@ -10,7 +10,7 @@
 
   <rect width="1200" height="760" fill="#f5f5f5"/>
   <text x="48" y="52" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="28" font-weight="700">Pyramid Task system architecture</text>
-  <text x="48" y="82" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15">One active delivery loop, one durable causal record, and distinct views for action and understanding</text>
+  <text x="48" y="82" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15">How intent, model selection, task memory and evidence fit into the delivery loop</text>
 
   <!-- Semantic zones -->
   <rect x="40" y="128" width="264" height="520" rx="16" fill="#ffffff" stroke="#d8dbe3"/>
@@ -30,46 +30,46 @@
   <path d="M812 420 H860 V312 H908" fill="none" stroke="#eb6c36" stroke-width="3" marker-end="url(#arrow-accent)"/>
   <path d="M1016 472 V344" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
   <path d="M1124 280 H1140 V556 H1124" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
-  <path d="M468 468 V592 H908" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
+  <path d="M468 468 V488 H344 V592 H908" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
 
   <!-- Guidance nodes -->
   <g filter="url(#shadow)">
     <rect x="72" y="196" width="200" height="84" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
     <text x="92" y="224" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Human + agent intent</text>
-    <text x="92" y="248" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Desired outcome, constraints,</text>
-    <text x="92" y="266" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">evidence, and authority</text>
+    <text x="92" y="248" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Goal and acceptance criteria</text>
+    <text x="92" y="266" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Four models from host catalog</text>
   </g>
   <g filter="url(#shadow)">
     <rect x="72" y="332" width="200" height="128" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
     <text x="92" y="360" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Specialized skills</text>
-    <text x="92" y="384" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Create · assess · simplify</text>
-    <text x="92" y="404" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Take · update · audit</text>
-    <text x="92" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Replan · lifecycle · history</text>
-    <text x="92" y="446" fill="#7a8399" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Reasoning stays here</text>
+    <text x="92" y="384" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Request Plan or Execute</text>
+    <text x="92" y="404" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Request Check or Advise</text>
+    <text x="92" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Apply changes and run checks</text>
+    <text x="92" y="446" fill="#7a8399" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Coordinator owns submissions</text>
   </g>
 
   <!-- Deterministic system nodes -->
   <g filter="url(#shadow)">
     <rect x="384" y="204" width="408" height="120" rx="14" fill="#fff8f4" stroke="#eb6c36" stroke-width="2.5"/>
     <text x="408" y="236" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700">Transactional runtime kernel</text>
-    <text x="408" y="262" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Validates contracts · guards mutations · derives readiness</text>
-    <text x="408" y="284" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Commits events · publishes atomic projections · recovers history</text>
+    <text x="408" y="262" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Resolve role · pack context · verify model receipt</text>
+    <text x="408" y="284" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Guard mutations · commit events · derive Check readiness</text>
     <rect x="408" y="296" width="156" height="18" rx="9" fill="#eb6c36"/>
     <text x="486" y="309" text-anchor="middle" fill="#ffffff" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">ENFORCED BOUNDARY</text>
   </g>
   <g filter="url(#shadow)">
     <rect x="368" y="372" width="200" height="96" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
-    <text x="388" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Active delivery state</text>
-    <text x="388" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Intent graph · ownership</text>
-    <text x="388" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">assurance · ready frontier</text>
+    <text x="388" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Task state + context</text>
+    <text x="388" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Scope, evidence and guard</text>
+    <text x="388" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Omitted record references</text>
   </g>
   <g filter="url(#shadow)">
     <rect x="612" y="372" width="200" height="96" rx="12" fill="#fff8f4" stroke="#eb6c36" stroke-width="1.5"/>
-    <text x="632" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Workers + audits</text>
-    <text x="632" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Implement one bounded task</text>
-    <text x="632" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">prove a demonstrable increment</text>
+    <text x="632" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Selected host worker</text>
+    <text x="632" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Fresh role-specific packet</text>
+    <text x="632" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Task and model receipt</text>
   </g>
-  <text x="590" y="536" text-anchor="middle" fill="#eb6c36" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700">Repeat until the current candidate is runnable and accepted</text>
+  <text x="590" y="536" text-anchor="middle" fill="#eb6c36" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700">Accepted implementation triggers Check when proof prerequisites are ready</text>
 
   <!-- Evidence and observation nodes -->
   <g filter="url(#shadow)">

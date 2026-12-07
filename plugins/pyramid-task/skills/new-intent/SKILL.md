@@ -5,6 +5,8 @@ description: Safely start a fresh Pyramid Task intent when no plan exists or aft
 
 # Start a New Pyramid Intent
 
+Use `../../references/model-routing.md` for one four-role selection before drafting a viable successor. Reuse that policy through create, preview and apply. Leave an active intent’s selections intact.
+
 Use the runtime's hash-bound transition instead of choosing `create`, `archive`, and `reset` by inference. The runtime preserves the prior intent chronicle and captures the new intent's source starting point automatically.
 
 ## Context routing

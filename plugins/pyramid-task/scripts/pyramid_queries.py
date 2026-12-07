@@ -18,6 +18,7 @@ from pyramid_projection import task_packet
 from pyramid_projection import task_summary
 from pyramid_results import _audit_prerequisite_errors
 from pyramid_state import _covered_assurance_tasks
+from pyramid_model_policy import route as model_route
 from pyramid_state import audit_mutation_guard
 from pyramid_state import completion_errors
 from pyramid_state import context_identity
@@ -303,6 +304,8 @@ def inspect_project(
                 )
             ),
         }
+        if "model_policy" in plan:
+            result["model_route"] = model_route(plan["model_policy"], "audit", node)
         if readiness_summary:
             stale_count = len(assurance.get('stale_reasons', [])) if assurance and assurance['status'] == 'stale' else 0
             return summarize_readiness(result, str(paths['root']), stale_reason_count=stale_count)

@@ -4,6 +4,8 @@ Start with the row for the changed behavior. Read its implementation and matchin
 
 | Change | Implementation entry | Verification entry |
 | --- | --- | --- |
+| Intent model selection and host identity | `pyramid_cli_models.py`, `pyramid_model_policy.py`, `pyramid_model_hosts.py` | `test_model_routing.py` (catalog, alias pinning, reroutes) |
+| Stage memory, receipt and automatic Check | `pyramid_stage_context.py`, `pyramid_stage_dispatch.py`, `pyramid_model_receipts.py`, `pyramid_stage_runner.py` | `test_model_routing.py` (byte budget, excerpt recovery, stale output, pending checks) |
 | State, guard, ownership | `pyramid_state.py`, `pyramid_errors.py` | `test_runtime_modularization.py`; named guard/claim cases in `test_runtime.py` |
 | Replan / expansion candidate | `pyramid_topology.py`, `pyramid_validation.py` | `test_validation.py`, `test_runtime_modularization.py` |
 | Plan/assurance errors | Ordered phases in `pyramid_validation.py`, `pyramid_assurance_contracts.py` | `test_validation.py`, `test_assurance_modularization.py` |

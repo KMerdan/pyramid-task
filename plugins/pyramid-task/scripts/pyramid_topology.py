@@ -37,6 +37,10 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
     if candidate.get("intent", {}).get("id") != old.get("intent", {}).get("id") and not allow_intent_change:
         raise PyramidError("Intent ID changed; use --allow-intent-change only after explicit approval")
     merged = copy.deepcopy(candidate)
+    if 'model_policy' in candidate and candidate['model_policy'] != old.get('model_policy'):
+        raise PyramidError('A replan must preserve the intent model selections')
+    if 'model_policy' in old:
+        merged['model_policy'] = copy.deepcopy(old['model_policy'])
     old_nodes = node_map(old)
     new_nodes = node_map(merged) if isinstance(merged.get("nodes"), list) else {}
     superseded: list[str] = []

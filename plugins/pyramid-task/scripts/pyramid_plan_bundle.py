@@ -19,7 +19,7 @@ from pyramid_history import HistoryError
 from pyramid_history import ensure_intent_start
 from pyramid_project_queries import list_archives
 from pyramid_projection import slugify
-from pyramid_state import SCHEMA_VERSION
+from pyramid_state import state_contract
 from pyramid_state import default_lifecycle
 from pyramid_storage import _persist_event
 from typing import Any
@@ -159,7 +159,7 @@ def _initialize_current(
     ports = ports or default_ports()
     timestamp = ports.clock()
     state = {
-        "schema_version": SCHEMA_VERSION,
+        **state_contract(plan),
         "graph_version": 1,
         "created_at": timestamp,
         "updated_at": timestamp,

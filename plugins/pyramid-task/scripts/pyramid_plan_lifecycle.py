@@ -4,6 +4,7 @@ from pathlib import Path
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_assurance_io import detect_repository_mode
 from pyramid_errors import PyramidError
+from pyramid_model_receipts import verified_run
 from pyramid_files import _file_sha256
 from pyramid_files import load_json
 from pyramid_files import project_lock
@@ -193,6 +194,7 @@ def reset_project(
     if errors:
         raise PyramidError("Candidate reset plan is invalid:\n- " + "\n- ".join(errors))
     paths, current, state = ports.read_project(project)
+    model_run = verified_run(paths, candidate, "plan", candidate)
     manifest, current_baseline, _ = load_assurance_bundle(paths, current)
     next_mode = manifest["mode"] if mode == "auto" else mode
     if next_mode not in {"greenfield", "brownfield"}:
@@ -239,6 +241,7 @@ def reset_project(
             candidate,
             actor,
             {
+                **model_run,
                 "reset_from_archive": archived["archive_id"],
                 "reason": reason,
                 **({"transition_approval": transition_approval} if transition_approval else {}),
@@ -276,6 +279,7 @@ def _new_intent_material(
         raise PyramidError("Candidate new-intent plan is invalid:\n- " + "\n- ".join(errors))
 
     paths = project_paths(project)
+    verified_run(paths, candidate, "plan", candidate)
     route = ports.transition_route(project)
     current: dict[str, Any] | None = None
     mode_transition: dict[str, str] | None = None

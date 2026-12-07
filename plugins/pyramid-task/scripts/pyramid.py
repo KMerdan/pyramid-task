@@ -47,6 +47,7 @@ from pyramid_usage import UsageRecorder, usage_report
 
 
 from pyramid_cli_options import add_project, add_version, add_scoped_guard, add_json, expected_guard
+import pyramid_cli_models as _cli_models
 import pyramid_cli_plan as _cli_plan
 import pyramid_cli_task as _cli_task
 import pyramid_cli_queries as _cli_queries
@@ -63,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
     _cli_task.add_reopen_commands(sub)
     _cli_plan.add_lifecycle_commands(sub)
     _cli_queries.add_lifecycle_commands(sub)
+    _cli_models.add_commands(sub)
     parser.set_defaults(command_catalog=tuple(sub.choices))
     return parser
 
@@ -74,6 +76,8 @@ def emit(data: dict[str, Any], _: bool = False) -> int:
 
 
 def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.command == 'models':
+        return _cli_models.run(args)
     if args.command in ('create', 'new-intent', 'assess', 'impact', 'replan', 'expand', 'close', 'archive', 'reset', 'restore', 'clean'):
         return _cli_plan.run_plan(args)
     if args.command in ('take', 'pause', 'resume', 'update', 'audit', 'amend', 'reopen'):
