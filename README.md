@@ -7,6 +7,8 @@
 
 Pyramid Task turns a software intent into an evidence-backed ladder of demonstrable increments and an execution graph for reaching them. In an existing repository, it also maintains a change-assurance case: what exists, what a task may affect, which evidence remains fresh, and whether the completed branches actually establish a runnable or otherwise usable outcome.
 
+[Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) to follow a recovery audit and inspect the next worker’s context. The page also previews the same report in the built-in reader and QingYunA’s [Answer me with HTML](https://answer-me-with-html.com/).
+
 Version 4.4.0 routes planning, execution, verification and advice to models you select once per intent in Codex or Claude Code. Each worker receives the task context for its operation. [Release notes](docs/releases/4.4.0.md)
 
 Version 4.2.2 supports a hash-bound greenfield-to-brownfield successor through `new-intent --mode brownfield`. Preview and apply honor the explicit mode, preserve the old archive/history, and initialize incomplete assurance for normal assess/impact. `auto` still inherits an existing project's mode; brownfield-to-greenfield requests are refused. See the [transition contract](plugins/pyramid-task/references/new-intent-contract.md#project-mode) and [release qualification](docs/releases/4.2.2.md).

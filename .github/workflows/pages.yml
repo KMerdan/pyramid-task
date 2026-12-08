@@ -1,0 +1,51 @@
+name: Deploy landing page
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/index.html
+      - docs/landing/**
+      - docs/images/pyramid-task-explanation*.png
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Collect landing page assets
+        run: |
+          mkdir -p _site/images
+          cp docs/index.html _site/
+          cp -R docs/landing _site/
+          cp docs/images/pyramid-task-explanation.png docs/images/pyramid-task-explanation-builtin.png _site/images/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Pyramid Task routes coding agents by the state of their work. Try a recovery audit, inspect the next model’s context, and install the plugin for Codex or Claude Code.">
+  <meta name="theme-color" content="#f4f6fa">
+  <title>Pyramid Task — Adaptive workflows for coding agents</title>
+  <link rel="stylesheet" href="landing/page.css">
+  <script type="application/json" id="recorded-run">
+{
+  "check": {
+    "node": "TASK-201",
+    "role": "check",
+    "execution": "implemented",
+    "verification": "pending",
+    "criteria": [
+      "AC-201-01",
+      "AC-201-02"
+    ],
+    "files": [
+      "src/executor/recovery.py"
+    ]
+  },
+  "pass": {
+    "node": "GATE-290",
+    "role": "check",
+    "execution": "implemented",
+    "verification": "passed",
+    "event": "audit.pass",
+    "health": "clear",
+    "next_available": "GATE-290",
+    "audit": {
+      "id": "rollback-after-write",
+      "result": "passed",
+      "evidence": [
+        "The interrupted write restored the original state."
+      ]
+    },
+    "recommended_action": "advance",
+    "context_nodes": [
+      "CONTRACT-102",
+      "GATE-290",
+      "RESEARCH-101",
+      "TASK-201"
+    ]
+  },
+  "advise": {
+    "node": "TASK-201",
+    "role": "advise",
+    "context_nodes": [
+      "CONTRACT-102",
+      "TASK-201"
+    ],
+    "question": "Which failure path left a partial write?",
+    "verification": "failed"
+  },
+  "replan": {
+    "node": "PLAN-001",
+    "role": "plan",
+    "context_nodes": [
+      "CONTRACT-102",
+      "GATE-290",
+      "INTENT-001",
+      "OUTCOME-010",
+      "RESEARCH-101",
+      "TASK-201"
+    ],
+    "intent": "Users can execute a validated operation safely and observe a recoverable result."
+  },
+  "fail": {
+    "node": "TASK-201",
+    "role": "execute",
+    "execution": "needs-rework",
+    "verification": "failed",
+    "event": "audit.fail",
+    "health": "at-risk",
+    "next_available": "needs-rework",
+    "audit": {
+      "id": "rollback-after-write",
+      "result": "failed",
+      "evidence": [
+        "A partial write remained after interruption."
+      ]
+    },
+    "recommended_action": "repair",
+    "context_nodes": [
+      "CONTRACT-102",
+      "TASK-201"
+    ]
+  }
+}
+  </script>
+  <script defer src="landing/pyramid.js"></script>
+  <script defer src="landing/page.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead"><div class="site-head">
+  <a class="brand" href="#main" aria-label="Pyramid Task home"><span class="mark" aria-hidden="true"></span>Pyramid Task</a>
+  <nav aria-label="Main navigation"><a href="#walkthrough">Walkthrough</a><a href="#components">Components</a><a href="#roles">Model routing</a><a href="#install">Install</a></nav>
+  <a class="repo" href="https://github.com/KMerdan/pyramid-task">GitHub</a>
+</div></header>
+<main id="main">
+<section class="sheet hero" aria-labelledby="hero-title">
+  <div class="sheet-bar"><p class="eyebrow">Agent workflow engine</p><span class="host-line">Codex &nbsp;/&nbsp; Claude Code</span></div>
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <h1 id="hero-title">Give agents a plan <em>that adapts.</em></h1>
+      <p class="intro">Choose a model for each role. As tasks pass or fail, Pyramid routes the next operation and gives its worker the evidence it needs.</p>
+      <div class="hero-actions"><a class="btn primary" href="#walkthrough">Explore the walkthrough</a><a class="btn outline" href="#install">Install the plugin</a></div>
+    </div>
+    <figure class="blueprint" aria-labelledby="drawing-title">
+      <figcaption><strong id="drawing-title">Recovery plan</strong><span class="figure-kind">Audit replay</span></figcaption>
+      <noscript><p>The recovery outcome depends on the executor and its joint audit.</p></noscript>
+      <div class="drafting"><canvas id="pyramid" role="img" aria-label="An exploded pyramid. The intent sits above its outcome and the work needed to verify it."></canvas></div>
+      <fieldset class="layer-switch js-only"><legend>Choose the audit observation</legend>
+        <button type="button" data-observation="pending" aria-pressed="true">Pending</button><button type="button" data-observation="pass" aria-pressed="false">State restored</button><button type="button" data-observation="fail" aria-pressed="false">Partial write</button>
+      </fieldset>
+    </figure>
+  </div>
+  <dl class="readout" aria-live="polite" aria-atomic="true">
+    <div><dt>Handoff node</dt><dd id="layer-id">TASK-201</dd></div>
+    <div><dt>Routed worker</dt><dd id="layer-description">Check · Audit pending</dd></div>
+    <div><dt>Context delivered</dt><dd id="layer-context">Acceptance criteria and the implementation’s changed file.</dd></div>
+  </dl>
+</section>
+
+<section class="sheet section walk" id="walkthrough" aria-labelledby="walk-title">
+  <div class="wrap">
+    <div class="section-intro"><div><p class="eyebrow">Interactive walkthrough</p><h2 id="walk-title">Follow a recovery audit.</h2></div>
+      <p>Execute submits <code>TASK-201</code>. Once its prerequisites are ready, Pyramid calls Check to test an interrupted write. Choose what the test observed to see which worker receives the next handoff.</p></div>
+    <div class="branch-compare" aria-label="Two outcomes of the same rollback test">
+      <article class="branch-card" data-branch-card="pass"><p class="field-label">Audit passes</p><h3>The original state is restored.</h3>
+        <p><strong>GATE-290 becomes ready for Check.</strong> The task passed. A separate audit can now test the executor and its contract together. The overall outcome still needs that proof.</p>
+        <button type="button" class="action js-only" data-branch="pass" aria-controls="run-detail" aria-pressed="false">Follow the passing run</button></article>
+      <article class="branch-card" data-branch-card="fail"><p class="field-label">Audit fails</p><h3>A partial write remains.</h3>
+        <p><strong>TASK-201 returns to Execute for repair.</strong> Its next worker receives the failed rollback check and the observation. The joint audit waits.</p>
+        <button type="button" class="action js-only" data-branch="fail" aria-controls="run-detail" aria-pressed="false">Follow the failing run</button></article>
+    </div>
+    <div class="workbench" id="run-detail">
+      <div class="work-head"><strong>Recovery test replay</strong><span class="technical">rollback-after-write</span></div>
+      <div class="trace" aria-label="Workflow path">
+        <span class="station" data-station="implement">Implement</span><i></i><span class="station current" data-station="check">Audit</span><i></i><span class="station destination" data-station="next">Next handoff</span>
+      </div>
+      <div class="work-grid">
+        <div class="decision">
+          <p class="field-label" id="decision-step">Before the audit</p>
+          <h3 id="decision-title" tabindex="-1">The fix is in. Does recovery work?</h3>
+          <p id="decision-text">Follow either observation above to see which node becomes eligible, who can claim it, and what the next worker receives.</p>
+          <div class="choices js-only" id="choices"></div>
+          <button type="button" id="reset" class="text-button" hidden>Restart example</button>
+        </div>
+        <div class="handoff" aria-live="polite" aria-atomic="true">
+          <p class="field-label">Worker handoff</p>
+          <dl class="packet"><div><dt>Node</dt><dd id="packet-node" class="technical">TASK-201</dd></div>
+          <div><dt>Role / model</dt><dd><strong id="packet-role">Check</strong> <span aria-hidden="true">/</span> <span id="packet-model">Chosen in your host</span></dd></div>
+          <div><dt>Work status</dt><dd id="packet-state">Implemented · pending audit</dd></div>
+          <div><dt>Context</dt><dd id="packet-context">Acceptance criteria and the implementation’s changed file.</dd></div></dl>
+          <details class="packet-details"><summary>Inspect packet fields</summary><pre id="packet-fields">AC-201-01 · AC-201-02
+src/executor/recovery.py</pre></details>
+        </div>
+      </div>
+    </div>
+    <p class="caption">Both routes were recorded with the Python runtime using example observations and scripted workers. This browser replay lets you inspect which work becomes eligible. The coordinator claims that work in the installed plugin.</p>
+  </div>
+</section>
+
+<section class="sheet section components" id="components" aria-labelledby="components-title">
+  <div class="section-intro"><div><p class="eyebrow">Components</p><h2 id="components-title">What is in a Pyramid plan?</h2></div>
+  <p>Each node describes a goal, a choice, or a piece of work. Its type determines whether a worker can claim it. Relationships connect that work to the outcome it must prove.</p></div>
+  <div class="graph-example" aria-label="Example relationships"><span><code>TASK-201</code>Implement safe executor</span><small>contributes to</small><span><code>OUTCOME-010</code>Validated execution</span><small>validated by</small><span><code>GATE-290</code>Audit execution together</span></div>
+  <div class="kind-groups"><div><h3>Nodes that organize the plan</h3><p>Plan uses these five to describe goals, structure and choices. Reading them requires no model call.</p>
+        <details class="kind" data-kind="intent"><summary><strong>Intent</strong><span>Set the goal</span></summary><p>The behavior the whole plan must demonstrate. <code>INTENT-001</code> asks the executor to run a validated operation safely and recover from failure.</p></details>
+        <details class="kind" data-kind="outcome"><summary><strong>Outcome</strong><span>Describe a usable result</span></summary><p>An observable result that contributing tasks and their checks must support. <code>OUTCOME-010</code> requires that validation and execution work together, including failure handling.</p></details>
+        <details class="kind" data-kind="capability"><summary><strong>Capability</strong><span>Group a system ability</span></summary><p>Connect the parts of an ability to the outcome it supports. Checkpoint recovery is one such capability.</p></details>
+        <details class="kind" data-kind="work-package"><summary><strong>Work package</strong><span>Break down a broad task</span></summary><p>Approved expansion preserves the parent contract and groups smaller work branches under a joint audit. A recovery package could split the work into checkpoint capture and restoration, then verify them together.</p></details>
+        <details class="kind" data-kind="decision"><summary><strong>Decision</strong><span>Record a choice</span></summary><p>Represent a choice between approaches and retain the rationale for the selected path. A decision might place validation at the executor boundary so every caller is covered.</p></details>
+    </div><div><h3>Nodes a worker can claim</h3><p>These six produce a deliverable or verdict. Each has acceptance criteria.</p>
+        <details class="kind" data-kind="research"><summary><strong>Research</strong><span>Resolve an unknown</span></summary><p>Investigate an assumption and return evidence others can use. <code>RESEARCH-101</code> asks which operation formats the executor must support.</p><p class="kind-role">Work uses <b>Advise</b></p></details>
+        <details class="kind" data-kind="contract"><summary><strong>Contract</strong><span>Define a promise</span></summary><p>Specify behavior that implementations and their consumers can rely on. <code>CONTRACT-102</code> distinguishes invalid input, execution failure and recoverable rollback.</p><p class="kind-role">Work uses <b>Plan</b></p></details>
+        <details class="kind" data-kind="implementation"><summary><strong>Implementation</strong><span>Build the change</span></summary><p>Make a scoped change and record which acceptance criteria it addresses. <code>TASK-201</code> must reject invalid plans and recover from partial failures.</p><p class="kind-role">Work uses <b>Execute</b></p></details>
+        <details class="kind" data-kind="integration"><summary><strong>Integration</strong><span>Connect working pieces</span></summary><p>Join components and exercise their combined behavior. An integration task might connect the executor to the component that stores checkpoints.</p><p class="kind-role">Work uses <b>Execute</b></p></details>
+        <details class="kind" data-kind="risk-control"><summary><strong>Risk control</strong><span>Reduce a known risk</span></summary><p>Add a safeguard and evidence that it controls the identified failure. A risk control might reject a stale checkpoint before restoring it.</p><p class="kind-role">Work uses <b>Execute</b></p></details>
+        <details class="kind" data-kind="audit"><summary><strong>Audit</strong><span>Verify a claim</span></summary><p>Run a verification task that checks evidence, including whether separate branches work together. <code>GATE-290</code> checks that the contract, executor and recovery scenarios pass together.</p><p class="kind-role">Work uses <b>Check</b></p></details>
+    </div></div>
+  <div class="records">
+    <details><summary>How do the eight relationships affect a plan?</summary>
+      <dl class="edge-list">
+        <div><dt>contributes-to</dt><dd>Connect a child to the parent goal it supports.</dd></div>
+        <div><dt>requires</dt><dd>Wait for a prerequisite to be verified before starting.</dd></div>
+        <div><dt>contract-requires</dt><dd>Wait for the contract that the implementation depends on.</dd></div>
+        <div><dt>integration-requires</dt><dd>Require verified integration inputs for the dependent audit to pass.</dd></div>
+        <div><dt>validation-requires</dt><dd>Require verification of the named target before accepting the dependent claim.</dd></div>
+        <div><dt>validated-by</dt><dd>Require the parent’s audit gate to pass before the parent can pass.</dd></div>
+        <div><dt>alternative-to</dt><dd>Identify another route to the same goal.</dd></div>
+        <div><dt>invalidates</dt><dd>Mark the path that evidence from this node would invalidate.</dd></div>
+      </dl></details>
+    <details><summary>What does a worker receive, and what does Pyramid keep?</summary>
+      <dl class="record-list"><div><dt>Task contract</dt><dd>The deliverable, allowed changes, acceptance criteria and required evidence define the work.</dd></div>
+      <div><dt>Stage packet</dt><dd>Pyramid builds a fresh context packet for each operation. A repair gets the failed checks. When background records exceed the budget, their references stay in the packet. A worker can request one missing excerpt from its source.</dd></div>
+      <div><dt>Model dispatcher</dt><dd>The coordinator requests an operation. The dispatcher resolves its role, starts a fresh worker on the assigned model and checks the host’s reported model identity.</dd></div>
+      <div><dt>Evidence and verdict</dt><dd>The result records what changed and which checks ran. An audit evaluates those observations against the criteria. An audit operation uses Check, including when Execute did the work.</dd></div>
+      <div><dt>Guard, receipt and event</dt><dd>A guard ties a submission to the current work. A model receipt binds a routed result to its worker. An accepted change adds an event, so later sessions can trace it.</dd></div></dl></details>
+  </div>
+  <p class="caption"><a href="https://github.com/KMerdan/pyramid-task/blob/main/plugins/pyramid-task/references/graph-contract.md">Read the graph contract</a></p>
+</section>
+
+<section class="sheet section roles" id="roles" aria-labelledby="roles-title"><div class="wrap">
+  <div class="section-intro"><div><p class="eyebrow">Model routing</p><h2 id="roles-title">Your host supplies the models.</h2></div>
+    <p>Plan, Execute, Check and Advise are roles. Each role uses a model you select when creating an intent. You can assign the same model to several roles.</p></div>
+  <ol class="setup-flow"><li><strong>Read the session catalog</strong><p>Pyramid reads the available models from Codex or Claude Code using your session’s account, provider and project settings.</p></li>
+    <li><strong>Confirm four assignments</strong><p>For each role, Pyramid looks for its preferred model family in the catalog. If absent, it suggests the host default or first entry. You can change any choice before confirming.</p></li>
+    <li><strong>Route each operation</strong><p>The intent stores your choices. Work on an implementation uses Execute. Auditing that same node uses Check. Each routed operation starts a fresh worker. Dispatch stops if the host cannot supply the selected model.</p></li></ol>
+  <div class="role-grid">
+    <article><p class="role-code">Plan</p><h3>Define the outcome.</h3><p>Create or revise the plan, expand a task, or define a contract.</p></article>
+    <article><p class="role-code">Execute</p><h3>Change the code.</h3><p>Implement, integrate or add a risk control. Repair a failed implementation using its recorded checks.</p></article>
+    <article><p class="role-code">Check</p><h3>Test the claim.</h3><p>Audit any node, work on an audit gate, or review a draft.</p></article>
+    <article><p class="role-code">Advise</p><h3>Resolve an unknown.</h3><p>Investigate a research node or answer a question about an open task.</p></article>
+  </div>
+  <details class="catalog-demo"><summary>Preview the picker with your own host catalog</summary>
+    <p>The installed plugin discovers models directly. For this browser preview, export a catalog from your host and open the JSON file here. Model names stay in this browser tab. Preview choices apply only to the walkthrough.</p>
+    <div class="js-only catalog-ui">
+      <fieldset class="host-pick"><legend>Catalog command for</legend><label><input name="host" type="radio" value="codex" checked>Codex</label><label><input name="host" type="radio" value="claude">Claude Code</label></fieldset>
+      <p class="caption">Run from the Pyramid Task source checkout. Use the project path and host settings you want to inspect.</p>
+      <pre class="export-command"><code id="catalog-command"></code></pre>
+      <label class="file-label">Open catalog JSON <input type="file" id="catalog-file" accept=".json,application/json"></label>
+      <p id="catalog-status" role="status">The walkthrough shows role names until you confirm a catalog selection.</p>
+      <form id="policy-picker" hidden><div class="select-grid"><label class="model-label">Plan model<select data-role="plan"></select></label><label class="model-label">Execute model<select data-role="execute"></select></label><label class="model-label">Check model<select data-role="check"></select></label><label class="model-label">Advise model<select data-role="advise"></select></label></div><button type="submit" class="action">Use these four in the walkthrough</button></form>
+    </div><noscript>Enable JavaScript for the browser preview, or create an intent in your host to open the installed picker.</noscript>
+    <p class="caption"><a href="#walkthrough">Return to the recovery test</a> · <a href="https://github.com/KMerdan/pyramid-task/blob/main/plugins/pyramid-task/references/model-routing.md">Model routing contract</a></p>
+  </details>
+</div></section>
+
+<section class="sheet section report-section"><div class="wrap reports">
+  <div><p class="eyebrow">Report preview</p><h2>Read the evidence behind the handoff.</h2>
+    <p>The development reader follows a question back to the task and its checks. This recovery report captures the example before its first audit.</p>
+    <div class="report-switch js-only" role="group" aria-label="Report renderer">
+      <button type="button" data-reader="builtin" aria-pressed="true">Built-in</button><button type="button" data-reader="upstream" aria-pressed="false">Answer me with HTML</button></div>
+    <p class="caption">The optional Explanation renderer comes from QingYunA’s <a href="https://answer-me-with-html.com/">Answer me with HTML</a>, which also inspired this page’s drawing-sheet layout. Pyramid also includes a Python reader. Version 4.4.0 ships the earlier Intent observer.</p>
+  </div>
+  <a class="report-shot" id="report-link" href="images/pyramid-task-explanation-builtin.png" aria-label="Open full-size recovery report screenshot"><img width="1200" height="760" loading="lazy" id="report-image" src="images/pyramid-task-explanation-builtin.png" alt="Built-in recovery report showing the audit path and the missing outcome check"></a>
+</div></section>
+
+<section class="sheet section install" id="install" aria-labelledby="install-title">
+  <div><p class="eyebrow">Installation</p><h2 id="install-title">Start your first intent.</h2><p>Install the plugin with Python 3.10 or newer and open a fresh host session in your project.</p>
+  <blockquote>“Use Pyramid Task to plan this change. The executor must recover after a partial failure.”</blockquote></div>
+  <div class="terminal"><div class="term-head"><span class="technical">Terminal</span><button type="button" id="copy" class="js-only">Copy commands</button></div>
+    <fieldset class="install-pick js-only"><legend class="sr">Install for host</legend><label><input type="radio" name="install" value="codex" checked>Codex</label><label><input type="radio" name="install" value="claude">Claude Code</label></fieldset>
+    <div data-install="codex"><h3 class="no-js">Codex</h3><pre><code>codex plugin marketplace add KMerdan/pyramid-task --ref main
+codex plugin add pyramid-task@kmerdan-skills</code></pre></div>
+    <div data-install="claude"><h3 class="no-js">Claude Code</h3><pre><code>claude plugin marketplace add KMerdan/pyramid-task
+claude plugin install pyramid-task@kmerdan-skills</code></pre></div>
+    <span class="copy-status" id="copy-status" role="status"></span>
+  </div>
+</section>
+</main>
+<footer><div class="wrap footer"><a class="brand" href="#main"><span class="mark" aria-hidden="true"></span>Pyramid Task</a>
+  <nav aria-label="More about Pyramid Task"><a href="https://github.com/KMerdan/pyramid-task#readme">Documentation</a><a href="https://github.com/KMerdan/pyramid-task/releases">Releases</a><a href="https://github.com/KMerdan/pyramid-task/blob/main/LICENSE">MIT license</a></nav></div></footer>
+</body></html>
