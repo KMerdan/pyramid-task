@@ -19,7 +19,7 @@ COUNTERS = ('invocations', 'succeeded', 'failed', 'interrupted', 'duration_ms', 
 MODES = {
     'inspect': ('summary', 'ready', 'blocked', 'pending_audits', 'paused', 'assurance',
                 'assurance_summary', 'assurance_detail', 'parallel_ready', 'audit_readiness',
-                'harness', 'node'),
+                'harness', 'node', 'knowledge'),
     'history': ('doctor', 'repair', 'bind', 'intent', 'path', 'commit', 'replay'),
     'visualize': ('live',),
     'resume': ('for_recovery',),
