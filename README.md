@@ -1,16 +1,27 @@
 # Pyramid Task
 
-Pyramid Task is a plugin for Codex and Claude Code that helps a coding agent plan a change, carry it across sessions, and show what actually works. You describe an **intent** in terms of what a user should be able to do. The agent breaks it into outcomes and tasks, then checks each outcome against recorded evidence.
+**Plan a change, pick it up in another session, and see what still needs testing.**
 
-For example, a recovery patch can be implemented while its outcome is still open. To verify recovery, someone has to trigger a partial failure and check the resulting state. Pyramid keeps the implementation task, its acceptance criteria and the audit connected, so you can see which part is finished and which still needs proof.
+Pyramid Task is a plugin for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
 
-**4.6 release candidate** · Inspect storage growth, declare resource ownership and verify a cold archive before changing retention. Read the [storage operator guide](docs/storage-4.6.md), [resource handoff contract](plugins/pyramid-task/references/resource-claims.md) and [A–F results](docs/releases/4.6.0-rc.1.md). These features are opt-in on the development branch. The [4.5.0 release](docs/releases/4.5.0.md) remains the stable version.
+[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 4.6](#storage-and-resources-in-46) · [简体中文](README.zh-CN.md)
 
-[Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) · [Install](#install) · [Run your first intent](#run-your-first-intent) · [Resume work](#resume-work-with-prior-evidence) · [Read a visual report](#visualization) · [Find a skill](#usage-guide) · [System architecture](#system-architecture)
+> **“Yesterday we fixed the CSV importer. Can I safely retry a failed upload?”**
+
+| What the next session needs | Example handoff |
+|---|---|
+| What changed? | The importer now skips rows it has already saved. |
+| What passed? | Importing the same complete file twice produced no duplicates. |
+| What's still open? | Nobody tested a failure halfway through the file. |
+| What should I do next? | Stop after row 50, retry all 100 rows, then verify each of the 100 IDs appears exactly once. |
+
+The patch stays **implemented**. Recovery stays **unverified** until an independent check confirms the retry worked.
 
 ## Install
 
-Use Python 3.10 or newer and a host with plugin support. Run the commands for your host, then open a fresh session in the project you want to work on.
+You need Python 3.10+ and a plugin-enabled host. Choose your host below and start a fresh session after installing.
+
+**Stable** [4.5.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.5.0) from `main` · **Preview** [4.6.0-rc.1](docs/releases/4.6.0-rc.1.md) on this branch
 
 ### Codex
 
@@ -43,120 +54,145 @@ claude plugin marketplace update kmerdan-skills
 claude plugin update pyramid-task@kmerdan-skills
 ```
 
-Update every host that writes to the same project before using 4.5 audit diagnoses. A 4.4 writer lacks the new evidence and intent checks. Start a fresh host session to load the updated skills. If a refresh still shows an older build, check the marketplace source with `codex plugin marketplace list` or `claude plugin marketplace list`. The install commands above register the GitHub repository. A marketplace registered from a local directory reads that directory.
+Restart the host. Update every writer before relying on the 4.5 audit rules. If you still see an older build, use `codex plugin marketplace list` or `claude plugin marketplace list` to check whether the marketplace points to GitHub or a local checkout.
 
 </details>
 
 ## Run your first intent
 
-In your project chat, use the create skill and describe a behavior you can test. [First-plan workflow](plugins/pyramid-task/skills/create/SKILL.md)
+An **intent** is a result you want someone to be able to demonstrate. In a project with no Pyramid plan, paste this into your agent chat.
 
-> Use pyramid-task:create to plan this change. The executor should reject invalid input before changing state and leave recoverable state after a partial failure.
+```text
+Use pyramid-task:create to plan a CSV import that can resume after a failure.
+Retrying the same file must leave exactly one record per row.
+Show me the first task and how we'll prove recovery works.
+```
 
-1. **Choose the models.** Pyramid shows Plan, Execute, Check and Advise together. Accept the suggestions or pick any model from your host’s catalog for each role. The planner returns the first outcome, how to demonstrate it, and which task can start now.
-2. **Do the work.** Ask “Take the next ready task, carry it out, and record what you checked.” In the example, the input-format survey comes first. Its findings guide the contract, which the implementation depends on. Repeat as the next task becomes ready.
-3. **Verify the outcome.** Ask “Audit the recovery behavior. What happened when execution failed partway through?” The audit checks the evidence against the acceptance criteria. The final gate exercises the contract and executor together. Missing evidence keeps the outcome open.
-4. **See where you stand.** Ask “Open the live Pyramid view and show me what’s still waiting for proof.” Follow the outcome to its contributing tasks and recorded checks.
+1. **Review the plan.** Choose models for Plan, Execute, Check, and Advise together. In an existing codebase, the agent also records current behavior and the parts the change may affect.
+2. **Start work.** Ask “Take the next ready task, implement it, and record the checks you ran.” Pyramid tracks dependencies and who owns each task.
+3. **Verify the result.** Ask “Audit recovery after a partial import. Show me the evidence.” An independent Check compares the recorded observations with the acceptance criteria.
 
-In an existing codebase, the agent also records the behavior already in place and the components the change could affect. If an audit is waiting for that evidence, use `assess` to establish the baseline and `impact` to identify the necessary inspections. Each audit requires current evidence even when inspections are batched. [Working with an existing system](plugins/pyramid-task/references/brownfield-assurance.md)
+Already have a plan? [Inspect it](plugins/pyramid-task/skills/inspect/SKILL.md) first. Use [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md) when you want to switch goals.
 
 ## Resume work with prior evidence
 
-After an interruption, check who owns the task, whether its lease is current, and what changed on disk. Resume paused work or reclaim an expired lease through the normal workflow. If the handoff already contains the current rule and its source, continue from there.
+After a restart, ask the agent to inspect the current state before changing anything.
 
-When a detail is missing, ask your agent for a focused lookup.
-
-> Use pyramid-task:inspect to find the last recovery check for TASK-201. Which input was tested, and what still needs proof?
-
-From a source checkout, replace the path and task ID with your own.
-
-```bash
-python3 plugins/pyramid-task/scripts/pyramid.py inspect --project /path/to/project --knowledge TASK-201 --json
+```text
+Use pyramid-task:inspect to find the last import check and the saved handoff.
+Compare them with the current code. What is still unverified, and who owns it?
 ```
 
-This read-only lookup returns up to 14 whole records within 8 KiB, with sources, freshness labels and an omission count. It reads existing project records and starts no model. If a source changed, records disagree or the view omits a key fact, check the current source before acting.
+| What you find | Next step |
+|---|---|
+| The previous session stopped | Check ownership, the lease, and local changes. Resume the paused task or reclaim it when eligible. |
+| The code looks complete but a test trace is missing | Record a `proof_gap`, collect the missing evidence, and request a fresh independent Check. |
+| The test shows duplicate rows | Repair the implementation within the current task and rerun affected checks. |
+| The plan cannot meet the requirement | Preview the smallest correction and review affected tasks. Changing the protected intent requires owner approval. |
 
-| What you find | What to do next |
-| --- | --- |
-| A check exposed a bug | Repair it within the task’s scope and rerun affected checks. |
-| The implementation is complete but the recovery trace is missing | Have Check record a `proof_gap`. Keep the implementation, collect the trace and explicitly request a fresh independent check for each unresolved ID. Verification stays pending. |
-| The current plan cannot meet a requirement | Show the conflict and preview the smallest correction. Review affected claims and inspections. Changing the protected intent requires the owner’s approval. |
+Look up prior evidence when a handoff leaves a question open. In a [120-project controlled comparison](docs/releases/4.5.0.md#controlled-benchmark), repeat requests for unchanged facts fell from 24 to 9. When the handoff was already complete, lookups added time. The study did not establish a reduction in overall time or rework.
 
-[Corrective planning and audit examples](plugins/pyramid-task/references/corrective-planning.md)
+## Try the example
 
-<details>
-<summary>When did the lookup help in testing?</summary>
+Run this from the repository root in a POSIX shell. It uses a temporary project and the Python standard library. No plugin installation, model call, or Docker engine is needed.
 
-In a 120-project controlled benchmark, workers made **9 repeat requests for unchanged source facts with the lookup, versus 24 without it**. The benefit came from brief handoffs. With a complete handoff and unchanged rules, adding a lookup took 15.6% longer in this sample. Overall, neither elapsed time nor uncached tokens met the 10% reduction target. All four groups passed on the first submission, so the trial could not establish whether the lookup reduces rework or improves quality. [Results and limitations](docs/releases/4.5.0.md#controlled-benchmark)
+```bash
+demo="$(mktemp -d)"
+pyr=plugins/pyramid-task/scripts/pyramid.py
+python3 "$pyr" create --project "$demo" --actor demo \
+  --plan plugins/pyramid-task/assets/example-plan.json >/dev/null
+python3 "$pyr" inspect --project "$demo" --summary
+python3 "$pyr" visualize --project "$demo" --output "$demo/report.html"
+echo "$demo/report.html"
+```
 
-</details>
+The bundled project models recovery after a failed operation. The summary lists `RESEARCH-101` as the only ready task. Open the printed HTML path to see why it comes first.
 
 ## Visualization
 
-Ask your agent to **“Open the live Pyramid view”** while work is underway, or **“Save a standalone HTML report”** to share a snapshot. The 4.5 viewer opens on **Intent observer**, alongside **History observer** and **Technical graph**. [Viewer guide](plugins/pyramid-task/skills/visualize/SKILL.md)
-
-**Design preview.** The following screenshots show a reader under development. The 4.5 release uses the observer views described above. Both screenshots show the same recovery report from the bundled example. The contract and executor still need a joint audit. The evidence panel shows that no check has been recorded for the outcome.
-
-| Answer me with HTML | Pyramid’s built-in fallback |
-| --- | --- |
-| [![Recovery report with a branching audit diagram in the Answer me with HTML paper theme](docs/images/pyramid-task-explanation.png)](docs/images/pyramid-task-explanation.png) | [![The same recovery report in Pyramid’s built-in reader, with the audit flow and recorded-check panel](docs/images/pyramid-task-explanation-builtin.png)](docs/images/pyramid-task-explanation-builtin.png) |
-
-**Renderer credit.** In the preview, Pyramid supplies the question, task relationships and recorded checks. QingYunA’s **Answer me with HTML** renders the left-hand report. Pyramid’s built-in Python renderer produces the right-hand report and provides the fallback when the optional renderer is unavailable. [Answer me with HTML on GitHub](https://github.com/QingYunA/answer-me-with-html)
-
-| In the new reader | Use it to answer |
-| --- | --- |
-| **Explanation** | What is the answer to my question, and what remains to be verified? |
-| **Evidence** | Which task, acceptance criterion or recorded check supports the answer? |
-| **Outcome explorer** | What contributed to this particular outcome, and what do its checks say? |
-| **History** | Why did an earlier intent end, and what evidence did it leave? |
-
-To inspect both renderings at full size, open either screenshot above or switch renderers in the [interactive report preview](https://kmerdan.github.io/pyramid-task/#report-image).
+Ask **“Open the live Pyramid view”** to follow work as it changes, or **“Save a standalone HTML report”** for a snapshot. The Intent observer shows what passed and what needs attention. The History observer traces earlier decisions. The Technical graph shows dependencies.
 
 <details>
-<summary>Render the released viewer from a source checkout</summary>
+<summary>View a screenshot of a blocked task and its next action</summary>
 
-Run from the Pyramid Task repository root. Point `project` at a project with an existing Pyramid plan.
-
-```bash
-project=/path/to/your/project
-python3 plugins/pyramid-task/scripts/pyramid.py visualize --project "$project" --output pyramid-report.html --json
-```
-
-Open `pyramid-report.html` in a browser. For a live view, run the following command and keep it running while you work.
-
-```bash
-python3 plugins/pyramid-task/scripts/pyramid.py visualize --project "$project" --live --open --json
-```
+[![Intent observer showing a blocked task, its reason, and the next action](docs/images/pyramid-task-map.png)](docs/images/pyramid-task-map.png)
 
 </details>
 
+<details>
+<summary>Inspect a task or open a live report from the command line</summary>
+
+Run from the source checkout. Replace the project path and task ID with yours.
+
+```bash
+pyr=plugins/pyramid-task/scripts/pyramid.py
+project=/path/to/your/project
+python3 "$pyr" inspect --project "$project" --knowledge TASK-201 --json
+python3 "$pyr" visualize --project "$project" --live --open --json
+```
+
+The read-only lookup returns up to 14 whole records within 8 KiB, with sources, freshness, and omissions. Check the current source if records disagree. Keep the live process running while viewing the report.
+
+</details>
+
+<details>
+<summary>Preview the experimental explanation reader</summary>
+
+Compare the [experimental report](docs/images/pyramid-task-explanation.png), rendered by [QingYunA's Answer me with HTML](https://github.com/QingYunA/answer-me-with-html), with [Pyramid's built-in rendering](docs/images/pyramid-task-explanation-builtin.png) in the [interactive preview](https://kmerdan.github.io/pyramid-task/#report-image). The stable plugin uses the observer views above.
+
+</details>
+
+## Storage and resources in 4.6
+
+**Release candidate · opt-in.** The active V3 workspace stays online. From a checkout of the [4.6 source branch](https://github.com/KMerdan/pyramid-task/tree/codex/pyramid-4-6-resources), inspect an existing project without changing its files.
+
+```bash
+pyr=plugins/pyramid-task/scripts/pyramid.py
+project=/path/to/your/project
+python3 "$pyr" storage status --project "$project"
+python3 "$pyr" storage plan --project "$project"
+python3 "$pyr" resources inspect --project "$project"
+```
+
+- **Find what's growing.** See event, evidence, and archive sizes. Active events stay intact. The newest rollback point stays available.
+- **Avoid copies.** Managed Git worktrees can omit tracked Pyramid data after review. Projects that already ignore it may see no savings.
+- **Track ownership.** Hosts can record which tasks still need a worktree, container, or image. Releasing a claim never authorizes deletion. Pyramid runs no global cleanup.
+- **Keep a recovery path.** Exporting a verified archive takes extra space. Retiring its source requires a separate approval, exclusive access, a verified backup, and enough net savings.
+
+In [36 controlled A–F runs](docs/releases/4.6.0-rc.1.md), three managed worktrees avoided about 2 MiB of duplicate metadata but took longer to create. Offloading one compressible archive reduced allocated file bytes by **51.35%** after two retained copies. Volume free space showed no measurable change. Cold restore p95 was **2.93×** stock. Real Docker savings remain unmeasured.
+
+[Storage, recovery, and downgrade](docs/storage-4.6.md) · [Git and Docker ownership](plugins/pyramid-task/references/resource-claims.md)
+
 ## Usage guide
 
-Ask for the action in chat or name its skill, for example `pyramid-task:inspect`.
+<details>
+<summary>Find a skill by what you want to do</summary>
 
-| When you need to… | Use | What it gives you |
-| --- | --- | --- |
-| See what is ready, blocked or waiting for audit | [inspect](plugins/pyramid-task/skills/inspect/SKILL.md) | A next action and the reason it is eligible or blocked. |
-| Start work or record a result | [take](plugins/pyramid-task/skills/take/SKILL.md) · [update](plugins/pyramid-task/skills/update/SKILL.md) | A scoped task, followed by a record of changes, checks and blockers. |
-| Interrupt work and pick it up in another session | [pause](plugins/pyramid-task/skills/pause/SKILL.md) · [resume](plugins/pyramid-task/skills/resume/SKILL.md) | A saved handoff with evidence and a next action. |
-| Verify one task or a set of tasks working together | [audit](plugins/pyramid-task/skills/audit/SKILL.md) | A verdict against the acceptance criteria or a list of missing prerequisites. |
-| Split a large task or change direction | [expand](plugins/pyramid-task/skills/expand/SKILL.md) · [replan](plugins/pyramid-task/skills/replan/SKILL.md) | Expansion breaks down a task with the same outcome. Replanning corrects a path that cannot meet the authorized intent. |
-| Run independent tasks in parallel | [orchestrate](plugins/pyramid-task/skills/orchestrate/SKILL.md) | A group of ready tasks with separate scopes and a common verification step. |
-| Close this intent or start the next one | [lifecycle](plugins/pyramid-task/skills/lifecycle/SKILL.md) · [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md) | A closure record and a transition that preserves earlier work. |
-| Explain a past decision or trace a file to an intent | [history](plugins/pyramid-task/skills/history/SKILL.md) | The recorded rationale, evidence and available Git provenance. |
+| I want to… | Skills |
+|---|---|
+| Start a plan or understand an existing system | [create](plugins/pyramid-task/skills/create/SKILL.md) · [assess](plugins/pyramid-task/skills/assess/SKILL.md) · [impact](plugins/pyramid-task/skills/impact/SKILL.md) |
+| Find ready work and record progress | [inspect](plugins/pyramid-task/skills/inspect/SKILL.md) · [take](plugins/pyramid-task/skills/take/SKILL.md) · [update](plugins/pyramid-task/skills/update/SKILL.md) |
+| Hand off a task or continue it | [pause](plugins/pyramid-task/skills/pause/SKILL.md) · [resume](plugins/pyramid-task/skills/resume/SKILL.md) |
+| Check an outcome or see the project | [audit](plugins/pyramid-task/skills/audit/SKILL.md) · [visualize](plugins/pyramid-task/skills/visualize/SKILL.md) |
+| Split a task, correct a plan, or review complexity | [expand](plugins/pyramid-task/skills/expand/SKILL.md) · [replan](plugins/pyramid-task/skills/replan/SKILL.md) · [simplify](plugins/pyramid-task/skills/simplify/SKILL.md) |
+| Coordinate independent tasks | [orchestrate](plugins/pyramid-task/skills/orchestrate/SKILL.md) |
+| Close a goal, switch goals, or trace a decision | [lifecycle](plugins/pyramid-task/skills/lifecycle/SKILL.md) · [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md) · [history](plugins/pyramid-task/skills/history/SKILL.md) |
 
-[All skills](plugins/pyramid-task/skills) · [Planning demonstrable increments](plugins/pyramid-task/references/demonstrable-increments.md) · [Defining checks and reusing proof](plugins/pyramid-task/references/development-harness.md)
+</details>
 
 ## System architecture
 
-The coordinator asks for work through skills. The Python runtime records the plan and current task state in `.pyramid/`, derives which work is ready, and validates each change. Task updates use guards scoped to the node or audit. Plan-wide changes use the current graph context. Accepted changes append immutable events. The HTML report and generated task pages are views of these records.
+Skills guide the agent's reasoning. The Python runtime validates state changes, records events, and computes which tasks are ready. The coordinator writes to the canonical project. Isolated workers return changes and evidence. Reports and task pages are generated views.
 
-![Pyramid system diagram connecting skills, model selection, task context, the runtime and the evidence ledger](docs/images/pyramid-task-logical-workflow.svg)
+<details>
+<summary>How a task moves between models</summary>
 
-### How a task changes models
+Plan defines the outcome. Advise investigates uncertainties. Execute makes the change. When prerequisites are met, a routed implementation can trigger Check. The coordinator reviews the verdict and submits the audit. Each worker gets a focused context packet. Explicit approval is required to change the protected intent.
 
-The four choices belong to the intent. The operation determines which model receives the next turn. Planning the recovery feature uses **Plan**, investigating input formats uses **Advise**, implementing recovery uses **Execute**, and auditing it uses **Check**. Claiming a task just records ownership.
+![How skills, model selection, the runtime, and recorded evidence fit together](docs/images/pyramid-task-logical-workflow.svg)
 
-After a routed implementation is accepted and its proof prerequisites are ready, Pyramid starts the selected Check worker with the changes and recorded evidence. The coordinator submits the resulting verdict through the guarded audit command. Implementation defects and unclassified failures go back to Execute. A diagnosed proof gap waits for an explicit Check with fresh evidence. Each worker starts with a fresh context packet. When background material exceeds the budget, the worker can request one verified excerpt from an omitted record. [Dispatch sequence](docs/architecture.md#stage-dispatch-and-memory) · [Model selection and stage memory](plugins/pyramid-task/references/model-routing.md)
+[Model routing](plugins/pyramid-task/references/model-routing.md) · [Corrective planning](plugins/pyramid-task/references/corrective-planning.md) · [Test evidence](plugins/pyramid-task/references/development-harness.md) · [Existing systems](plugins/pyramid-task/references/brownfield-assurance.md)
 
-[Graph and state contracts](plugins/pyramid-task/references/graph-contract.md) · [Runtime modules and tests](docs/runtime-navigation.md) · [Contributor guide](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)
+</details>
+
+[Architecture](docs/architecture.md) · [Runtime and tests](docs/runtime-navigation.md) · [Contributing](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)
