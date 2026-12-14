@@ -408,7 +408,7 @@
         "evidence"
       ],
       "properties": {
-        "deferral": {"type": "object", "additionalProperties": false, "required": ["obligation", "scope", "owner", "reason", "recheck"], "properties": {"obligation": {"type": "string", "minLength": 1}, "scope": {"type": "string", "minLength": 1}, "owner": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}, "recheck": {"type": "string", "minLength": 1}}},
+        "deferral": {"type": "object", "additionalProperties": false, "required": ["obligation", "scope", "owner", "reason", "recheck", "node", "check_id"], "properties": {"obligation": {"type": "string", "minLength": 1}, "scope": {"type": "string", "minLength": 1}, "owner": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}, "recheck": {"type": "string", "minLength": 1}, "node": {"type": "string", "minLength": 1}, "check_id": {"type": "string", "minLength": 1}}},
         "id": {
           "$ref": "#/$defs/id"
         },

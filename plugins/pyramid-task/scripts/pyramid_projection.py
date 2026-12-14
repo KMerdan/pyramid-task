@@ -434,7 +434,7 @@ def _report_markdown(report: dict[str, Any]) -> str:
         if "deferral" in decision:
             lines.extend(["", f"## Deferred obligation {decision['id']}", ""])
             lines.extend(f"- {key}: {decision['deferral'][key]}" for key in
-                         ("obligation", "scope", "owner", "reason", "recheck"))
+                         ("node", "check_id", "obligation", "scope", "owner", "reason", "recheck"))
             lines.append("- Evidence: " + ", ".join(decision["evidence"]))
     lines.extend(["", "## Residual Risks", ""])
     lines.extend(f"- {item}" for item in report["residual_risks"] or ["None recorded"])

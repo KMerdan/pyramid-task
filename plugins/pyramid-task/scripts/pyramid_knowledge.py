@@ -15,7 +15,7 @@ def events(paths):
 def sources(plan, log):
     refs = {e["id"]: canonical_sha256(e) for e in plan.get("evidence", [])}
     for event in log:
-        if event["type"] in ("task.implemented", "audit.pass", "audit.fail"):
+        if event["type"] in ("task.implemented", "audit.pass", "audit.fail", "audit.pending"):
             refs[event["id"]] = canonical_sha256(event["payload"])
     return refs
 
@@ -70,12 +70,16 @@ def entries(paths, plan, baseline, log, historical):
         yield e["id"], "fact", e["claim"], e["supports"] + e["contradicts"], status, [e["id"]]
     for a in plan["intent"]["assumptions"]:
         yield a["id"], "assumption", a["statement"], [a.get("validation_node")], "unverified", []
+    support = {e["id"]: e["supports"] + e["contradicts"] for e in plan["evidence"]}
     for d in plan.get("decisions", []):
-        yield d["id"], "decision", d["choice"], [], "recorded", d["evidence"]
+        targets = [t for eid in d["evidence"] for t in support.get(eid, [])]
+        if "deferral" in d:
+            targets.append(d["deferral"]["node"])
+        yield d["id"], "decision", d["choice"], targets, "recorded", d["evidence"]
     notes = [e for e in log if e["type"] == "knowledge.recorded"]
     retired = {k for e in notes for k in e["payload"]["note"]["supersedes"]}
     refs = sources(plan, log)
-    for e in notes:
+    for e in reversed(notes):
         p = e["payload"]
         n = p["note"]
         stale = (p["baseline"] != canonical_sha256(baseline) or e["plan_revision"] != plan["revision"]
@@ -83,8 +87,10 @@ def entries(paths, plan, baseline, log, historical):
         status = "superseded" if e["id"] in retired else "stale" if stale else "proposed"
         yield e["id"], n["kind"], n["text"], n["scope"], status, n["evidence"]
     if historical:
-        for path in sorted((paths["history"] / "records").glob("CHRONICLE-*.json")):
-            h = load_json(path)
+        from pyramid_history import _records
+        for h in _records(paths["meta"]):
+            if h["record_type"] != "intent-chronicle":
+                continue
             retired = {i for entry in h["journey"].get("lessons", []) for i in entry["note"]["supersedes"]}
             for entry in h["journey"].get("lessons", []):
                 note = entry["note"]

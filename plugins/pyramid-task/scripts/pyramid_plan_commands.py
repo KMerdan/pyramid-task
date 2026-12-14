@@ -284,6 +284,9 @@ def _impact(current, merged, diff):
                              if nid in current_nodes and current_nodes[nid]["selection"] == "primary" else [])
             if old_contracts != verification_contracts(merged, nid):
                 changed_contracts.add(nid)
+    from pyramid_diagnosis import deferred_checks
+    changed_contracts.update(nid for nid in merged_nodes
+                             if deferred_checks(current, nid) != deferred_checks(merged, nid))
     stale_claims = set(changed_contracts)
     for nid in changed_contracts:
         stale_claims.update(dependent_claims(current, nid))

@@ -225,7 +225,9 @@ def _validate_plan_decisions(plan, evidence_ids, errors):
         decision_ids.add(did)
         if "deferral" in decision:
             from pyramid_diagnosis import valid_deferral
-            if not valid_deferral(decision["deferral"]) or not decision.get("evidence"):
+            if (not valid_deferral(decision["deferral"]) or not decision.get("evidence")
+                    or not any(isinstance(n, dict) and n.get("id") == decision["deferral"]["node"]
+                               for n in plan["nodes"])):
                 errors.append(f"{did}: incomplete authorized deferral")
         for field in ("question", "choice", "rationale"):
             if not isinstance(decision.get(field), str) or not decision[field].strip():

@@ -43,3 +43,12 @@ class Knowledge(unittest.TestCase):
         self.assertTrue(any(i["text"] == "Old lesson" and i["validity"] == "revalidate"
                             for i in k.view(self.root, historical=True)["items"]))
         self.assertIn("revalidate", str(k.view(self.root, historical=True)))
+
+    def test_changed_baseline_is_stale(self):
+        _, plan, state = base.core.load_project(self.root)
+        note = dict(kind="fact", text="ledger checked", scope=["TASK-201"],
+                    evidence=["EV-001"], supersedes=[])
+        k.record(self.root, "lead", state["context_id"], note)
+        paths, plan, _ = base.core.load_project(self.root)
+        rows = list(k.entries(paths, plan, {"revision": 2}, k.events(paths), False))
+        self.assertIn("stale", [r[4] for r in rows if r[2] == "ledger checked"])

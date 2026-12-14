@@ -25,15 +25,20 @@ def criterion_errors(criterion):
 
 
 def valid_deferral(d):
-    return (isinstance(d, dict) and set(d) == {"obligation", "scope", "owner", "reason", "recheck"}
+    return (isinstance(d, dict) and set(d) == {"obligation", "scope", "owner", "reason", "recheck", "node", "check_id"}
             and all(text(v) for v in d.values()))
 
 
 def deferrals(plan):
-    return {d["id"]: d for d in plan["decisions"] if "deferral" in d}
+    return {d["id"]: d for d in plan.get("decisions", []) if isinstance(d, dict) and "id" in d and "deferral" in d}
 
 
-def diagnose(node, item, audit):
+def deferred_checks(plan, node):
+    return {d["deferral"]["check_id"] for d in deferrals(plan).values()
+            if d["deferral"]["node"] == node}
+
+
+def diagnose(node, item, audit, plan):
     checks = audit["checks"]
     allowed = {c["id"] for c in node["acceptance_criteria"]}
     findings = []
@@ -55,7 +60,11 @@ def diagnose(node, item, audit):
         findings.append(check)
     previous = item.get("last_audit") or {}
     pending = {c["id"] for c in previous.get("checks", []) if "failure_class" in c}
-    if pending - {c["id"] for c in checks}:
+    deferred = deferred_checks(plan, node["id"])
+    if any(c["id"] in deferred and c["result"] == "passed" for c in checks):
+        raise PyramidError("Restore deferred scope before claiming a pass")
+    unrun = {c["id"] for c in previous.get("checks", []) if c.get("result") == "unrun"}
+    if pending - (deferred & unrun) - {c["id"] for c in checks}:
         raise PyramidError("Account for every unresolved diagnostic check")
     if not findings:
         return None

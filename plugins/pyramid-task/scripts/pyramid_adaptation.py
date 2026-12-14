@@ -11,6 +11,13 @@ def protected(plan):
 
 
 def require_preservation(old, new, authorized):
+    if not authorized:
+        mandatory = {c["id"] for n in old["nodes"] if n["selection"] == "primary"
+                     for c in n["acceptance_criteria"] if c.get("baseline_compatibility")}
+        retained = {c.get("id") for n in new.get("nodes", []) if isinstance(n, dict) and n.get("selection") == "primary"
+                    for c in n.get("acceptance_criteria", []) if isinstance(c, dict) and c.get("baseline_compatibility")}
+        if mandatory - retained:
+            raise PyramidError("Protected baseline obligation removed")
     if not authorized and deferrals(old) != deferrals(new):
         raise PyramidError("Deferral changes require explicit authorization")
     if not authorized and protected(old) != protected(new):
@@ -55,7 +62,7 @@ def checkpoint(plan, log, advice):
         if not isinstance(advice[field], str) or not advice[field].strip():
             raise PyramidError(f"Missing advice {field}")
     nodes = {n["id"]: n for n in plan["nodes"] if n["selection"] == "primary"}
-    facts = {e["id"]: material(e) for e in log if material(e)}
+    facts = {e["id"]: digest for e in log if (digest := material(e))}
     for key, options in (("scope", nodes), ("evidence", facts)):
         ids = advice[key]
         if (not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in options for i in ids)
@@ -78,6 +85,8 @@ def checkpoint(plan, log, advice):
 
 
 def review_change(paths, plan, state, candidate, package, log):
+    if protected(plan) != protected(candidate) or deferrals(plan) != deferrals(candidate):
+        raise PyramidError("Advisor cannot redefine the authorized scope")
     if not isinstance(package, dict) or set(package) != {"advice", "review"}:
         raise PyramidError("Supply advice and independent review")
     advice, review = package["advice"], package["review"]
@@ -109,7 +118,8 @@ def review_change(paths, plan, state, candidate, package, log):
 
 def verify_origin(paths, current):
     """Accept explicit authorizations in order. Legacy history can be partial."""
-    starts = (load_json(path) for path in (paths["history"] / "records").glob("START-*.json"))
+    from pyramid_history import _records
+    starts = (r for r in _records(paths["meta"]) if r["record_type"] == "intent-start")
     initial = next((r["starting_plan"] for r in starts if r["plan_id"] == current["plan_id"]), None)
     if initial is None:
         return

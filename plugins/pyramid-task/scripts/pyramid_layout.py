@@ -164,6 +164,8 @@ def layout(root, action="preview", actor=None, token=None, fault=lambda step: No
             if action != "apply" or token != preview["source"]:
                 raise PyramidError("Preview digest mismatch")
             stage(root, preview, actor)
+        if backup.is_symlink() or any(p.is_symlink() for p in backup.rglob("*")):
+            raise PyramidError("Refuse links in recovery snapshot")
         receipt = load_json(backup / "receipt.json")
         if token != receipt["preview"]["source"] or canonical_sha256(receipt["before"]) != token:
             raise PyramidError("Wrong migration receipt")

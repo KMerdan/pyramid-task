@@ -604,7 +604,7 @@ def audit_node(
         invalidated: list[str] = []
         stale_inspections: list[str] = []
         from pyramid_diagnosis import diagnose
-        pending = diagnose(nodes[nid], item, evidence)
+        pending = diagnose(nodes[nid], item, evidence, plan)
         item["verification"] = "passed" if result_value == "pass" else "failed"
         item["health"] = "clear" if result_value == "pass" else "at-risk"
         item["blocker"] = None if result_value == "pass" else "Audit failed; repair, approved expansion, or replan is required."

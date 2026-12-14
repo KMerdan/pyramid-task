@@ -152,7 +152,7 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
         requirements = {req for target in scope for req in nodes[target]["source_requirements"]}
         required["intent"] = {**fields(intent, ("statement", "constraints", "non_goals", "assumptions")),
                               "success_evidence": [r for r in intent["success_evidence"] if not nid or r["id"] in requirements]}
-        required["decisions"] = [fields(d, ("id", "question", "choice", "rationale", "evidence"))
+        required["decisions"] = [fields(d, ("id", "question", "choice", "rationale", "evidence", "deferral"))
                                  for d in plan["decisions"]]
         relevant = scope | set(packet["goal_trace"] if packet else [])
         evidence_ids = {eid for d in plan["decisions"] for eid in d["evidence"]}
@@ -169,6 +169,18 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
                 if decision["alternatives"]:
                     background.append((f".pyramid/plan.json#/decisions/{index}/alternatives", decision["alternatives"]))
 
+    if baseline is not None:
+        required["baseline_sha256"] = canonical_sha256(baseline)
+    # Resolve from the verified project only. Never let model notes grant authority.
+    from pyramid_knowledge import entries, events
+    log = events(paths)
+    if any(e["type"] == "knowledge.recorded" for e in log):
+        relevant = scope | {r for target in scope for r in nodes[target]["source_requirements"]}
+        for key, kind, text, links, validity, refs in entries(paths, plan, baseline, log, False):
+            if validity == "proposed" and (not nid or relevant.intersection(links)):
+                background.append((f".pyramid/events/{key}.json#/payload/note",
+                                   {"kind": kind, "text": text, "scope": links, "evidence": refs,
+                                    "authority": "proposal"}))
     required["nodes"] = {}
     evidence_background = []
     for target in sorted(scope):

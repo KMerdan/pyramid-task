@@ -21,7 +21,7 @@ def signals(root):
             history.append({"id": e["id"], "decision": entry["advice"]["decision"],
                             "disposition": entry["disposition"], "attempt": entry["attempt"]})
     current = {}
-    failures = set()
+    failures = {}
     for e in log:
         digest = material(e)
         if not digest or digest in used:
@@ -31,9 +31,9 @@ def signals(root):
         if result.get("suggested_graph_changes"):
             trigger = "graph-change"
         if e["type"] == "audit.fail":
-            if e["node"] in failures:
+            if e["node"] in failures and failures[e["node"]] != digest:
                 trigger = "repeated-failure"
-            failures.add(e["node"])
+            failures[e["node"]] = digest
         if any(c.get("failure_class") in ("planning_defect", "proposition_defect", "axiom_conflict")
                for c in result.get("checks", [])):
             trigger = "contract"

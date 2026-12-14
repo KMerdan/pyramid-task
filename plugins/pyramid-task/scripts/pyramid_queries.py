@@ -368,7 +368,7 @@ def inspect_project(
             "nodes": nodes,
         }
     from pyramid_progress import progress
-    eligible = (lifecycle_status(state) == "active"
+    eligible = (lifecycle_status(state) in ("active", "completed")
                 and not completion_errors(plan, state, baseline, assurance, frontier)
                 and not ports.proof_errors(paths, plan, state))
     return {
@@ -391,7 +391,7 @@ def inspect_project(
         )
         if baseline is not None and assurance is not None
         else None,
-        "closure_ready": eligible,
+        "closure_ready": eligible and lifecycle_status(state) == "active",
         "verification_mode": "candidate-bound" if plan.get("schema_version") == 2 else "legacy-unbound",
         "intent": plan["intent"],
         "summary": snapshot["summary"],
