@@ -1,0 +1,109 @@
+"""Exercise both directions of the v4.4.0 workspace boundary without live projects."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins/pyramid-task"
+BASE = "f358b10c955722fb911434afe1be6541c116cc0c"
+
+
+def digest(root):
+    return {p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file()}
+
+
+def check(reader, root, status, *, write=False):
+    before = digest(root)
+    args = [sys.executable, "-B", __file__, "read", reader, root, status]
+    subprocess.run(args, check=True)
+    result = subprocess.check_output([sys.executable, "-B", reader / "scripts/pyramid.py",
+                                      "validate", "--project", root, "--json"], text=True)
+    assert json.loads(result)["valid"]
+    assert digest(root) == before, "Read changed the fixture"
+    if write:
+        subprocess.run([sys.executable, "-B", __file__, "take", reader, root], check=True)
+
+
+def read_fixture(plugin, project, status):
+    sys.path.insert(0, str(plugin / "scripts"))
+    import pyramid_core as core
+
+    _, plan, state = core.load_project(project)
+    assert state["lifecycle"]["status"] == status
+    if plan.get("model_policy"):
+        assert len(plan["model_policy"]["roles"]) == 4
+    if plan["schema_version"] == 2:
+        assert state["nodes"]["RESEARCH-101"]["verification"] == "passed"
+
+
+def exercise(writer, reader):
+    # Each interpreter loads exactly one version. Synthetic worker receipts stay local.
+    sys.path[:0] = [str(writer / "tests"), str(writer / "scripts")]
+    import test_model_routing
+    import test_runtime
+    import test_verification
+    import pyramid_core as core
+
+    def fixture(cls):
+        case = cls()
+        case.setUp()
+        return case
+
+    basic = fixture(test_runtime.PyramidRuntimeTests)
+    done = fixture(test_runtime.PyramidRuntimeTests)
+    bound = fixture(test_verification.HarnessTests)
+    routed = fixture(test_model_routing.RoutingTests)
+    try:
+        check(reader, basic.root, "active", write=True)
+        _, _, state = core.load_project(basic.root)
+        assert state["nodes"]["RESEARCH-101"]["owner"] == "worker"
+        core.pause_task(basic.root, "RESEARCH-101", "worker", "review",
+                        basic.handoff_for(), mode="hold", resume_minutes=60)
+        check(reader, basic.root, "active")
+        done.complete_graph()
+        core.close_project(done.root, "owner")
+        check(reader, done.root, "completed")
+        archive = core.archive_project(done.root, "owner", "compatibility")
+        check(reader, Path(archive["archive"]), "archived")
+        bound.implement("RESEARCH-101")
+        check(reader, bound.root, "active")
+        routed.create()
+        check(reader, routed.root, "active")
+        print("6 cross-version reads and a cross-version claim passed", flush=True)
+    finally:
+        for case in (basic, done, bound, routed):
+            case.tearDown()
+            case.doCleanups()
+
+
+def main():
+    os.environ.update(PYRAMID_USAGE="off", PYTHONDONTWRITEBYTECODE="1")
+    if len(sys.argv) > 1:
+        operation, plugin, project = sys.argv[1:4]
+        if operation == "read":
+            read_fixture(Path(plugin), Path(project), sys.argv[4])
+        elif operation == "take":
+            sys.path.insert(0, str(Path(plugin) / "scripts"))
+            import pyramid_core
+            pyramid_core.take_task(project, "worker", nid="RESEARCH-101")
+        elif operation == "exercise":
+            exercise(Path(plugin), Path(project))
+        else:
+            raise ValueError(operation)
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        data = subprocess.check_output(["git", "archive", BASE, "plugins/pyramid-task"], cwd=ROOT)
+        subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
+        old = Path(tmp) / "plugins/pyramid-task"
+        for writer, reader in ((old, PLUGIN), (PLUGIN, old)):
+            print("4.4 writes" if writer == old else "Candidate writes", flush=True)
+            subprocess.run([sys.executable, "-B", __file__, "exercise", writer, reader], check=True)
+
+
+if __name__ == "__main__":
+    main()
