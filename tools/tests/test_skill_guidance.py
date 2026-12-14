@@ -56,7 +56,7 @@ class MetadataTests(unittest.TestCase):
     def test_repository_profile_accepts_current_skills(self):
         result = validate(ROOT / "plugins/pyramid-task")
         self.assertTrue(result["passed"], result["errors"])
-        self.assertEqual(len(result["skills"]), 17)
+        self.assertEqual(len(result["skills"]), 18)
 
 
 class TraceTests(unittest.TestCase):

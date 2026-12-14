@@ -5,6 +5,8 @@ description: Verify a Pyramid Task V3 task, composition or increment gate, outco
 
 # Audit a Pyramid Task
 
+Use `pyramid-task:advise` at a safe join for fresh shared findings, invalid assumptions or gate defects. Flag discoveries in `suggested_graph_changes`. Keep routine successes and unchanged retries local. Never invoke advice recursively.
+
 Use `../../references/gate-diagnosis.md` for gate design, unmet checks, scope decisions and human handoffs.
 
 Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.

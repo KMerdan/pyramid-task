@@ -5,6 +5,8 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 # Orchestrate Pyramid Tasks
 
+Use `pyramid-task:advise` at a safe join for fresh shared findings, invalid assumptions or gate defects. Flag discoveries in `suggested_graph_changes`. Keep routine successes and unchanged retries local. Never invoke advice recursively.
+
 For packets with `model_route`, use `../../references/model-routing.md` for every executor, including retained coordinator work. Dispatch research helpers as `advise` and review helpers as `review`; keep existing capacity, isolation and join rules.
 
 Derive one safe parallel batch from current canonical state, give each worker only its exact task packet, and rejoin through the graph's audit boundary. The runtime recommends batches; the host agent decides whether and how to spawn sub-agents.

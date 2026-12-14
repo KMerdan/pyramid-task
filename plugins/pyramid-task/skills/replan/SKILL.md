@@ -5,6 +5,8 @@ description: Revise a Pyramid Task V3 plan when evidence changes its path, topol
 
 # Replan a Pyramid Task Path
 
+Use `pyramid-task:advise` at a safe join for fresh shared findings, invalid assumptions or gate defects. Flag discoveries in `suggested_graph_changes`. Keep routine successes and unchanged retries local. Never invoke advice recursively.
+
 Use `../../references/gate-diagnosis.md` for gate design, unmet checks, scope decisions and human handoffs.
 
 Use the intent’s Plan selection through `../../references/model-routing.md` for a routed replan candidate. Preserve the four confirmed choices.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Advise on Pyramid Plans"
+  short_description: "Evaluate new evidence before changing a plan"
+  default_prompt: "Use $advise to assess whether this discovery changes the remaining plan."

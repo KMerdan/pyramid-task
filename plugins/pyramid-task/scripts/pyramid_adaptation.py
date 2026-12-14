@@ -35,7 +35,7 @@ def changes(old, new, actor, reason):
 
 
 def material(record):
-    if record["type"] not in ("audit.fail", "audit.pass", "task.implemented"):
+    if record["type"] not in ("audit.fail", "audit.pass", "audit.pending", "task.implemented"):
         return None
     payload = record["payload"]
     data = payload.get("audit") or payload.get("result")
@@ -91,8 +91,14 @@ def review_change(paths, plan, state, candidate, package, log):
             or review["verdict"] not in ("accept", "correct", "reject")
             or not isinstance(review["reason"], str) or not review["reason"].strip()):
         raise PyramidError("Missing or mismatched independent review")
-    runs = [verified_run(paths, plan, op, output, guard=guard)
-            for op, output in (("advise", advice), ("review", review), ("replan", candidate))]
+    if receipt["attempt"] == 2:
+        previous = next(e["payload"]["adaptation"] for e in log
+                        if e["payload"].get("adaptation", {}).get("checkpoint") == receipt["checkpoint"])
+        advise_run = previous["runs"][0]
+    else:
+        advise_run = verified_run(paths, plan, "advise", advice, guard=guard)
+    runs = [advise_run, verified_run(paths, plan, "review", review, guard=guard),
+            verified_run(paths, plan, "replan", candidate, guard=guard)]
     sessions = [r["model_run"]["observation"]["session"] for r in runs if r]
     if len(sessions) != len(set(sessions)):
         raise PyramidError("Independent sessions required")

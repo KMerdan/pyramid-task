@@ -5,6 +5,8 @@ description: Record progress, blockers, risk, release, or implementation complet
 
 # Update a Pyramid Task
 
+Use `pyramid-task:advise` at a safe join for fresh shared findings, invalid assumptions or gate defects. Flag discoveries in `suggested_graph_changes`. Keep routine successes and unchanged retries local. Never invoke advice recursively.
+
 Use `../../references/gate-diagnosis.md` for gate design, unmet checks, scope decisions and human handoffs.
 
 For a routed intent, submit the exact work result emitted by the dispatcher in `../../references/model-routing.md`. Send new proof or corrections back to the selected worker before submission. After implementation, inspect `stage_checks` and use the ready Check candidate for audit.
