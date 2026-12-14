@@ -23,6 +23,14 @@ Pass a small JSON request outside project data using `resources register --proje
 
 Reserve before creating. To confirm or attach, use `hold` with a fresh guard and operation ID and replace values with `{"identity":"<sha256 of native binding>"}`. To end one consumer's hold, use `release` with that identity and a symbolic reason. Every consumer must have its own alias. Use `reconcile` to preview known IDs. To rebuild a damaged projection use `reconcile --apply --request FILE` with only actor, operation_id and expected. Unexpected head drift protects all records.
 
+### Managed Git worktrees
+
+Use the optional host adapter `hosts/git_worktree.py` only for bounded source checkouts. The host owns a private directory outside the repository and supplies a full candidate commit, unique checkout ID, task, actor and the required source input list to `create`. Confirm the repository permits Git worktree configuration before opting in. The host must know the required input set. Send only the scoped task packet and necessary proof outside the checkout. Never copy the canonical tree.
+
+Before materialization inspect tracked, ignored and untracked evidence paths. Review tracked exclusions explicitly. Decline a sparse checkout if fixtures depend on omitted paths. Handle tracking changes separately. Creation reserves first, calls Git with `--no-checkout` and sets sparse patterns before the first read-tree. Keep the returned handle outside project data. Verify the same input list and run the required acceptance checks.
+
+Use `request` to release after integration and proof transfer. Verify that helpers have stopped. Call `retire` only under exclusive native control, with the latest expected guard, current integration commit, verified proof digest and explicit authorization. The host refuses changed identity, attached branches, locks, dirty, ignored or untracked files and unintegrated commits. No force option is available. A failed or interrupted checkout remains protected. Keep one failed reproduction per task and resolve it before creating another.
+
 ### Reconciliation
 
 Use a trusted host to inspect one registered identity at a time. Add an optional `observation` with `resource_id`, `identity`, `result` and the SHA-256 `receipt` of the native evidence. Use `present` to confirm the object and restore a hold, `offline` to protect it, `not-created` only after confirming the reservation never produced an object, or `removed` for verified absence after all holds ended. Use null identity only for an unconfirmed reservation. The resource owner submits observations. Timeout alone proves nothing.
