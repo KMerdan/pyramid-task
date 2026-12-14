@@ -229,6 +229,19 @@ def evidence(root, source, state):
                 visit(obj)
 
     visit(state)
+    receipts = []
+    for event in sorted((source / ".pyramid/events").glob("*.json")):
+        payload = load_json(event).get("payload", {})
+        if not isinstance(payload, dict):
+            continue
+        if "model_run" in payload:
+            run = payload["model_run"]
+            if not isinstance(run, dict) or run.get("schema") != "pyramid-model-run-v1":
+                missing.add(fingerprint(event.name))
+            else:
+                receipts.append(fingerprint(run))
+        for key in ("result", "audit"):
+            visit(payload.get(key))
     external = {}
     for name, expected in refs.items():
         rel = Path(name)
@@ -248,7 +261,8 @@ def evidence(root, source, state):
             missing.add(fingerprint(name))
         if not local:
             external[fingerprint(name)] = actual
-    return dict(external=len(external), digest=fingerprint(external), missing=len(missing))
+    return dict(external=len(external), digest=fingerprint(external), missing=len(missing),
+                embedded_receipts=len(receipts), receipts_sha256=fingerprint(receipts))
 
 
 def foreground(plan, state):
@@ -321,6 +335,8 @@ def plan_storage(project, *, idle=False, pinned=None):
         for child in archives.iterdir():
             ensure(len(rows) < 4096, "Archive inventory limit reached")
             row = describe(root, child, protected, plan["plan_id"], pinned)
+            if (root / LOCAL / "packs" / child.name).exists():
+                row["blockers"].append("package-present")
             if uncertain or row.get("plan_id") in holds:
                 row["blockers"].append("resource-hold-or-unknown")
             if row.get("chronicle_id") and (row["plan_id"], row["chronicle_id"]) not in eligible_history:

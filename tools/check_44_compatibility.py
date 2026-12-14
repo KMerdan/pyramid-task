@@ -82,6 +82,15 @@ def exercise(writer, reader):
         check(reader, done.root, "completed")
         archive = core.archive_project(done.root, "owner", "compatibility")
         check(reader, Path(archive["archive"]), "archived")
+        if writer == PLUGIN and (writer / "scripts/pyramid_packing.py").exists():
+            import storage_46_fixtures as fixtures
+            import pyramid_packing as packing
+            with fixtures.basic() as export:
+                fixtures.external_evidence(export.root)
+                first, _ = fixtures.successive(export)
+                packing.pack(export.root, first)
+                check(reader, export.root / ".pyramid/archives" / first, "archived")
+                print("Verified export retained a readable V3 archive", flush=True)
         bound.implement("RESEARCH-101")
         check(reader, bound.root, "active")
         if writer == PLUGIN:

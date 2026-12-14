@@ -37,7 +37,10 @@
     "storage": {
       "status": "read",
       "plan": "read",
-      "maintain": "preview|idle-window"
+      "maintain": "preview|idle-window",
+      "pack": "export",
+      "verify": "stream",
+      "read": "member"
     },
     "resources": {
       "inspect": "read",
