@@ -2,10 +2,11 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
-## 4.6.0-rc.1 — Unreleased
+## [4.6.0](docs/releases/4.6.0.md) — 2026-12-15
 
 - Add local resource declarations, guarded handoff and recovery for managed Git and Docker environments.
 - Report storage pressure and support verified exports, selective reads and recovery of older completed snapshots. Keep the hot V3 layout, task leases, history and ordinary directory discovery compatible.
+- Keep archive retirement separate from export. Require explicit approval, exclusive access, a verified backup and a net allocation check. Materialize package-only archives before downgrading.
 - See the [operator guide](docs/storage-4.6.md) for opt-ins, recovery and downgrade.
 
 ## 4.5.0 — 2026-12-14

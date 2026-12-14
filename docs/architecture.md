@@ -8,6 +8,19 @@ Plan refinement follows the same boundary. The `simplify` skill fact-checks and 
 
 Intra-task helper delegation follows that boundary too. Skills decide when spare host capacity justifies a research or validation helper. `helper-job.schema.json` and `helper-result.schema.json` validate compact envelopes, but no runtime file stores helper lifecycle and no helper owns a graph mutation.
 
+## Project records and optional local operations
+
+![Pyramid Task 4.6 control flow and storage boundaries](images/pyramid-task-logical-workflow.svg)
+
+The coordinator submits changes against the current graph context or the task or audit guard for the operation. Workers return evidence and proposed changes. The runtime checks those guards and preserves the event chain. A model's recommendation cannot grant permission to change a protected intent or remove a resource.
+
+- **Project records.** The plan, state, handoffs, completion reports, proof files and dossiers participate in integrity checks. The append-only history keeps earlier decisions available to later intents. Use `inspect --knowledge NODE` for a bounded lookup when a handoff lacks a fact. Verify stale or conflicting sources before relying on them.
+- **Generated views.** The graph, ready set, task pages and HTML visualization can be regenerated. Keep files in `.pyramid/reports/`, including proof artifacts, when rebuilding views.
+- **Local coordination.** For enrolled projects the outer CLI refreshes a head-bound claim snapshot after successful mutations. A task lease, a consumer hold and an authorization to remove a resource are separate. Missing or stale records require reconciliation. Only the host acts on native resources after checking identity, consumers, authorization and exclusion.
+- **Archive operations.** A successful outer intent switch can record a hint to review archives. A separate request or opted-in idle window can pack one eligible archive. Export retains the directory. Offload requires an exact preview, exclusive access and an independent verified backup. The runtime stages cold restores and records the transaction before switching generations.
+
+[Operator guide](storage-4.6.md) · [Resource protocol](../plugins/pyramid-task/references/resource-claims.md) · [Corrective planning](../plugins/pyramid-task/references/corrective-planning.md)
+
 ## Stage dispatch and memory
 
 The intent stores a host and four model selections. The coordinator invokes `models run` for substantive operations. The policy resolves the role from the operation and, for `work`, the node kind. Reads, claims, pauses and other bookkeeping use ordinary runtime commands. Dispatch starts a fresh Codex or Claude Code worker and checks the effective model. The coordinator owns file changes, proof collection and guarded lifecycle submissions.

@@ -32,3 +32,14 @@ All Python filenames above are under [plugin scripts](../plugins/pyramid-task/sc
 The transaction route is command → explicit value checks → locked storage reread/guard → event/state/head commit → graph-last publication → read projection. History ledger append/repair has its own durability route. Immutable named TaskPorts/PlanPorts/QueryPorts preserve old fault/clock seams; they are not arbitrary transition registries. Defaults bind concrete lower owners. Pure modules do not import the facade or perform file/clock/process access.
 
 Use the [architecture](architecture.md) for authority and integration rules. Read the [release qualification](releases/4.2.1.md) for measurements and limits; historical stage evidence is retained separately. Optional dependency scanning is explicit; normal queries neither discover ast-grep nor traverse the repository. Large dependency/verification/parallel implementations and the historical runtime test fixture remain intentionally outside this refactor's additional splitting scope.
+
+## Local operations in 4.6
+
+| Behavior | Implementation | Coverage |
+|---|---|---|
+| Dispatch and resource declarations | `pyramid_schedule.py`, `pyramid_resources.py`, `pyramid_resource_contract.py`, `pyramid_local.py` | `test_resources.py`, `test_resource_schedule.py` |
+| Optional native operations | [Git host](../plugins/pyramid-task/hosts/git_worktree.py), [Docker host](../plugins/pyramid-task/hosts/docker_host.py) | `test_git_worktree_host.py`, `test_docker_host.py` |
+| Inventory, archive eligibility and packaging | `pyramid_cli_storage.py`, `pyramid_storage_plan.py`, `pyramid_packing.py`, `pyramid_pack_io.py` | `test_storage_plan.py`, `test_storage_packs.py` |
+| Directory retirement, materialization and recovery | `pyramid_cold.py`, `pyramid_storage_transaction.py` | `test_storage_cold.py`, `test_storage_qualification.py` |
+
+Archive and qualification tests live under [maintainer tests](../tools/tests/). The [release notes](releases/4.6.0.md) link the benchmark and downgrade procedure.

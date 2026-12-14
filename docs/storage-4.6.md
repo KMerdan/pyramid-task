@@ -1,6 +1,6 @@
 # Storage and resource operations in 4.6
 
-This guide applies to the unmerged 4.6 release candidate. Keep the [V3 lifecycle](../plugins/pyramid-task/references/lifecycle-contract.md) for regular work. No daemon runs at login, shutdown or lease expiry. The Python runtime uses its standard library. Optional host adapters are separate from the scheduler.
+This guide covers [Pyramid Task 4.6](releases/4.6.0.md). Keep the [V3 lifecycle](../plugins/pyramid-task/references/lifecycle-contract.md) for regular work. No daemon runs at login, shutdown or lease expiry. The Python runtime uses its standard library. Optional host adapters are separate from the scheduler.
 
 ## Choose the least invasive operation
 

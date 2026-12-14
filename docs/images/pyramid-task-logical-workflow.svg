@@ -1,104 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="diagram-title diagram-desc">
-  <title id="diagram-title">Pyramid Task logical workflow architecture</title>
-  <desc id="diagram-desc">The user selects four models once per intent. Skills request operations. The runtime resolves each role, builds a bounded context packet and verifies the worker receipt. An accepted implementation triggers an eligible Check. State, evidence, history and Git provenance support the delivery loop.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="872" viewBox="0 0 1200 872" role="img" aria-labelledby="title description" lang="en" font-family="Inter, Helvetica Neue, Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif">
+  <title id="title">Pyramid Task 4.6 system architecture</title>
+  <desc id="description">The owner sets the intent. The coordinator submits guarded changes through the Python runtime. It routes model work and checks receipts. Project records feed generated views and verified archives. Local resource claims inform independent Git and Docker hosts. A release cannot authorize removal.</desc>
   <defs>
-    <marker id="arrow-ink" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#2d3142"/></marker>
-    <marker id="arrow-accent" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#eb6c36"/></marker>
-    <marker id="arrow-link" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#2e5aa8"/></marker>
-    <filter id="shadow" x="-12%" y="-12%" width="124%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#2d3142" flood-opacity="0.10"/></filter>
+    <marker id="ink" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#47566c"/></marker>
+    <marker id="soft" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#657794"/></marker>
+    <marker id="accent" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#174da5"/></marker>
   </defs>
-
-  <rect width="1200" height="760" fill="#f5f5f5"/>
-  <text x="48" y="52" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="28" font-weight="700">Pyramid Task system architecture</text>
-  <text x="48" y="82" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15">How intent, model selection, task memory and evidence fit into the delivery loop</text>
-
-  <!-- Semantic zones -->
-  <rect x="40" y="128" width="264" height="520" rx="16" fill="#ffffff" stroke="#d8dbe3"/>
-  <rect x="328" y="128" width="524" height="520" rx="16" fill="#ffffff" stroke="#d8dbe3"/>
-  <rect x="876" y="128" width="284" height="520" rx="16" fill="#ffffff" stroke="#d8dbe3"/>
-  <text x="60" y="160" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">GUIDANCE</text>
-  <text x="348" y="160" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">DETERMINISTIC DELIVERY SYSTEM</text>
-  <text x="896" y="160" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">EVIDENCE &amp; OBSERVATION</text>
-
-  <!-- Connectors render behind nodes -->
-  <path d="M172 280 V332" fill="none" stroke="#2d3142" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <path d="M272 396 H352 V264 H384" fill="none" stroke="#2d3142" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <path d="M588 324 V352 H468 V372" fill="none" stroke="#2d3142" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <path d="M568 420 H612" fill="none" stroke="#eb6c36" stroke-width="3" marker-end="url(#arrow-accent)"/>
-  <path d="M712 468 V500 H588 V324" fill="none" stroke="#eb6c36" stroke-width="3" marker-end="url(#arrow-accent)"/>
-  <path d="M792 264 H908" fill="none" stroke="#2d3142" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <path d="M812 420 H860 V312 H908" fill="none" stroke="#eb6c36" stroke-width="3" marker-end="url(#arrow-accent)"/>
-  <path d="M1016 472 V344" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
-  <path d="M1124 280 H1140 V556 H1124" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
-  <path d="M468 468 V488 H344 V592 H908" fill="none" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
-
-  <!-- Guidance nodes -->
-  <g filter="url(#shadow)">
-    <rect x="72" y="196" width="200" height="84" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
-    <text x="92" y="224" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Human + agent intent</text>
-    <text x="92" y="248" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Goal and acceptance criteria</text>
-    <text x="92" y="266" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Four models from host catalog</text>
-  </g>
-  <g filter="url(#shadow)">
-    <rect x="72" y="332" width="200" height="128" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
-    <text x="92" y="360" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Specialized skills</text>
-    <text x="92" y="384" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Request Plan or Execute</text>
-    <text x="92" y="404" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Request Check or Advise</text>
-    <text x="92" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Apply changes and run checks</text>
-    <text x="92" y="446" fill="#7a8399" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Coordinator owns submissions</text>
-  </g>
-
-  <!-- Deterministic system nodes -->
-  <g filter="url(#shadow)">
-    <rect x="384" y="204" width="408" height="120" rx="14" fill="#fff8f4" stroke="#eb6c36" stroke-width="2.5"/>
-    <text x="408" y="236" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700">Transactional runtime kernel</text>
-    <text x="408" y="262" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Resolve role · pack context · verify model receipt</text>
-    <text x="408" y="284" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13">Guard mutations · commit events · derive Check readiness</text>
-    <rect x="408" y="296" width="156" height="18" rx="9" fill="#eb6c36"/>
-    <text x="486" y="309" text-anchor="middle" fill="#ffffff" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">ENFORCED BOUNDARY</text>
-  </g>
-  <g filter="url(#shadow)">
-    <rect x="368" y="372" width="200" height="96" rx="12" fill="#ffffff" stroke="#7a8399" stroke-width="1.5"/>
-    <text x="388" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Task state + context</text>
-    <text x="388" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Scope, evidence and guard</text>
-    <text x="388" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Omitted record references</text>
-  </g>
-  <g filter="url(#shadow)">
-    <rect x="612" y="372" width="200" height="96" rx="12" fill="#fff8f4" stroke="#eb6c36" stroke-width="1.5"/>
-    <text x="632" y="400" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Selected host worker</text>
-    <text x="632" y="424" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Fresh role-specific packet</text>
-    <text x="632" y="444" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Task and model receipt</text>
-  </g>
-  <text x="590" y="536" text-anchor="middle" fill="#eb6c36" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700">Accepted implementation triggers Check when proof prerequisites are ready</text>
-
-  <!-- Evidence and observation nodes -->
-  <g filter="url(#shadow)">
-    <rect x="908" y="204" width="216" height="140" rx="14" fill="#fff8f4" stroke="#eb6c36" stroke-width="2.5"/>
-    <text x="928" y="232" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Intent Chronicle ledger</text>
-    <text x="928" y="256" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Start → journey → closure</text>
-    <text x="928" y="276" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Hash-linked semantic records</text>
-    <text x="928" y="296" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Recoverable prepared append</text>
-    <text x="928" y="320" fill="#eb6c36" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700">WHY · HOW · EVIDENCE · LIMITS</text>
-  </g>
-  <g filter="url(#shadow)">
-    <rect x="908" y="384" width="216" height="88" rx="12" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.5"/>
-    <text x="928" y="412" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Clean Git commit</text>
-    <text x="928" y="436" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Explicit exact-code binding</text>
-    <text x="928" y="454" fill="#7a8399" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Established only when verified</text>
-  </g>
-  <g filter="url(#shadow)">
-    <rect x="908" y="520" width="216" height="96" rx="12" fill="#f3f7ff" stroke="#2e5aa8" stroke-width="2"/>
-    <text x="928" y="548" fill="#2d3142" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700">Human + agent views</text>
-    <text x="928" y="572" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Intent Observer · History</text>
-    <text x="928" y="592" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Replay context · technical graph</text>
-  </g>
-
-  <!-- Legend -->
-  <line x1="56" y1="704" x2="96" y2="704" stroke="#2d3142" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <text x="108" y="708" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">validated control flow</text>
-  <line x1="288" y1="704" x2="328" y2="704" stroke="#eb6c36" stroke-width="3" marker-end="url(#arrow-accent)"/>
-  <text x="340" y="708" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">delivery and evidence loop</text>
-  <line x1="548" y1="704" x2="588" y2="704" stroke="#2e5aa8" stroke-width="2" marker-end="url(#arrow-link)"/>
-  <text x="600" y="708" fill="#4f5d75" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">provenance or projection</text>
-  <text x="1144" y="708" text-anchor="end" fill="#7a8399" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Canonical state stays small; durable history stays queryable.</text>
+  <rect x="0" y="0" width="1200" height="872" rx="0" fill="#fff" stroke="none" stroke-width="1.6"/>
+  <text x="40" y="60" text-anchor="start" font-size="40" font-weight="700" fill="#192435">From intent to verified work</text>
+  <text x="1160" y="56" text-anchor="end" font-size="16" font-weight="700" fill="#174da5" letter-spacing="2" font-family="Menlo,Consolas,monospace">PYRAMID TASK   /   4.6</text>
+  <rect x="40" y="84" width="1120" height="2" rx="0" fill="#d2dce9" stroke="none" stroke-width="1.6"/>
+  <path d="M378 176 L430 176" fill="none" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M600 242 L600 302" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M992 302 L992 242" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M404 426 L404 486" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M992 426 L992 486" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <path d="M208 618 L208 678" fill="none" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M600 618 L600 678" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <path d="M992 618 L992 678" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <rect x="40" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Project owner</text>
+  <text x="60" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Defines success.</text>
+  <text x="60" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Approves intent changes.</text>
+  <rect x="432" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="452" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Coordinator + skills</text>
+  <text x="452" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Reviews corrective replans.</text>
+  <text x="452" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Submits updates and audits.</text>
+  <rect x="824" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="844" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Model roles</text>
+  <text x="844" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Plan · Execute · Check · Advise</text>
+  <text x="844" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Return work and evidence.</text>
+  <rect x="40" y="304" width="1120" height="120" rx="8" fill="#174da5" stroke="none" stroke-width="1.6"/>
+  <text x="64" y="352" text-anchor="start" font-size="32" font-weight="700" fill="#fff">Deterministic Python runtime</text>
+  <text x="64" y="392" text-anchor="start" font-size="24" font-weight="400" fill="#fff">Routes work, validates guards and receipts, commits events, and computes what is ready.</text>
+  <rect x="40" y="488" width="728" height="128" rx="8" fill="#f3f6fb" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="528" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Project records</text>
+  <text x="60" y="564" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Plan, state, events, handoffs, reports and proof files.</text>
+  <text x="60" y="592" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Look up past decisions and evidence on demand.</text>
+  <rect x="824" y="488" width="336" height="128" rx="8" fill="#eaf1fd" stroke="#174da5" stroke-width="1.6"/>
+  <text x="844" y="528" text-anchor="start" font-size="24" font-weight="700" fill="#174da5">Local resource claims</text>
+  <text x="844" y="564" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Record owners and holds.</text>
+  <text x="844" y="592" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Uncertainty blocks cleanup.</text>
+  <rect x="40" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Generated views</text>
+  <text x="60" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">HTML, graph and task pages.</text>
+  <text x="60" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Rebuild from project records.</text>
+  <rect x="432" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="452" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Archive packages</text>
+  <text x="452" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Verify copies before offload.</text>
+  <text x="452" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Restore through staging.</text>
+  <rect x="824" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="844" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Git and Docker hosts</text>
+  <text x="844" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Recheck identity and use.</text>
+  <text x="844" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">Require separate approval.</text>
+  <path d="M40 840 H88" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M348 840 H396" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#soft)"/>
+  <text x="104" y="848" text-anchor="start" font-size="20" font-weight="500" fill="#47566c">Core workflow</text>
+  <text x="412" y="848" text-anchor="start" font-size="20" font-weight="500" fill="#47566c">Opt-in operations</text>
+  <text x="1160" y="848" text-anchor="end" font-size="20" font-weight="600" fill="#174da5">Releasing a claim never authorizes deletion.</text>
 </svg>

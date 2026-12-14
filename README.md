@@ -21,7 +21,7 @@ The patch stays **implemented**. Recovery stays **unverified** until an independ
 
 You need Python 3.10+ and a plugin-enabled host. Choose your host below and start a fresh session after installing.
 
-**Stable** [4.5.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.5.0) from `main` · **Preview** [4.6.0-rc.1](docs/releases/4.6.0-rc.1.md) on this branch
+**Stable** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) from `main` · [Release notes](docs/releases/4.6.0.md) · [System architecture](#system-architecture)
 
 ### Codex
 
@@ -54,7 +54,7 @@ claude plugin marketplace update kmerdan-skills
 claude plugin update pyramid-task@kmerdan-skills
 ```
 
-Restart the host. Update every writer before relying on the 4.5 audit rules. If you still see an older build, use `codex plugin marketplace list` or `claude plugin marketplace list` to check whether the marketplace points to GitHub or a local checkout.
+Restart the host. Update every client that writes to the project. Keep ordinary archive directories while older readers are in use. If you still see an older build, use `codex plugin marketplace list` or `claude plugin marketplace list` to check whether the marketplace points to GitHub or a local checkout.
 
 </details>
 
@@ -144,7 +144,7 @@ Compare the [experimental report](docs/images/pyramid-task-explanation.png), ren
 
 ## Storage and resources in 4.6
 
-**Release candidate · opt-in.** The active V3 workspace stays online. From a checkout of the [4.6 source branch](https://github.com/KMerdan/pyramid-task/tree/codex/pyramid-4-6-resources), inspect an existing project without changing its files.
+**Opt-in.** The active V3 workspace stays online. From the repository root, set `project` to an existing Pyramid project. These commands leave its files untouched.
 
 ```bash
 pyr=plugins/pyramid-task/scripts/pyramid.py
@@ -182,14 +182,18 @@ In [36 controlled A–F runs](docs/releases/4.6.0-rc.1.md), three managed worktr
 
 ## System architecture
 
-Skills guide the agent's reasoning. The Python runtime validates state changes, records events, and computes which tasks are ready. The coordinator writes to the canonical project. Isolated workers return changes and evidence. Reports and task pages are generated views.
+Skills guide the agent's decisions. The coordinator submits project changes through the Python runtime, which validates the submitted changes, records events, and computes ready tasks. Isolated workers return their changes and evidence to the coordinator.
+
+![The coordinator and model roles use the Python runtime. Project records feed views and verified archives. Git and Docker hosts check resource claims separately.](docs/images/pyramid-task-logical-workflow.svg)
+
+**What survives a restart?** Pyramid keeps the plan, state, events, handoffs, completion reports, and proof files. An append-only history preserves decisions across goals. The runtime can rebuild the task graph, task pages, and HTML views from those records. Keep the original evidence when cleaning up.
 
 <details>
-<summary>How a task moves between models</summary>
+<summary>How models hand off work and review corrections</summary>
 
-Plan defines the outcome. Advise investigates uncertainties. Execute makes the change. When prerequisites are met, a routed implementation can trigger Check. The coordinator reviews the verdict and submits the audit. Each worker gets a focused context packet. Explicit approval is required to change the protected intent.
+Plan drafts the work. Advise investigates uncertainties. Execute implements the change. A routed implementation can trigger Check when the evidence is ready. The coordinator reviews the proposed verdict and submits the audit. A diagnosed proof gap requires fresh evidence and an explicit new check.
 
-![How skills, model selection, the runtime, and recorded evidence fit together](docs/images/pyramid-task-logical-workflow.svg)
+Workers get a focused context packet and can look up missing facts on demand. The executor can repair work within scope. When the plan itself blocks the goal, preview a corrective replan. Only the owner can approve a change to the protected intent.
 
 [Model routing](plugins/pyramid-task/references/model-routing.md) · [Corrective planning](plugins/pyramid-task/references/corrective-planning.md) · [Test evidence](plugins/pyramid-task/references/development-harness.md) · [Existing systems](plugins/pyramid-task/references/brownfield-assurance.md)
 

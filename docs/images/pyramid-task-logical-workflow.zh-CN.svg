@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="872" viewBox="0 0 1200 872" role="img" aria-labelledby="title description" lang="zh-CN" font-family="Inter, Helvetica Neue, Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif">
+  <title id="title">Pyramid Task 4.6 系统架构</title>
+  <desc id="description">负责人设定目标，协调者通过 Python 运行时提交变更。运行时调度模型并校验回执。项目记录用于生成视图和保存归档。本地资源声明供 Git 和 Docker 宿主核对。释放声明不授予删除权限。</desc>
+  <defs>
+    <marker id="ink" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#47566c"/></marker>
+    <marker id="soft" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#657794"/></marker>
+    <marker id="accent" markerUnits="userSpaceOnUse" orient="auto-start-reverse" markerWidth="12" markerHeight="12" refX="10" refY="6" viewBox="0 0 12 12"><path d="M0 1 L11 6 L0 11 Z" fill="#174da5"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1200" height="872" rx="0" fill="#fff" stroke="none" stroke-width="1.6"/>
+  <text x="40" y="60" text-anchor="start" font-size="40" font-weight="700" fill="#192435">从用户目标到独立验收</text>
+  <text x="1160" y="56" text-anchor="end" font-size="16" font-weight="700" fill="#174da5" letter-spacing="2">PYRAMID TASK   /   4.6</text>
+  <rect x="40" y="84" width="1120" height="2" rx="0" fill="#d2dce9" stroke="none" stroke-width="1.6"/>
+  <path d="M378 176 L430 176" fill="none" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M600 242 L600 302" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M992 302 L992 242" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M404 426 L404 486" fill="none" stroke="#47566c" stroke-width="2.4" marker-start="url(#ink)" marker-end="url(#ink)"/>
+  <path d="M992 426 L992 486" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <path d="M208 618 L208 678" fill="none" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M600 618 L600 678" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <path d="M992 618 L992 678" fill="none" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-start="url(#soft)" marker-end="url(#soft)"/>
+  <rect x="40" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">目标负责人</text>
+  <text x="60" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">明确目标和验收条件。</text>
+  <text x="60" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">审批受保护目标的变更。</text>
+  <rect x="432" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="452" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">协调者与技能</text>
+  <text x="452" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">审查计划修正与验收结论。</text>
+  <text x="452" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">提交任务更新与验收记录。</text>
+  <rect x="824" y="112" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="844" y="152" text-anchor="start" font-size="24" font-weight="700" fill="#192435">模型角色</text>
+  <text x="844" y="188" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">规划 · 执行 · 检查 · 咨询</text>
+  <text x="844" y="216" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">交回工作成果与证据。</text>
+  <rect x="40" y="304" width="1120" height="120" rx="8" fill="#174da5" stroke="none" stroke-width="1.6"/>
+  <text x="64" y="352" text-anchor="start" font-size="32" font-weight="700" fill="#fff">确定性 Python 运行时</text>
+  <text x="64" y="392" text-anchor="start" font-size="24" font-weight="400" fill="#fff">按规则调度模型，校验变更前提与执行回执，提交事件并计算哪些任务可以开始。</text>
+  <rect x="40" y="488" width="728" height="128" rx="8" fill="#f3f6fb" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="528" text-anchor="start" font-size="24" font-weight="700" fill="#192435">项目记录</text>
+  <text x="60" y="564" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">保存计划、状态、事件、交接记录、结项报告和验收证据。</text>
+  <text x="60" y="592" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">按需查询历史决策和已有证据。</text>
+  <rect x="824" y="488" width="336" height="128" rx="8" fill="#eaf1fd" stroke="#174da5" stroke-width="1.6"/>
+  <text x="844" y="528" text-anchor="start" font-size="24" font-weight="700" fill="#174da5">本地资源声明</text>
+  <text x="844" y="564" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">记录归属与当前使用者。</text>
+  <text x="844" y="592" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">状态存疑时保留资源。</text>
+  <rect x="40" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="60" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">派生视图</text>
+  <text x="60" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">HTML 报告、任务图与任务页。</text>
+  <text x="60" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">可从项目记录重新生成。</text>
+  <rect x="432" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="452" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">归档包与恢复</text>
+  <text x="452" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">移走原件前验证归档与备份。</text>
+  <text x="452" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">在临时目录校验后再恢复。</text>
+  <rect x="824" y="680" width="336" height="128" rx="8" fill="#fff" stroke="#aabbd3" stroke-width="1.6"/>
+  <text x="844" y="720" text-anchor="start" font-size="24" font-weight="700" fill="#192435">Git 与 Docker 宿主</text>
+  <text x="844" y="756" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">核实资源身份与使用情况。</text>
+  <text x="844" y="784" text-anchor="start" font-size="20" font-weight="400" fill="#47566c">删除需要单独授权。</text>
+  <path d="M40 840 H88" stroke="#47566c" stroke-width="2.4" marker-end="url(#ink)"/>
+  <path d="M348 840 H396" stroke="#657794" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#soft)"/>
+  <text x="104" y="848" text-anchor="start" font-size="20" font-weight="500" fill="#47566c">核心流程</text>
+  <text x="412" y="848" text-anchor="start" font-size="20" font-weight="500" fill="#47566c">按需启用</text>
+  <text x="1160" y="848" text-anchor="end" font-size="20" font-weight="600" fill="#174da5">释放占用声明不等于授权删除。</text>
+</svg>

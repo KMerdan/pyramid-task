@@ -21,7 +21,7 @@ Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务
 
 需要 Python 3.10 或更高版本，以及支持插件的客户端。按你使用的客户端选择一组命令，安装后在项目中打开新会话。
 
-**稳定版** [4.5.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.5.0) 来自 `main` · **候选版** [4.6.0-rc.1](docs/releases/4.6.0-rc.1.md) 在当前分支，尚未合并
+**稳定版** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) 来自 `main` · [发布说明](docs/releases/4.6.0.md) · [工作原理](#工作原理)
 
 ### Codex
 
@@ -54,7 +54,7 @@ claude plugin marketplace update kmerdan-skills
 claude plugin update pyramid-task@kmerdan-skills
 ```
 
-重启客户端。使用 4.5 的验收规则前，更新所有会写入这个项目的客户端。如果版本仍然没变，用 `codex plugin marketplace list` 或 `claude plugin marketplace list` 检查插件源指向 GitHub 还是本地目录。
+重启客户端。更新所有会写入这个项目的客户端。还有旧版客户端读取归档时，请保留普通归档目录。如果版本仍然没变，用 `codex plugin marketplace list` 或 `claude plugin marketplace list` 检查插件源指向 GitHub 还是本地目录。
 
 </details>
 
@@ -144,7 +144,7 @@ python3 "$pyr" visualize --project "$project" --live --open --json
 
 ## 存储与资源管理
 
-**4.6 候选版，按需启用。** 当前项目沿用 V3 目录结构。以下只读命令要在 [4.6 分支](https://github.com/KMerdan/pyramid-task/tree/codex/pyramid-4-6-resources)的源码根目录运行。把项目路径换成已有 Pyramid 计划的目录。
+**4.6 按需启用。** 当前项目沿用 V3 目录结构。请从源码仓库根目录执行以下只读命令，把 `project` 换成已有 Pyramid 计划的目录。
 
 ```bash
 pyr=plugins/pyramid-task/scripts/pyramid.py
@@ -182,14 +182,18 @@ python3 "$pyr" resources inspect --project "$project"
 
 ## 工作原理
 
-技能引导模型分析和决策。Python 运行时校验状态变化、记录事件，并计算哪些任务可以开始。协调者写入主工作区，隔离环境中的执行者交回改动和证据。报告和任务页由这些记录生成。
+技能引导模型分析和决策。协调者通过 Python 运行时提交项目变更。运行时校验变更与前置条件，记录事件，计算哪些任务可以开始。隔离环境中的执行者把改动和证据交回协调者。
+
+![协调者和模型通过 Python 运行时工作。项目记录用于生成视图和归档。Git 与 Docker 宿主独立核对资源声明。](docs/images/pyramid-task-logical-workflow.zh-CN.svg)
+
+**重启后还能查到什么？** 计划、状态、事件、交接记录、结项报告和验收证据都会保留。历史记录按时间追加，切换目标后仍可回查。任务图、任务页和 HTML 视图可以从这些记录重新生成。清理空间时请保留原始证据。
 
 <details>
-<summary>任务如何在不同模型之间交接</summary>
+<summary>模型如何交接工作、复核结果与修正计划</summary>
 
-Plan 定义结果，Advise 调查不确定的细节，Execute 负责实现。启用模型路由后，前置条件满足时可以触发 Check。协调者复核结论并提交验收记录。每个执行者只收到当前阶段需要的上下文。修改受保护的目标需要明确授权。
+Plan 起草计划，Advise 调查不确定的问题，Execute 负责实现。启用模型路由后，证据就绪的实现可以触发 Check。协调者复核结论并提交验收记录。若检查明确指出缺少证据，需要补齐证据，再显式发起独立检查。
 
-![技能、模型选择、运行时和证据记录之间的关系](docs/images/pyramid-task-logical-workflow.svg)
+执行者先收到当前任务所需的上下文，缺少事实时可以按需查询。实现有问题时，在任务授权范围内修复。计划本身阻碍目标时，先预览修正方案。只有目标负责人可以批准修改受保护的目标。
 
 [模型路由](plugins/pyramid-task/references/model-routing.md) · [纠正计划](plugins/pyramid-task/references/corrective-planning.md) · [测试证据](plugins/pyramid-task/references/development-harness.md) · [既有系统](plugins/pyramid-task/references/brownfield-assurance.md)
 

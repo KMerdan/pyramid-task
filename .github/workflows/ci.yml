@@ -32,3 +32,17 @@ jobs:
       - run: python tools/validate_repository.py
       - run: python -m unittest discover -s plugins/pyramid-task/tests -p 'test_*.py' -v
       - run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
+      - name: Verify one disposable Docker network on the hosted runner
+        if: github.event_name == 'workflow_dispatch' && matrix.python-version == '3.12' && runner.environment == 'github-hosted'
+        working-directory: plugins/pyramid-task/tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          socket=unix:///var/run/docker.sock
+          engine=$(docker --host "$socket" info --format '{{.ID}}')
+          test -n "$engine"
+          context="pyramid-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker context create "$context" --docker "host=$socket"
+          export PYRAMID_TEST_DOCKER_CONTEXT="$context"
+          export PYRAMID_TEST_DOCKER_ENGINE="$engine"
+          python -m unittest -v test_docker_host.DockerCases.test_isolated_real_network
