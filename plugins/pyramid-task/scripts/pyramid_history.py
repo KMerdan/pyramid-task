@@ -751,6 +751,8 @@ def record_intent_chronicle(
             progress.append(f"Implemented {title_by_id.get(item.get('node'), item.get('node'))}.")
         elif event_type == "audit.pass" and item.get("node") in title_by_id:
             progress.append(f"Accepted evidence for {title_by_id[item['node']]}.")
+        elif event_type == "audit.pending" and item.get("node") in title_by_id:
+            progress.append(f"Retained implementation for {title_by_id[item['node']]} pending verification.")
         elif event_type == "audit.fail" and item.get("node") in title_by_id:
             progress.append(f"Evidence failed for {title_by_id[item['node']]} and required repair.")
     decision_reasons = [

@@ -17,9 +17,9 @@ def digest(root):
             for p in root.rglob("*") if p.is_file()}
 
 
-def check(reader, root, status, *, write=False):
+def check(reader, root, status, *, write=False, expected="passed"):
     before = digest(root)
-    args = [sys.executable, "-B", __file__, "read", reader, root, status]
+    args = [sys.executable, "-B", __file__, "read", reader, root, status, expected]
     subprocess.run(args, check=True)
     result = subprocess.check_output([sys.executable, "-B", reader / "scripts/pyramid.py",
                                       "validate", "--project", root, "--json"], text=True)
@@ -29,7 +29,7 @@ def check(reader, root, status, *, write=False):
         subprocess.run([sys.executable, "-B", __file__, "take", reader, root], check=True)
 
 
-def read_fixture(plugin, project, status):
+def read_fixture(plugin, project, status, expected):
     sys.path.insert(0, str(plugin / "scripts"))
     import pyramid_core as core
 
@@ -38,7 +38,7 @@ def read_fixture(plugin, project, status):
     if plan.get("model_policy"):
         assert len(plan["model_policy"]["roles"]) == 4
     if plan["schema_version"] == 2:
-        assert state["nodes"]["RESEARCH-101"]["verification"] == "passed"
+        assert state["nodes"]["RESEARCH-101"]["verification"] == expected
 
 
 def exercise(writer, reader):
@@ -72,6 +72,21 @@ def exercise(writer, reader):
         check(reader, Path(archive["archive"]), "archived")
         bound.implement("RESEARCH-101")
         check(reader, bound.root, "active")
+        if writer == PLUGIN:
+            import test_audit_diagnosis as cases
+            def record(data):
+                return core.audit_node(bound.root, cases.NODE, "reviewer", data["result"],
+                                       bound.write("review.json", data))
+            record(cases.audit([cases.finding()]))
+            check(reader, bound.root, "active", expected="pending")
+            record(cases.resolution())
+            check(reader, bound.root, "active")
+            plan = core.load_project(bound.root)[1]
+            plan["intent"]["constraints"].append("Additional owner requirement")
+            core.replan_project(bound.root, bound.write("change.json", plan), "owner",
+                                "Owner approval in isolated fixture", True, allow_intent_change=True)
+            check(reader, bound.root, "active", expected="pending")
+            print("4.4 reads pending, resolved and owner-revised candidate states", flush=True)
         routed.create()
         check(reader, routed.root, "active")
         print("6 cross-version reads and a cross-version claim passed", flush=True)
@@ -86,7 +101,7 @@ def main():
     if len(sys.argv) > 1:
         operation, plugin, project = sys.argv[1:4]
         if operation == "read":
-            read_fixture(Path(plugin), Path(project), sys.argv[4])
+            read_fixture(Path(plugin), Path(project), sys.argv[4], sys.argv[5])
         elif operation == "take":
             sys.path.insert(0, str(Path(plugin) / "scripts"))
             import pyramid_core

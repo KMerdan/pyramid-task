@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
+from pyramid_diagnosis import pending_reason
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
@@ -577,6 +578,7 @@ def audit_node(
         if "model_policy" in plan:
             guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
+        submitted_checks = evidence.get("checks")
         if result_value == "pass":
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)
             prerequisite_errors = _audit_prerequisite_errors(plan, state, nodes[nid])
@@ -594,14 +596,18 @@ def audit_node(
         item = state["nodes"][nid]
         if item.get("execution") == "paused":
             raise PyramidError(f"{nid} is paused; resume it before recording an audit")
+        pending = pending_reason(nodes[nid], item, evidence, submitted_checks)
         before = copy.deepcopy(item)
         invalidated: list[str] = []
         stale_inspections: list[str] = []
         item["verification"] = "passed" if result_value == "pass" else "failed"
         item["health"] = "clear" if result_value == "pass" else "at-risk"
         item["blocker"] = None if result_value == "pass" else "Audit failed; repair, approved expansion, or replan is required."
+        if pending:
+            item["verification"] = "pending"
+            item["blocker"] = pending
         if result_value == "fail":
-            if nodes[nid]["kind"] in EXECUTABLE_KINDS:
+            if not pending and nodes[nid]["kind"] in EXECUTABLE_KINDS:
                 item["execution"] = "needs-rework"
                 item["owner"] = None
                 item["lease_expires_at"] = None
@@ -625,7 +631,7 @@ def audit_node(
             paths,
             state,
             actor=actor,
-            event_type=f"audit.{result_value}",
+            event_type="audit.pending" if pending else f"audit.{result_value}",
             node=nid,
             before=before,
             after=copy.deepcopy(item),
@@ -641,7 +647,7 @@ def audit_node(
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier = implementation_frontier(paths)
     response = {
-        "status": result_value,
+        "status": "pending" if pending else result_value,
         "event": event,
         "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
         "invalidated": invalidated,
