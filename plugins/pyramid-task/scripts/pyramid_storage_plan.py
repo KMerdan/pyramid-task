@@ -156,7 +156,9 @@ def files(source, checkpoint=lambda: None):
         for name in sorted(dirs + names):
             checkpoint()
             path = Path(directory) / name
-            rel = path.relative_to(source).as_posix()
+            # os.walk yields descendants of source. Slice the common prefix once
+            # instead of constructing the full parent chain for every member.
+            rel = "/".join(path.parts[len(source.parts):])
             info = path.lstat()
             is_dir = stat.S_ISDIR(info.st_mode)
             ensure(is_dir or stat.S_ISREG(info.st_mode), "Unsafe snapshot entry")

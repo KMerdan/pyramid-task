@@ -121,12 +121,14 @@ def move(source, dest):
     sync_dir(source.parent)
 
 
-def prepare_commit(root, job, keys):
+def prepare_commit(root, job, keys, *, expected=None):
     stage = folder(root, job)
     for key in keys:
         live = paths_for(root, key)
         new = paths_for(stage / "new", key)
         old_hash, new_hash = version(live), version(new)
+        if expected is not None and key in expected:
+            ensure(old_hash == expected[key], "Current state changed")
         if old_hash == new_hash:
             continue
         if key.startswith("archive/"):

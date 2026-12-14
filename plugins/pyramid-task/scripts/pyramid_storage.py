@@ -103,7 +103,7 @@ def implementation_frontier(paths: dict[str, Path]) -> dict[str, dict[str, Any]]
 def _collection_sha256(path: Path) -> str:
     entries = [
         {
-            "path": str(item.relative_to(path)),
+            "path": str(Path(*item.parts[len(path.parts):])),
             "sha256": _file_sha256(item),
         }
         for item in sorted(path.rglob("*"))

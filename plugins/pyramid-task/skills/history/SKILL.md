@@ -5,6 +5,8 @@ description: Inspect and explain Pyramid Task V3 intent chronicles across implem
 
 # Inspect Pyramid Intent History
 
+Use online chronicles for normal history queries. Follow `../../references/storage-policy.md` for a requested cold member. Keep storage switch recovery separate from history repair.
+
 Read `../../references/history-contract.md`. Load `../../references/lifecycle-contract.md` only for archive, reset, restore, reopen, or close semantics; load `../../references/agent-contracts.md` only when diagnosing incomplete task-to-file bindings.
 
 ## Workflow

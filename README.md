@@ -4,7 +4,7 @@ Pyramid Task is a plugin for Codex and Claude Code that helps a coding agent pla
 
 For example, a recovery patch can be implemented while its outcome is still open. To verify recovery, someone has to trigger a partial failure and check the resulting state. Pyramid keeps the implementation task, its acceptance criteria and the audit connected, so you can see which part is finished and which still needs proof.
 
-**New in [4.5.0](docs/releases/4.5.0.md)** · Look up missing context after a handoff, keep implemented work pending when only proof is missing, and preview which checks a plan change will invalidate. Existing projects keep their V3 `.pyramid/` layout.
+**4.6 release candidate** · Inspect storage growth, declare resource ownership and verify a cold archive before changing retention. Read the [storage operator guide](docs/storage-4.6.md) and [resource handoff contract](plugins/pyramid-task/references/resource-claims.md). These features are opt-in on the development branch. The [4.5.0 release](docs/releases/4.5.0.md) remains the stable version.
 
 [Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) · [Install](#install) · [Run your first intent](#run-your-first-intent) · [Resume work](#resume-work-with-prior-evidence) · [Read a visual report](#visualization) · [Find a skill](#usage-guide) · [System architecture](#system-architecture)
 

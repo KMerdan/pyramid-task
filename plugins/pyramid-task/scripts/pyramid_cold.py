@@ -167,7 +167,8 @@ def restore_cold(root, name, actor, reason, expected_version, ports):
         for key in HOT:
             path = paths[key]
             if path.is_dir():
-                size += sum(row["size"] + 16384 for row in files(path))
+                # version() already validated the entry types. Space planning needs sizes only.
+                size += sum(p.stat().st_size + 16384 for p in path.rglob("*"))
             elif path.exists():
                 size += path.stat().st_size + 16384
         ensure(space(root, entries, rollback=3 * size)["shortfall"] == 0, "Insufficient rollback space")
@@ -195,8 +196,7 @@ def restore_cold(root, name, actor, reason, expected_version, ports):
                 ensure(state["lifecycle"].get("archive_id") == previous,
                        "Unexpected archive collision")
                 validate_snapshot(paths_for(root, rollback), previous)
-            ensure(prior == {k: version(paths[k]) for k in HOT}, "Current state changed")
-            prepare_commit(root, job, keys)
+            prepare_commit(root, job, keys, expected=prior)
             advance(root, job)
         for key in ("graph", "docs", "ready"):
             result[key] = str(paths[key])
