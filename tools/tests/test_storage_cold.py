@@ -151,6 +151,22 @@ else:
         self.resume(self.cut("restore", "staging"))
         self.assertEqual(original, fx.capture(self.root))
 
+    def test_interrupted_downgrade_keeps_current_intent(self):
+        original = fx.capture(self.root)
+        self.remove_copy()
+        for phase in ("staging", "prepared", "installed", "verified"):
+            with self.subTest(phase=phase):
+                if self.source.exists():
+                    self.preview = cold.offload(self.root, self.a, self.backup)
+                    self.remove_copy()
+                self.resume(self.cut("materialize", phase))
+                self.assertEqual(original, fx.capture(self.root))
+                self.assertEqual(phase != "staging", self.source.exists())
+                if self.source.exists():
+                    self.assertEqual(self.snapshot, fx.capture(self.source))
+                self.assertEqual("verified", cli(self.root, "storage", "verify",
+                                                 "--archive", self.a)["status"])
+
     def test_no_permission_replay_and_no_auto_cleanup(self):
         self.remove_copy()
         for action, values in (

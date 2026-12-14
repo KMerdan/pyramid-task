@@ -59,6 +59,8 @@ After this separate decision, append `--apply --exclusive --expected "$GUARD"` t
 
 ## Restore, interruptions and downgrade
 
+Reserve room for the expanded archive, verification work and a rollback of the current generation. The [A–F workload](releases/4.6.0-rc.1.md) observed 560 KiB of additional allocation during export and about 1.19 MiB during cold restore. The difference grows with the current project and history. Let the runtime check the target volume again before proceeding. A previous successful pack cannot guarantee room to restore today.
+
 A cold restore verifies its isolated target and prepares the current rollback point before publishing the replacement generation. The newer project ledger survives. Expect a new restore event and refreshed projections. Historical leases confer no rights over current resources. Reconcile live holds and separately check the code revision, inputs, external services and databases.
 
 ```sh

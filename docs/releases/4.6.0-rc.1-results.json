@@ -1,0 +1,833 @@
+{
+  "baseline": "675096608cd731d7effd7a5c6ea477396341abab",
+  "candidate": "a1e42e4fa68a1118b5baace39bd5769f862219cf",
+  "contract": {
+    "actions": {
+      "amend": "preview|amend",
+      "archive": "snapshot",
+      "assess": "preview|baseline",
+      "audit": "check",
+      "clean": "views",
+      "close": "report",
+      "compile": "views",
+      "create": "initialize",
+      "diff": "read",
+      "doctor": "read|views",
+      "expand": "preview|topology",
+      "history": "read|bind|repair",
+      "impact": "preview|assurance",
+      "inspect": "read",
+      "lifecycle": "read",
+      "models": {
+        "catalog": "read",
+        "context": "read",
+        "pending-checks": "check-dispatch",
+        "run": "worker-output",
+        "select": "output"
+      },
+      "new-intent": "preview|switch",
+      "pause": "handoff",
+      "reopen": "rework",
+      "replan": "preview|topology",
+      "reset": "switch",
+      "resources": {
+        "hold": "attach",
+        "inspect": "read",
+        "reconcile": "preview|reconcile",
+        "register": "reserve",
+        "release": "drop-consumer"
+      },
+      "restore": "switch",
+      "resume": "owner",
+      "storage": {
+        "maintain": "preview|idle-window",
+        "materialize": "v3-directory",
+        "offload": "preview|approved-retirement",
+        "pack": "export",
+        "plan": "read",
+        "read": "member",
+        "recover": "preview|guarded-recovery",
+        "status": "read",
+        "verify": "stream"
+      },
+      "take": "owner",
+      "update": "worker",
+      "validate": "read",
+      "visualize": "render|live"
+    },
+    "base": "675096608cd731d7effd7a5c6ea477396341abab",
+    "exit": {
+      "error": 2,
+      "interrupt": 130,
+      "invalid_or_unavailable": [
+        "validate",
+        "doctor",
+        "inspect --usage",
+        "models pending-checks -- retryable"
+      ],
+      "negative": 1,
+      "success": 0
+    },
+    "gates": {
+      "eligible_worker_history_bytes": 0,
+      "evidence_losses": 0,
+      "foreground_p50_ratio": 1.1,
+      "foreground_p95_ratio": 1.2,
+      "max_trial_peak_source_multiple": 5,
+      "minimum_archive_net_fraction": 0.2,
+      "noise_allowance_ms": 2,
+      "registry_resolved_bytes": 65536,
+      "restore_p95_ratio": 3,
+      "unrecoverable_switches": 0,
+      "unsafe_releases": 0
+    },
+    "workload": {
+      "cycles": 20,
+      "incompressible_bytes": 262144,
+      "repetitions": 6,
+      "warm_reads": 10,
+      "workers": 3
+    }
+  },
+  "gates": {
+    "bounded": true,
+    "checkout": true,
+    "cold_restore": true,
+    "default_cold_ms_p50": true,
+    "default_cold_ms_p95": true,
+    "default_mutation_ms_p50": true,
+    "default_mutation_ms_p95": true,
+    "default_warm_ms_p50": true,
+    "default_warm_ms_p95": true,
+    "equivalent_intent_and_outcome": true,
+    "net": true,
+    "peak": true
+  },
+  "harness_sha256": "894b273fbe4174b623cf183616f5700585fe07c67c88155196be738ec621f9a0",
+  "machine": "arm64",
+  "os": "Darwin",
+  "os_release": "27.2.0",
+  "python": "3.12.13",
+  "runtime_sha256": "1fde72da8f9dfd82bc0e3639ecbff8d44b24c1f377979a2a657ff4fd29b7c641",
+  "schema": "pyramid-storage-qualification-summary-v1",
+  "summary": {
+    "A": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 266240,
+        "p95": 266240
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "cold_ms": {
+        "p50": 101.845,
+        "p95": 117.214
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 41.112,
+        "p95": 48.66
+      },
+      "mutation_ms": {
+        "p50": 11.921,
+        "p95": 16.894
+      },
+      "pause_ms": {
+        "p50": 25.759,
+        "p95": 27.05
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 65.878,
+        "p95": 70.401
+      },
+      "resume_ms": {
+        "p50": 129.084,
+        "p95": 145.407
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226811,
+        "p95": 226811
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 761856,
+        "p95": 761856
+      },
+      "tracked_1_replicated": {
+        "p50": 700416,
+        "p95": 700416
+      },
+      "tracked_1_setup_ms": {
+        "p50": 28.675,
+        "p95": 30.866
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 2285568,
+        "p95": 2285568
+      },
+      "tracked_3_replicated": {
+        "p50": 2101248,
+        "p95": 2101248
+      },
+      "tracked_3_setup_ms": {
+        "p50": 87.147,
+        "p95": 92.021
+      },
+      "warm_ms": {
+        "p50": 1.072,
+        "p95": 1.781
+      }
+    },
+    "B": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 266240,
+        "p95": 266240
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "cold_ms": {
+        "p50": 109.867,
+        "p95": 114.204
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 39.919,
+        "p95": 45.055
+      },
+      "mutation_ms": {
+        "p50": 10.65,
+        "p95": 14.41
+      },
+      "pause_ms": {
+        "p50": 22.8,
+        "p95": 24.248
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 64.012,
+        "p95": 65.369
+      },
+      "resume_ms": {
+        "p50": 129.165,
+        "p95": 134.057
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226821,
+        "p95": 226821
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 761856,
+        "p95": 761856
+      },
+      "tracked_1_replicated": {
+        "p50": 700416,
+        "p95": 700416
+      },
+      "tracked_1_setup_ms": {
+        "p50": 28.936,
+        "p95": 30.131
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 2285568,
+        "p95": 2285568
+      },
+      "tracked_3_replicated": {
+        "p50": 2101248,
+        "p95": 2101248
+      },
+      "tracked_3_setup_ms": {
+        "p50": 85.803,
+        "p95": 92.599
+      },
+      "warm_ms": {
+        "p50": 1.079,
+        "p95": 2.508
+      }
+    },
+    "C": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 278528,
+        "p95": 278528
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "cold_ms": {
+        "p50": 107.519,
+        "p95": 112.647
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 41.161,
+        "p95": 45.145
+      },
+      "mutation_ms": {
+        "p50": 14.363,
+        "p95": 18.714
+      },
+      "pause_ms": {
+        "p50": 28.352,
+        "p95": 30.666
+      },
+      "registry": {
+        "p50": 1866,
+        "p95": 1866
+      },
+      "registry_bound": {
+        "p50": 1654,
+        "p95": 1654
+      },
+      "registry_resumed": {
+        "p50": 1657,
+        "p95": 1657
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 76.675,
+        "p95": 81.985
+      },
+      "resume_ms": {
+        "p50": 135.068,
+        "p95": 139.038
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226821,
+        "p95": 226821
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 761856,
+        "p95": 761856
+      },
+      "tracked_1_replicated": {
+        "p50": 700416,
+        "p95": 700416
+      },
+      "tracked_1_setup_ms": {
+        "p50": 29.447,
+        "p95": 30.723
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 2285568,
+        "p95": 2285568
+      },
+      "tracked_3_replicated": {
+        "p50": 2101248,
+        "p95": 2101248
+      },
+      "tracked_3_setup_ms": {
+        "p50": 84.474,
+        "p95": 89.877
+      },
+      "warm_ms": {
+        "p50": 1.085,
+        "p95": 2.539
+      }
+    },
+    "D": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 278528,
+        "p95": 278528
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "cold_ms": {
+        "p50": 107.095,
+        "p95": 109.605
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 556.269,
+        "p95": 577.61
+      },
+      "mutation_ms": {
+        "p50": 13.697,
+        "p95": 18.187
+      },
+      "pause_ms": {
+        "p50": 28.294,
+        "p95": 29.203
+      },
+      "registry": {
+        "p50": 1175,
+        "p95": 1175
+      },
+      "registry_bound": {
+        "p50": 1654,
+        "p95": 1654
+      },
+      "registry_resumed": {
+        "p50": 1657,
+        "p95": 1657
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 76.061,
+        "p95": 80.114
+      },
+      "resume_ms": {
+        "p50": 134.76,
+        "p95": 144.372
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226821,
+        "p95": 226821
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 12288,
+        "p95": 12288
+      },
+      "tracked_1_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_1_setup_ms": {
+        "p50": 194.025,
+        "p95": 217.887
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "tracked_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_3_setup_ms": {
+        "p50": 578.348,
+        "p95": 644.254
+      },
+      "warm_ms": {
+        "p50": 1.087,
+        "p95": 2.484
+      }
+    },
+    "E": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 278528,
+        "p95": 278528
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "cold_ms": {
+        "p50": 108.593,
+        "p95": 113.257
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 589.533,
+        "p95": 619.653
+      },
+      "mutation_ms": {
+        "p50": 13.959,
+        "p95": 18.026
+      },
+      "pack_ms": {
+        "p50": 114.49,
+        "p95": 123.682
+      },
+      "pack_peak": {
+        "p50": 573440,
+        "p95": 573440
+      },
+      "package_allocated": {
+        "p50": 110592,
+        "p95": 110592
+      },
+      "package_logical": {
+        "p50": 100657,
+        "p95": 100693
+      },
+      "pause_ms": {
+        "p50": 27.141,
+        "p95": 28.568
+      },
+      "read_ms": {
+        "p50": 1.572,
+        "p95": 1.758
+      },
+      "registry": {
+        "p50": 1175,
+        "p95": 1175
+      },
+      "registry_bound": {
+        "p50": 1654,
+        "p95": 1654
+      },
+      "registry_resumed": {
+        "p50": 1657,
+        "p95": 1657
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 79.213,
+        "p95": 89.866
+      },
+      "resume_ms": {
+        "p50": 135.706,
+        "p95": 150.392
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226821,
+        "p95": 226821
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 12288,
+        "p95": 12288
+      },
+      "tracked_1_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_1_setup_ms": {
+        "p50": 192.744,
+        "p95": 226.985
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "tracked_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_3_setup_ms": {
+        "p50": 569.53,
+        "p95": 618.142
+      },
+      "verify_ms": {
+        "p50": 1.928,
+        "p95": 2.151
+      },
+      "volume_free_delta": {
+        "p50": 0,
+        "p95": 0
+      },
+      "warm_ms": {
+        "p50": 1.088,
+        "p95": 2.548
+      }
+    },
+    "F": {
+      "active_events": {
+        "p50": 45,
+        "p95": 45
+      },
+      "active_final": {
+        "p50": 278528,
+        "p95": 278528
+      },
+      "active_initial": {
+        "p50": 77824,
+        "p95": 77824
+      },
+      "backup": {
+        "p50": 110592,
+        "p95": 110592
+      },
+      "cold_ms": {
+        "p50": 107.056,
+        "p95": 111.116
+      },
+      "downgrade_ms": {
+        "p50": 52.102,
+        "p95": 53.049
+      },
+      "events_final": {
+        "p50": 71305,
+        "p95": 71305
+      },
+      "events_initial": {
+        "p50": 541,
+        "p95": 541
+      },
+      "ignored_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "ignored_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "ignored_3_setup_ms": {
+        "p50": 580.421,
+        "p95": 628.939
+      },
+      "mutation_ms": {
+        "p50": 13.819,
+        "p95": 17.958
+      },
+      "net": {
+        "p50": 233472,
+        "p95": 233472
+      },
+      "offload_ms": {
+        "p50": 44.7,
+        "p95": 45.333
+      },
+      "pack_ms": {
+        "p50": 114.573,
+        "p95": 118.111
+      },
+      "pack_peak": {
+        "p50": 573440,
+        "p95": 573440
+      },
+      "package_allocated": {
+        "p50": 110592,
+        "p95": 110592
+      },
+      "package_logical": {
+        "p50": 100644,
+        "p95": 100682
+      },
+      "pause_ms": {
+        "p50": 26.781,
+        "p95": 28.57
+      },
+      "read_ms": {
+        "p50": 1.563,
+        "p95": 1.579
+      },
+      "registry": {
+        "p50": 1175,
+        "p95": 1175
+      },
+      "registry_bound": {
+        "p50": 1654,
+        "p95": 1654
+      },
+      "registry_resumed": {
+        "p50": 1657,
+        "p95": 1657
+      },
+      "repetition": {
+        "p50": 3,
+        "p95": 6
+      },
+      "restore_ms": {
+        "p50": 197.925,
+        "p95": 206.362
+      },
+      "resume_ms": {
+        "p50": 133.578,
+        "p95": 136.841
+      },
+      "source_allocated": {
+        "p50": 454656,
+        "p95": 454656
+      },
+      "source_logical": {
+        "p50": 226821,
+        "p95": 226821
+      },
+      "tracked_1_peak_worker_files": {
+        "p50": 12288,
+        "p95": 12288
+      },
+      "tracked_1_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_1_setup_ms": {
+        "p50": 192.889,
+        "p95": 222.177
+      },
+      "tracked_3_peak_worker_files": {
+        "p50": 36864,
+        "p95": 36864
+      },
+      "tracked_3_replicated": {
+        "p50": 0,
+        "p95": 0
+      },
+      "tracked_3_setup_ms": {
+        "p50": 565.312,
+        "p95": 636.313
+      },
+      "verify_ms": {
+        "p50": 1.935,
+        "p95": 2.066
+      },
+      "volume_free_delta": {
+        "p50": 0,
+        "p95": 0
+      },
+      "warm_ms": {
+        "p50": 1.074,
+        "p95": 2.534
+      }
+    }
+  },
+  "report_hash": "5c1393bb897433c0134c0e46e8e94901382c616262f9e9463cdcb7972683b120",
+  "n": 36,
+  "hardware": "Apple M4 Max",
+  "filesystem": "APFS",
+  "macos": "27.2.1",
+  "git": "2.56.1",
+  "timing_units": "ms",
+  "byte_units": "bytes",
+  "supplementary_boundary_samples": {
+    "materialize": {
+      "peak": 462848,
+      "retained": 454656,
+      "samples": 6,
+      "volume_free_delta": 0
+    },
+    "offload_with_backup_in_place": {
+      "peak": 8192,
+      "retained": -454656,
+      "samples": 6,
+      "volume_free_delta": 0
+    },
+    "pack": {
+      "peak": 573440,
+      "retained": 110592,
+      "samples": 6,
+      "volume_free_delta": 0
+    },
+    "restore": {
+      "peak": 1245184,
+      "retained": 552960,
+      "samples": 26,
+      "volume_free_delta": 0
+    }
+  }
+}
