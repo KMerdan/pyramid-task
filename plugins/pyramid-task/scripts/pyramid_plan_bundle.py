@@ -113,7 +113,9 @@ def _copy_current_snapshot(paths: dict[str, Path], destination: Path, manifest: 
     for key in ("plan", "state", "project", "head", "baseline", "assurance", "graph", "ready"):
         source = paths[key]
         if source.exists():
-            shutil.copy2(source, archive_meta / source.name)
+            target = archive_meta / source.relative_to(paths["meta"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
     for key in ("events", "handoffs", "reports", "dossiers", "history"):
         source = paths[key]
         if source.exists():
@@ -168,6 +170,8 @@ def _initialize_current(
     }
     write_json(paths["plan"], plan)
     manifest = default_project_manifest(plan_id=plan["plan_id"], mode=mode, actor=actor, created_at=timestamp)
+    if paths["graph"].parent != paths["meta"]:
+        manifest["format_version"] = 5
     write_json(paths["project"], manifest)
     if mode == "brownfield":
         next_baseline = copy.deepcopy(baseline) if baseline is not None else default_baseline(actor=actor)
@@ -186,7 +190,7 @@ def _initialize_current(
         "node": plan["intent"]["id"],
         "before": None,
         "after": {"plan_id": plan["plan_id"], "revision": plan["revision"]},
-        "payload": {**payload, "mode": mode, "project_format_version": PROJECT_FORMAT_VERSION},
+        "payload": {**payload, "mode": mode, "project_format_version": manifest["format_version"]},
     }
     _persist_event(paths, plan, state, event)
     try:

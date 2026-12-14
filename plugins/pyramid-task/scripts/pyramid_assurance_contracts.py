@@ -82,8 +82,8 @@ def validate_project_manifest(manifest: dict[str, Any], plan_id: str | None = No
     errors: list[str] = []
     if manifest.get("schema") != "pyramid-project-v1":
         errors.append("project.schema must be pyramid-project-v1")
-    if manifest.get("format_version") != PROJECT_FORMAT_VERSION:
-        errors.append(f"project.format_version must be {PROJECT_FORMAT_VERSION}")
+    if manifest.get("format_version") not in (PROJECT_FORMAT_VERSION, 5):
+        errors.append(f"project.format_version must be {PROJECT_FORMAT_VERSION} or 5")
     if plan_id is not None and manifest.get("plan_id") != plan_id:
         errors.append(f"project.plan_id must be {plan_id}")
     if manifest.get("mode") not in {"greenfield", "brownfield"}:

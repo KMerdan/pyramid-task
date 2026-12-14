@@ -71,6 +71,10 @@ def write_json(path: Path, data: Any) -> None:
 def project_paths(project: str | Path) -> dict[str, Path]:
     root = Path(project).expanduser().resolve()
     meta = root / ".pyramid"
+    views = meta
+    if (meta / "project.json").is_file():
+        if load_json(meta / "project.json").get("format_version") == 5:
+            views = meta / "views"
     return {
         "root": root,
         "meta": meta,
@@ -80,8 +84,8 @@ def project_paths(project: str | Path) -> dict[str, Path]:
         "head": meta / "head.json",
         "baseline": meta / "baseline.json",
         "assurance": meta / "assurance.json",
-        "graph": meta / "graph.json",
-        "ready": meta / "ready.json",
+        "graph": views / "graph.json",
+        "ready": views / "ready.json",
         "events": meta / "events",
         "handoffs": meta / "handoffs",
         "reports": meta / "reports",
@@ -97,12 +101,14 @@ def project_paths(project: str | Path) -> dict[str, Path]:
 
 def require_supported_project(paths: dict[str, Path]) -> None:
     """Reject unsupported current/archive formats before any filesystem mutation."""
+    if (paths["meta"] / "layout-transaction.json").exists():
+        raise PyramidError("Recover interrupted layout migration before accessing this project")
     if not paths["plan"].exists():
         return
     if not paths["project"].exists():
         raise PyramidError(UNSUPPORTED_LEGACY_PROJECT)
     manifest = load_json(paths["project"])
-    if manifest.get("format_version") != PROJECT_FORMAT_VERSION:
+    if manifest.get("format_version") not in (PROJECT_FORMAT_VERSION, 5):
         raise PyramidError(f"Unsupported Pyramid project format; this runtime requires V{PROJECT_FORMAT_VERSION}")
 
 
@@ -118,6 +124,8 @@ def project_lock(paths: dict[str, Path]):
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             require_supported_project(paths)
+            if project_paths(paths["root"])["graph"] != paths["graph"]:
+                raise PyramidError("Workspace layout changed while acquiring lock. Retry.")
             yield
         finally:
             if fcntl is not None:

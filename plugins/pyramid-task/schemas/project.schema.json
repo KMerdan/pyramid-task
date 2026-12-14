@@ -7,7 +7,7 @@
   "required": ["schema", "format_version", "runtime_version", "plan_id", "mode", "created_at", "created_by", "last_upgraded_at", "last_upgraded_by", "upgraded_from", "migrations"],
   "properties": {
     "schema": {"const": "pyramid-project-v1"},
-    "format_version": {"const": 3},
+    "format_version": {"enum": [3, 5]},
     "runtime_version": {"type": "string", "minLength": 1},
     "plan_id": {"type": "string", "minLength": 1},
     "mode": {"enum": ["greenfield", "brownfield"]},

@@ -12,6 +12,11 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="operation", required=True)
     from pyramid_advisor import signals, record_advice, digests
+    migration = sub.add_parser("layout")
+    migration.add_argument("--project", type=Path, required=True)
+    migration.add_argument("--action", choices=("preview", "apply", "rollback"), default="preview")
+    migration.add_argument("--actor")
+    migration.add_argument("--source")
     scan = sub.add_parser("signals")
     scan.add_argument("--project", type=Path, required=True)
     digest = sub.add_parser("digest")
@@ -33,6 +38,9 @@ def main():
         cmd.add_argument("--project", type=Path, required=True)
         cmd.add_argument("--expected-context", required=cmd is not read)
     args = parser.parse_args()
+    if args.operation == "layout":
+        from pyramid_layout import layout
+        return layout(args.project, args.action, args.actor, args.source)
     if args.operation == "signals":
         return signals(args.project)
     if args.operation == "digest":

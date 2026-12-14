@@ -462,6 +462,10 @@ def restore_project(
             source_file = source / ".pyramid" / paths[key].name
             if source_file.exists():
                 shutil.copy2(source_file, paths[key])
+        if paths["graph"].parent != paths["meta"]:
+            restored_manifest = load_json(paths["project"])
+            restored_manifest["format_version"] = 5
+            write_json(paths["project"], restored_manifest)
         restored_state = copy.deepcopy(source_state)
         lifecycle = lifecycle_state(restored_state)
         completion = {
