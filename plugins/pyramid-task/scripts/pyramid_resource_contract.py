@@ -72,6 +72,41 @@ def confirm(item, native):
     item["identity"] = native
 
 
+def observe(records, actor, observation):
+    """Accept one trusted host observation, with no implicit authorization."""
+    require(isinstance(observation, dict) and observation.keys() ==
+            {"resource_id", "identity", "result", "receipt"})
+    rid = token(observation["resource_id"])
+    digest(observation["receipt"])
+    require(rid in records and records[rid]["owner"] == actor, "Unknown resource owner")
+    item = records[rid]
+    result, native = observation["result"], observation["identity"]
+    if result == "not-created":
+        require(item["identity"] is None and native is None and item["consumers"] == [actor])
+        del records[rid]
+        return 0
+    if result == "offline":
+        require(native == item["identity"])
+        item["operation"] = "uncertain"
+    elif result == "present":
+        confirm(item, native)
+        require(all(r is item or r["identity"] != native for r in records.values()),
+                "Duplicate native resource")
+        item["operation"] = "active"
+        if not item["consumers"]:
+            item["consumers"] = [actor]
+    elif result == "removed":
+        require(not item["consumers"] and item["identity"] == digest(native)
+                and item["operation"] in ("pending", "failed", "uncertain", "active"),
+                "Cannot retire a held or mismatched resource")
+        del records[rid]
+        return 1
+    else:
+        raise PyramidError("Unsupported observation")
+    validate(item)
+    return 0
+
+
 def transition(records, action, actor, rid, values, plan, nodes):
     """Only explicit requests change ownership. Cleanup receipts are separate."""
     if action == "register":

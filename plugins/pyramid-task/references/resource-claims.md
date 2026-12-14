@@ -23,6 +23,12 @@ Pass a small JSON request outside project data using `resources register --proje
 
 Reserve before creating. To confirm or attach, use `hold` with a fresh guard and operation ID and replace values with `{"identity":"<sha256 of native binding>"}`. To end one consumer's hold, use `release` with that identity and a symbolic reason. Every consumer must have its own alias. Use `reconcile` to preview known IDs. To rebuild a damaged projection use `reconcile --apply --request FILE` with only actor, operation_id and expected. Unexpected head drift protects all records.
 
+### Reconciliation
+
+Use a trusted host to inspect one registered identity at a time. Add an optional `observation` with `resource_id`, `identity`, `result` and the SHA-256 `receipt` of the native evidence. Use `present` to confirm the object and restore a hold, `offline` to protect it, `not-created` only after confirming the reservation never produced an object, or `removed` for verified absence after all holds ended. Use null identity only for an unconfirmed reservation. The resource owner submits observations. Timeout alone proves nothing.
+
+The coordinator CLI refreshes enrolled declarations only after committed commands. Library callers and old writers must reconcile after a head change. Preview and observer paths do no maintenance. Re-acquire resources before reuse. Keep old consumers during scope changes until each replacement confirms its own hold. The host may use `host_teardown` under a separately authorized disposable policy. Keep the callback short, verify native identity and absence under exclusion, and never re-enter Pyramid while holding the lock. Pending and failed receipts require fresh review.
+
 ### Consumer example
 
 Read `.pyramid/resource-claims.json` only as a discovery hint. Validate its schema. Ask the trusted coordinator for a fresh `resources inspect` result and compare the entire snapshot with the hint. Refuse missing, copied, stale, damaged or untrusted declarations. A minimal filter for **review** is

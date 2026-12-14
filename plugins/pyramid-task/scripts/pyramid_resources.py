@@ -7,7 +7,7 @@ from pathlib import Path
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_local import check_local, durable, fingerprint, instance, read_local
-from pyramid_resource_contract import claim, digest, require, token, transition, validate
+from pyramid_resource_contract import claim, digest, observe, require, token, transition, validate
 from pyramid_storage import load_project
 
 PUBLIC = ".pyramid/resource-claims.json"
@@ -82,7 +82,7 @@ def view(root, state, current):
     valid = ready and equals(root / SEAL, seal(state)) and equals(root / PUBLIC, data)
     return dict(status="current" if valid else "protected" if state["generation"] else "unenrolled",
                 expected=guard(state, current), generation=state["generation"], **current,
-                claims=data if valid else None)
+                summary=summary(state) if valid else None, claims=data if valid else None)
 
 
 def publish(root, state, previous):
@@ -147,10 +147,12 @@ def command(project, action, request=None, *, apply=False):
         recoverable(root, state)
         previous = seal(state)
         if action == "reconcile":
-            require(request.keys() == fields, "Unexpected reconciliation fields")
+            require(fields <= request.keys() <= fields | {"observation"}, "Unexpected reconciliation fields")
             if current["head_sha256"] != state["head_sha256"] or not equals(root / SEAL, previous):
                 for row in state["records"].values():
                     row["operation"] = "uncertain"
+            if "observation" in request:
+                state["cleaned"] += observe(state["records"], actor, request["observation"])
         else:
             require(result["status"] != "protected", "Reconcile stale resource declarations")
             require(request.keys() == fields | {"resource_id", "values"}
@@ -164,6 +166,69 @@ def command(project, action, request=None, *, apply=False):
         state["recent"][op] = key
         publish(root, state, previous)
         return view(root, state, current)
+
+
+def summary(registry):
+    rows = list(registry["records"].values())
+    return dict(created=sum(r["ownership"].startswith("created-") and r["identity"] is not None
+                            for r in rows),
+                reused=sum(r["ownership"] in ("borrowed", "external") or len(r["consumers"]) > 1
+                           for r in rows),
+                held=sum(claim(r) == "held" for r in rows),
+                released=sum(claim(r) == "released" for r in rows),
+                verified_cleaned=registry["cleaned"],
+                unresolved=sum(r["operation"] != "active" for r in rows))
+
+
+def host_teardown(project, *, rid, actor, expected, identity, authorization, handoff,
+                  check_and_remove):
+    """Trusted host entry point. The callback holds native exclusion until verification.
+
+    The caller authenticates the host and its explicit policy; the CLI never
+    accepts executable code or an authority token from the resource file.
+    """
+    paths = project_paths(project)
+    root = paths["root"]
+    with project_lock(paths):
+        check_local(paths, PRIVATE, PUBLIC)
+        load_project(root)
+        current = binding(paths)
+        registry = load_registry(root, current)
+        result = view(root, registry, current)
+        require(result["status"] == "current" and result["expected"] == expected, "Stale teardown")
+        item = registry["records"].get(token(rid))
+        require(item and item["owner"] == actor and item["identity"] == digest(identity),
+                "Mismatched teardown")
+        require(item["ownership"] == "created-exclusive" and claim(item) == "released"
+                and item["operation"] in ("active", "failed")
+                and item["scope"] in ("execution", "task")
+                and item["recovery"] in ("disposable", "recreate-from-git", "rebuild")
+                and item["kind"] not in ("docker.volume", "other"),
+                "Resource requires external review")
+        require(authorization is True and handoff is True, "Explicit policy and handoff required")
+        if item["recovery"] != "disposable":
+            require(item["evidence"] is not None, "Require recovery evidence")
+        previous = seal(registry)
+        item["operation"] = "pending"
+        registry["generation"] += 1
+        publish(root, registry, previous)
+        # An abrupt exit leaves a pending entry. Never blindly retry a removal.
+        previous = seal(registry)
+        try:
+            receipt = check_and_remove(dict(item, consumers=[]))
+            require(isinstance(receipt, dict) and receipt.get("identity") == identity
+                    and receipt.get("absent") is True, "Missing native absence receipt")
+            digest(receipt.get("evidence"))
+        except Exception:
+            item["operation"] = "failed"
+            registry["generation"] += 1
+            publish(root, registry, previous)
+            raise
+        del registry["records"][rid]
+        registry["cleaned"] += 1
+        registry["generation"] += 1
+        publish(root, registry, previous)
+        return view(root, registry, current)
 
 
 def add_commands(sub):

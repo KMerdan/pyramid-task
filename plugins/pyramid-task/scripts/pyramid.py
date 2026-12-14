@@ -78,6 +78,11 @@ def emit(data: dict[str, Any], _: bool = False) -> int:
 
 
 def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from pyramid_schedule import dispatch
+    return dispatch(args, _invoke)
+
+
+def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.command == "resources":
         import pyramid_resources
         return pyramid_resources.run(args)

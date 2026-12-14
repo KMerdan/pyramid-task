@@ -34,7 +34,8 @@ def check_local(paths, *names):
         try:
             tracked = subprocess.run(["git", "ls-files", "-z", "--", name],
                                      cwd=root, capture_output=True, timeout=5, check=True)
-            ignored = subprocess.run(["git", "check-ignore", "-q", "--", name],
+            candidate = name + "/" if name == ".pyramid/local-v1" else name
+            ignored = subprocess.run(["git", "check-ignore", "-q", "--", candidate],
                                      cwd=root, capture_output=True, timeout=5)
         except (OSError, subprocess.SubprocessError) as exc:
             raise PyramidError("Could not verify local Git exclusions") from exc

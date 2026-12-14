@@ -5,6 +5,8 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 # Orchestrate Pyramid Tasks
 
+For managed resources, serialize host requests through `../../references/resource-claims.md`. Confirm every consumer before dispatch or transfer. Preserve holds across pauses, replans and failed checks. Report created, reused, held, released, verified-cleaned and unresolved counts separately.
+
 Route observations using `../../references/corrective-planning.md`. Recover interrupted claims, retain valid implementations during proof collection and hold only the affected frontier. Require a demonstrated conflict for corrective replanning.
 
 For packets with `model_route`, use `../../references/model-routing.md` for every executor, including retained coordinator work. Dispatch research helpers as `advise` and review helpers as `review`; keep existing capacity, isolation and join rules.

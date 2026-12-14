@@ -5,6 +5,8 @@ description: Record progress, blockers, risk, release, or implementation complet
 
 # Update a Pyramid Task
 
+Transfer proof and resource IDs to the coordinator. Keep Check inputs available. Release only your own managed holds after confirmed handoff using `../../references/resource-claims.md`. Task release alone preserves resources.
+
 Keep local refinements inside the current packet. Cite any unresolved contract conflict, scope and counterexample in the result. Follow `../../references/corrective-planning.md` before suggesting graph changes.
 
 For a routed intent, submit the exact work result emitted by the dispatcher in `../../references/model-routing.md`. Send new proof or corrections back to the selected worker before submission. After implementation, inspect `stage_checks` and use the ready Check candidate for audit.

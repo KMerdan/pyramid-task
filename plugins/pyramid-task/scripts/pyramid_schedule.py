@@ -1,0 +1,94 @@
+"""Outer CLI scheduling. No timer, shell action, model call or implicit cleanup."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from pyramid_errors import PyramidError
+from pyramid_files import project_paths, project_lock
+from pyramid_resource_contract import require
+import pyramid_resources as local
+
+PREVIEWS = frozenset({"new-intent", "assess", "impact", "amend", "expand", "replan"})
+SWITCH = frozenset({"new-intent", "reset", "restore"})
+MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
+                                "reopen", "close", "archive"}
+READERS = {"inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
+           "doctor", "visualize", "models"}
+
+
+def schedules(args):
+    return args.command in MUTATIONS and (args.command not in PREVIEWS or args.apply)
+
+
+def switched(action, output):
+    if action == "new-intent":
+        return bool(output.get("reset"))
+    return action in {"reset", "restore"}
+
+
+def refresh(args, paths, before, data):
+    root = paths["root"]
+    with project_lock(paths):
+        local.check_local(paths, local.PRIVATE, local.PUBLIC)
+        _, _, state = local.load_project(root)
+        current = local.binding(paths)
+        registry = local.load_registry(root, before)
+        require(local.view(root, registry, before)["status"] == "current",
+                "Reconcile stale resource declarations")
+        if current == before:
+            return
+        # An intervening writer must not promote an earlier release to a new context.
+        expected = data.get("graph_version")
+        if expected is None:
+            expected = (data.get("event") or {}).get("graph_version")
+        require(expected is None or expected == state["graph_version"], "Concurrent change")
+        event = data.get("event") or {}
+        require(not event.get("context_id") or event["context_id"] == current["context_id"],
+                "Head no longer matches committed action")
+        previous = local.seal(registry)
+        for record in registry["records"].values():
+            if args.command == "restore":
+                record["operation"] = "uncertain"
+            elif args.command in ("take", "resume", "reopen", "replan", "expand", "amend"):
+                if (not record["consumers"] and
+                        (not record["task"] or record["task"] == getattr(args, "node", None)
+                         or args.command in ("replan", "expand", "amend")
+                         or getattr(args, "next", False))):
+                    record["operation"] = "uncertain"
+        registry.update(current)
+        registry["generation"] += 1
+        local.publish(root, registry, previous)
+        data["resource_summary"] = local.summary(registry)
+
+
+def dispatch(args, invoke):
+    project = getattr(args, "project", None)
+    if not project or args.command in ("resources", "storage"):
+        return invoke(args)
+    active = schedules(args)
+    root = Path(project).expanduser()
+    registered = (root / local.REGISTRY).exists()
+    if not active:
+        data, code = invoke(args)
+        if registered and args.command == "doctor" and not code:
+            try:
+                data["resource_status"] = local.command(project, "inspect")["status"]
+            except (OSError, ValueError, PyramidError):
+                data["resource_status"] = "protected"
+        return data, code
+    before = None
+    if registered:
+        paths = project_paths(root)
+        try:
+            before = local.binding(paths)
+        except (KeyError, ValueError, OSError, PyramidError):
+            pass
+    data, code = invoke(args)
+    if not code and registered:
+        try:
+            require(before is not None, "No previous binding")
+            refresh(args, paths, before, data)
+        except (OSError, ValueError, KeyError, TypeError, PyramidError):
+            data["resource_status"] = "protected"
+            data["resource_action"] = "resources reconcile"
+    return data, code

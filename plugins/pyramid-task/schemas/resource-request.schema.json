@@ -9,6 +9,17 @@
     "operation_id"
   ],
   "properties": {
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource_id", "identity", "result", "receipt"],
+      "properties": {
+        "resource_id": {"$ref": "#/$defs/id"},
+        "identity": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "result": {"enum": ["present", "offline", "removed", "not-created"]},
+        "receipt": {"$ref": "#/$defs/hash"}
+      }
+    },
     "actor": {
       "$ref": "#/$defs/id"
     },

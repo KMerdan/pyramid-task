@@ -185,7 +185,7 @@ class Resources(ResourceCase):
         git("init")
         with self.assertRaisesRegex(core.PyramidError, "Git-ignored"):
             self.inspect()
-        (self.root / ".gitignore").write_text(".pyramid/\n")
+        (self.root / ".gitignore").write_text("/.pyramid/local-v1/\n/.pyramid/resource-claims.json\n")
         self.held()
         git("add", "-f", resources.PUBLIC)
         with self.assertRaisesRegex(core.PyramidError, "Git-ignored"):
