@@ -10,7 +10,7 @@ The plan lifecycle is independent from each node's execution, verification, heal
 
 ## Repair lifecycle
 
-An executable audit failure changes execution to `needs-rework`, verification to `failed`, and health to `at-risk`. `take` may claim `needs-rework` nodes and prioritizes them in the ready frontier. Implementation moves the node back to `implemented` with verification `pending`; only a passing audit restores `passed`.
+A fully diagnosed evidence gap on implemented work retains the implementation with pending verification. Follow [corrective planning](corrective-planning.md) to resolve it. An executable product failure or unclassified audit failure changes execution to `needs-rework`, verification to `failed`, and health to `at-risk`. `take` may claim `needs-rework` nodes and prioritizes them in the ready frontier. Implementation moves the node back to `implemented` with verification `pending`; only a passing audit restores `passed`.
 
 Manual `reopen` applies the same repair state to a primary executable node. It invalidates stale dependent proof through hierarchy, dependency, integration, validation, and joint-gate relations. Downstream implementation is preserved, but its verification becomes pending or unverified and health becomes at-risk until the affected path is audited again. Brownfield reopening also stales affected inspections and assurance; reopening a completed plan keeps the prior report and dossier as historical artifacts but clears them as the current completion references.
 

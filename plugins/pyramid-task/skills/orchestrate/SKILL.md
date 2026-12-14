@@ -5,6 +5,8 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 # Orchestrate Pyramid Tasks
 
+Route observations using `../../references/corrective-planning.md`. Recover interrupted claims, retain valid implementations during proof collection and hold only the affected frontier. Require a demonstrated conflict for corrective replanning.
+
 For packets with `model_route`, use `../../references/model-routing.md` for every executor, including retained coordinator work. Dispatch research helpers as `advise` and review helpers as `review`; keep existing capacity, isolation and join rules.
 
 Derive one safe parallel batch from current canonical state, give each worker only its exact task packet, and rejoin through the graph's audit boundary. The runtime recommends batches; the host agent decides whether and how to spawn sub-agents.

@@ -2,6 +2,13 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## 4.5.0-rc.1 — Unreleased
+
+- Protect intent during direct replanning and preview which claims and inspections would be invalidated. Require an explicit owner decision for a protected change.
+- Let independent checks distinguish missing evidence from implementation defects. Keep unproven work pending until an explicit follow-up supplies fresh evidence.
+- Add `inspect --knowledge NODE` for a bounded local view of prior checks, notes and plan evidence. Keep existing V3 files and the four 4.4 model roles.
+- Document [compatibility limits and review steps](docs/releases/4.5.0-rc.1.md).
+
 ## 4.4.0 — 2026-12-07
 
 - Choose Plan, Execute, Check and Advise once per intent from the current Codex or Claude Code catalog. Route each reasoning operation through the selected host and verify its model receipt on submission.

@@ -70,6 +70,16 @@ class KnowledgeViewTests(unittest.TestCase):
         self.assertLessEqual(len((json.dumps(view, ensure_ascii=False, indent=2) + "\n").encode()), LIMIT)
         jsonschema.validate(view, self.schema)
 
+    def test_untyped_blocker_payload_is_not_a_worker_note(self):
+        nid = "RESEARCH-101"
+        core.take_task(self.root, "executor", nid=nid)
+        data = {"continuation_notes": None, "debug": "private diagnostics"}
+        core.update_task(self.root, nid, "executor", "blocked", reason="Missing local fixture",
+                         result_path=self.fx.write_json("diagnostic.json", data))
+        view = self.cli("--knowledge", nid)
+        self.assertNotIn("private diagnostics", json.dumps(view))
+        self.assertIn("blocker", {e["kind"] for e in view["items"]})
+
     def test_unknown_node_is_an_error(self):
         _, plan, state = core.load_project(self.root)
         with self.assertRaisesRegex(core.PyramidError, "Unknown knowledge target"):

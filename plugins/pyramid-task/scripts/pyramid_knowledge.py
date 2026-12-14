@@ -22,10 +22,14 @@ def _sources(plan, item, nid):
         yield "blocker", path + "/blocker", item["blocker"], "current_state"
     for key in ("last_audit", "last_result"):
         record = item.get(key)
-        if not isinstance(record, dict):
+        schema = "audit-result-v1" if key == "last_audit" else "agent-result-v1"
+        if not isinstance(record, dict) or record.get("schema") != schema:
             continue
-        for i, note in enumerate(record.get("continuation_notes", [])):
-            yield "note", f"{path}/{key}/continuation_notes/{i}", note, "recheck"
+        notes = record.get("continuation_notes", [])
+        if isinstance(notes, list):
+            for i, note in enumerate(notes):
+                if isinstance(note, str) and note.strip():
+                    yield "note", f"{path}/{key}/continuation_notes/{i}", note, "recheck"
         if key == "last_audit":
             for i, check in enumerate(record.get("checks", [])):
                 yield "check", f"{path}/{key}/checks/{i}", check, "recheck"

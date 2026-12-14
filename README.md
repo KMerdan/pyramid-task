@@ -7,6 +7,8 @@
 
 Pyramid Task turns a software intent into an evidence-backed ladder of demonstrable increments and an execution graph for reaching them. In an existing repository, it also maintains a change-assurance case: what exists, what a task may affect, which evidence remains fresh, and whether the completed branches actually establish a runnable or otherwise usable outcome.
 
+**4.5.0-rc.1 is an unreleased candidate.** It protects intent during corrective replanning, keeps completed implementation work when proof is missing, and lets you inspect a node's prior evidence on demand. It retains the V3 workspace layout. See the [compatibility notes](docs/releases/4.5.0-rc.1.md) and [corrective planning guide](plugins/pyramid-task/references/corrective-planning.md).
+
 Version 4.4.0 routes planning, execution, verification and advice to models you select once per intent in Codex or Claude Code. Each worker receives the task context for its operation. [Release notes](docs/releases/4.4.0.md)
 
 Version 4.2.2 supports a hash-bound greenfield-to-brownfield successor through `new-intent --mode brownfield`. Preview and apply honor the explicit mode, preserve the old archive/history, and initialize incomplete assurance for normal assess/impact. `auto` still inherits an existing project's mode; brownfield-to-greenfield requests are refused. See the [transition contract](plugins/pyramid-task/references/new-intent-contract.md#project-mode) and [release qualification](docs/releases/4.2.2.md).
@@ -132,7 +134,7 @@ At intent creation, Pyramid reads the current host’s catalog and presents **Pl
 | Check | Work on an audit node, audit any node, or review a draft. |
 | Advise | Investigate a research node or answer an advisory question. |
 
-For example, suppose you choose Astra for Plan and Check and Sol for Execute and Advise. Plan uses Astra to define a task and its acceptance criteria. Claiming that task records ownership without calling a model. Sol then receives the task scope and dependencies. Once its implementation is accepted and proof prerequisites are ready, Pyramid launches Astra with the changes, check results and proof references. The coordinator submits Astra’s verdict through the guarded audit command. If the audit fails, the next repair on that same task goes back to Sol with the failed checks and recommended action.
+For example, suppose you choose Astra for Plan and Check and Sol for Execute and Advise. Plan uses Astra to define a task and its acceptance criteria. Claiming that task records ownership without calling a model. Sol then receives the task scope and dependencies. Once its implementation is accepted and proof prerequisites are ready, Pyramid launches Astra with the changes, check results and proof references. The coordinator submits Astra’s verdict through the guarded audit command. If the audit identifies an implementation defect, Sol receives the failed checks for repair. If the only issue is missing proof and the reviewer records a proof gap, collect fresh evidence and request an explicit follow-up Check from Astra.
 
 The coordinator stays in its original chat. Pyramid invokes a fresh worker on the chosen host and verifies its model before accepting a routed result. Each worker starts with a new stage packet. When a background record exceeds the byte budget, the packet carries a source and digest. A worker that needs a missing detail can request one verified excerpt and retry within the same budget. Preview a packet with `models context`. [Dispatch sequence and recovery](docs/architecture.md#stage-dispatch-and-memory) · [Command reference](plugins/pyramid-task/references/model-routing.md)
 
@@ -314,7 +316,9 @@ flowchart TD
     I --> T["Audit each implemented task"]
     T --> J["Run saved joint integration audit"]
     J -->|Pass| N["Advance graph"]
-    J -->|Fail| W["Targeted rework or replan"]
+    J -->|Missing proof| V["Refresh evidence and request a fresh Check"]
+    V --> J
+    J -->|Defect| W["Targeted rework or replan"]
 ```
 
 This is the canonical conceptual lifecycle. The deterministic runtime recommends the batch; the host agent owns sub-agent creation. One coordinator owns the authoritative `.pyramid`, claims tasks, integrates patches, records updates, refreshes assurance, and runs audits. Source-writing executors use separate code worktrees and never mutate worktree-local Pyramid state. Their prompts contain only the exact claimed packet—not the full graph or event history. If isolated workspaces or safe integration are unavailable, source work stays serial.
