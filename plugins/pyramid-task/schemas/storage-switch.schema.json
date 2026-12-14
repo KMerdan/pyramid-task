@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/storage-switch.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "instance",
+    "archive_id",
+    "operation",
+    "phase",
+    "entries",
+    "digest"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-storage-switch-v1"
+    },
+    "id": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "archive_id": {
+      "type": "string"
+    },
+    "operation": {
+      "enum": [
+        "restore",
+        "offload",
+        "materialize"
+      ]
+    },
+    "phase": {
+      "enum": [
+        "staging",
+        "publishing",
+        "verified"
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "old",
+          "new"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

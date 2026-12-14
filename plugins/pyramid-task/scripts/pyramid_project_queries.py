@@ -173,6 +173,10 @@ def list_archives(project: str | Path) -> list[dict[str, Any]]:
 def inspect_lifecycle(project: str | Path, *, read_project=load_project) -> dict[str, Any]:
     paths = project_paths(project)
     archives = list_archives(project)
+    packed = {}
+    if (paths["meta"] / "local-v1/packs").is_dir():
+        from pyramid_cold import catalog
+        packed["packaged_archives"] = catalog(paths["root"])
     if not paths["plan"].exists():
         return {"schema": "pyramid-lifecycle-v1", "current": None, "archives": archives}
     paths, plan, state = read_project(project)
@@ -185,6 +189,7 @@ def inspect_lifecycle(project: str | Path, *, read_project=load_project) -> dict
     )
     return {
         "schema": "pyramid-lifecycle-v1",
+        **packed,
         "plan_id": plan["plan_id"],
         "graph_version": state["graph_version"],
         "context": context_identity(plan, state),

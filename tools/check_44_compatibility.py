@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -91,6 +92,21 @@ def exercise(writer, reader):
                 packing.pack(export.root, first)
                 check(reader, export.root / ".pyramid/archives" / first, "archived")
                 print("Verified export retained a readable V3 archive", flush=True)
+                import pyramid_cold as cold
+                root = export.root.resolve()
+                backup = shutil.copytree(cold.package(root, first), root.parent / "backup")
+                preview = cold.offload(root, first, backup)
+                cold.offload(root, first, backup, apply=True, exclusive=True, expected=preview["expected"])
+                cold.materialize(root, first)
+                check(reader, root / ".pyramid/archives" / first, "archived")
+                listing = subprocess.check_output([sys.executable, "-B", reader / "scripts/pyramid.py",
+                                                   "lifecycle", "--project", root, "--json"])
+                assert first in [row["archive_id"] for row in json.loads(listing)["archives"]]
+                subprocess.run([sys.executable, "-B", reader / "scripts/pyramid.py", "restore",
+                                "--project", root, "--archive", first, "--actor", "compat",
+                                "--reason", "materialized rollback"], check=True, stdout=subprocess.PIPE)
+                assert core.load_project(root)[2]["lifecycle"]["restored_from"] == first
+                print("Materialized archive discovered and restored by older CLI", flush=True)
         bound.implement("RESEARCH-101")
         check(reader, bound.root, "active")
         if writer == PLUGIN:

@@ -107,17 +107,20 @@ def require_supported_project(paths: dict[str, Path]) -> None:
 
 
 @contextmanager
-def project_lock(paths: dict[str, Path]):
+def project_lock(paths: dict[str, Path], *, recovery=False):
     # Existing lock files let us wait for an in-progress V3 reset/restore before
     # checking its manifest. Reject lock-less legacy data without creating files.
-    if not paths["lock"].exists():
+    if not recovery and not paths["lock"].exists():
         require_supported_project(paths)
     paths["meta"].mkdir(parents=True, exist_ok=True)
     with paths["lock"].open("a+", encoding="utf-8") as handle:
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
-            require_supported_project(paths)
+            if not recovery:
+                if (paths["meta"] / "local-v1/switch.json").exists():
+                    raise PyramidError("Incomplete storage transaction. Run storage recover")
+                require_supported_project(paths)
             yield
         finally:
             if fcntl is not None:

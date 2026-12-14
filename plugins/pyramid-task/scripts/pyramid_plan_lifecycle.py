@@ -44,11 +44,13 @@ def archive_project(
     expected_version: int | dict[str, Any] | None = None,
     *,
     ports: PlanPorts | None = None,
+    _origin: Path | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if not reason.strip():
         raise PyramidError("archive requires a non-empty reason")
     paths = project_paths(project)
+    origin = _origin or paths["root"]
     event: dict[str, Any] | None = None
     chronicle: dict[str, Any] | None = None
     with project_lock(paths):
@@ -73,7 +75,7 @@ def archive_project(
                     "archived_at": ports.clock(),
                     "archived_by": actor,
                     "archive_id": archive_id,
-                    "archive_path": str(destination),
+                    "archive_path": str(origin / ".pyramid/archives" / archive_id),
                 }
             )
             event = ports.commit(
@@ -99,14 +101,14 @@ def archive_project(
                 try:
                     chronicle = record_intent_chronicle(
                         paths["meta"],
-                        paths["root"],
+                        origin,
                         plan,
                         state,
                         actor,
                         outcome="completed" if previous_status == "completed" else "archived-incomplete",
                         reason=reason,
-                        report_path=(paths["root"] / report_reference) if report_reference else None,
-                        dossier_path=(paths["root"] / dossier_reference) if dossier_reference else None,
+                        report_path=(origin / report_reference) if report_reference else None,
+                        dossier_path=(origin / dossier_reference) if dossier_reference else None,
                         closing_event=event,
                     )
                 except HistoryError as exc:
@@ -124,14 +126,14 @@ def archive_project(
             try:
                 chronicle = record_intent_chronicle(
                     paths["meta"],
-                    paths["root"],
+                    origin,
                     plan,
                     state,
                     actor,
                     outcome="completed" if previous_status == "completed" else "archived-incomplete",
                     reason=f"Backfilled from an existing archive: {reason}",
-                    report_path=(paths["root"] / report_reference) if report_reference else None,
-                    dossier_path=(paths["root"] / dossier_reference) if dossier_reference else None,
+                    report_path=(origin / report_reference) if report_reference else None,
+                    dossier_path=(origin / dossier_reference) if dossier_reference else None,
                     closing_event={
                         "id": "HISTORY-BACKFILL",
                         "type": "history.backfilled",
@@ -438,10 +440,17 @@ def restore_project(
     expected_version: int | dict[str, Any] | None = None,
     *,
     ports: PlanPorts | None = None,
+    _origin: Path | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if not reason.strip():
         raise PyramidError("restore requires a non-empty reason")
+    root = project_paths(project)["root"]
+    if _origin is None and (root / ".pyramid/local-v1/packs").is_dir():
+        from pyramid_cold import cold_match, restore_cold
+        name = cold_match(root, archive_reference)
+        if name is not None:
+            return restore_cold(root, name, actor, reason, expected_version, ports)
     source, manifest = _resolve_archive(project, archive_reference)
     require_supported_project(project_paths(source))
     source_plan = load_json(source / ".pyramid" / "plan.json")
@@ -454,7 +463,8 @@ def restore_project(
     if paths["plan"].exists():
         _, current_plan, current_state = ports.read_project(project)
         check_expected_version(current_plan, current_state, expected_version)
-        current_archive = archive_project(project, actor, f"Restore {archive_reference}: {reason}", expected_version=expected_version, ports=ports)
+        current_archive = archive_project(project, actor, f"Restore {archive_reference}: {reason}",
+                                          expected_version=expected_version, ports=ports, _origin=_origin)
     with project_lock(paths):
         _purge_current(paths)
         shutil.copy2(source / ".pyramid" / "plan.json", paths["plan"])

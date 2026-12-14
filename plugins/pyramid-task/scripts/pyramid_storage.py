@@ -310,6 +310,8 @@ def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
 
 def load_project(project: str | Path, check: bool = True) -> tuple[dict[str, Path], dict[str, Any], dict[str, Any]]:
     paths = project_paths(project)
+    if (paths["meta"] / "local-v1/switch.json").exists():
+        raise PyramidError("Interrupted storage transaction. Run storage recover first")
     plan = load_json(paths["plan"])
     state = load_json(paths["state"])
     if check:

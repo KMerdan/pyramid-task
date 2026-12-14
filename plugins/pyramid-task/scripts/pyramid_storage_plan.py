@@ -1,7 +1,7 @@
 """Bounded storage accounting, cold snapshot eligibility and reader coordination."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import os
 from pathlib import Path
 import re
@@ -285,7 +285,7 @@ def describe(root, source, active, plan_id, pinned=None):
         ensure(not source.is_symlink() and source.is_dir(), "unsafe")
         if name != pinned and busy(source):
             blocked.append("pinned")
-        with pin(source):
+        with (nullcontext() if name == pinned else pin(source)):
             entries = files(source)
             m, state = validate_snapshot(source, name)
             details = evidence(root, source, state)

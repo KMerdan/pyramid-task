@@ -63,6 +63,9 @@ def refresh(args, paths, before, data):
 
 def dispatch(args, invoke):
     project = getattr(args, "project", None)
+    if project and (Path(project).expanduser() / local.PRIVATE / "switch.json").exists():
+        require(args.command == "storage" and args.action == "recover",
+                "Incomplete storage transaction. Run storage recover")
     if not project or args.command in ("resources", "storage"):
         return invoke(args)
     root = Path(project).expanduser().resolve()

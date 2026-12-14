@@ -40,7 +40,10 @@
       "maintain": "preview|idle-window",
       "pack": "export",
       "verify": "stream",
-      "read": "member"
+      "read": "member",
+      "materialize": "v3-directory",
+      "offload": "preview|approved-retirement",
+      "recover": "preview|guarded-recovery"
     },
     "resources": {
       "inspect": "read",

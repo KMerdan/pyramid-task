@@ -10,12 +10,19 @@ from pyramid_storage_plan import plan_storage, status
 def add_commands(sub):
     group = sub.add_parser("storage", help="Inspect local storage and plan verified archive maintenance")
     actions = group.add_subparsers(dest="action", required=True)
-    for name in ("status", "plan", "maintain", "pack", "read", "verify"):
+    for name in ("status", "plan", "maintain", "pack", "read", "verify",
+                 "offload", "materialize", "recover"):
         cmd = actions.add_parser(name)
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--json", action="store_true")
-        if name in ("pack", "read", "verify"):
+        if name in ("pack", "read", "verify", "offload", "materialize"):
             cmd.add_argument("--archive", required=True)
+        if name in ("offload", "recover"):
+            cmd.add_argument("--apply", action="store_true")
+            cmd.add_argument("--expected", help="Guard returned by the exact preview")
+        if name == "offload":
+            cmd.add_argument("--backup", required=True, help="Independent verified package directory")
+            cmd.add_argument("--exclusive", action="store_true", help="Confirm exclusive 4.6 access")
         if name == "read":
             cmd.add_argument("--member", required=True)
             cmd.add_argument("--output")
@@ -29,6 +36,16 @@ def add_commands(sub):
 
 def run(args):
     try:
+        if args.action == "recover":
+            from pyramid_storage_transaction import recover
+            return recover(args.project, apply=args.apply, expected=args.expected), 0
+        if args.action == "materialize":
+            from pyramid_cold import materialize
+            return materialize(args.project, args.archive), 0
+        if args.action == "offload":
+            from pyramid_cold import offload
+            return offload(args.project, args.archive, args.backup, apply=args.apply,
+                           expected=args.expected, exclusive=args.exclusive), 0
         if args.action == "status":
             return status(args.project, args.limit, args.prior_event_bytes), 0
         if args.action in ("read", "verify"):
