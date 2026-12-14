@@ -1,0 +1,5 @@
+# Project knowledge
+
+Run `python3 scripts/pyramid_workspace.py knowledge --project ROOT --role advise --budget 8192` from the plugin. Use --focus with a task, asset, evidence or requirement ID. Execute and Check require a focus. Read blockers and omissions first. Retry with the returned --expected-context and a narrower focus or larger byte budget. Historical decisions require --historical on the unfocused local project and fresh validation. Follow evidence IDs to plan records or events. A plan observation is scoped to its recorded candidate. Never use an observation as a current pass.
+
+Record only novel information with `record --project ROOT --actor NAME --expected-context CTX --proposal FILE` using the knowledge proposal schema. Reference active evidence IDs or implementation and audit event IDs. A note remains a proposal. Superseding a proposal preserves its source and cannot supersede an owner decision. Keep conflicting observations visible. Exclude credentials, raw customer data and unrelated details. Refresh the current context after a write. Do not edit history or cache a second authoritative plan.

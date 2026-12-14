@@ -1,0 +1,40 @@
+import unittest
+import jsonschema
+import test_v5_storage as base
+import pyramid_knowledge as k
+from pyramid_files import load_json
+from pyramid_errors import PyramidError
+
+
+class Knowledge(unittest.TestCase):
+    setUp = base.StorageTests.setUp
+
+    def test_rebuild_and_budget(self):
+        before = base.snapshot(self.root)
+        first = k.view(self.root)
+        self.assertEqual(first, k.view(self.root))
+        small = k.view(self.root, budget=450)
+        self.assertGreater(small["omitted"], 0)
+        self.assertLessEqual(k.size(small), 450)
+        self.assertEqual(before, base.snapshot(self.root))
+
+    def test_scoped_notes(self):
+        ctx = k.view(self.root)["context"]["id"]
+        n = dict(kind="lesson", text="Private observation", scope=["TASK-201"],
+                 evidence=["EV-001"], supersedes=[])
+        jsonschema.validate(n, load_json(base.rt.PLUGIN_ROOT / "schemas/knowledge-proposal.schema.json"))
+        with self.assertRaises(PyramidError):
+            k.record(self.root, "worker", ctx, dict(n, evidence=["EV-999"]))
+        receipt = k.record(self.root, "worker", ctx, n)
+        with self.assertRaises(PyramidError):
+            k.view(self.root, expected=ctx)
+        self.assertNotIn(n["text"], str(k.view(self.root, "execute", "RESEARCH-101")))
+        ctx = receipt["context"]["id"]
+        with self.assertRaises(PyramidError):
+            k.record(self.root, "worker", ctx, n)
+        k.record(self.root, "worker", ctx, dict(n, text="Correction", supersedes=[receipt["id"]]))
+        self.assertIn("superseded", str(k.view(self.root, "check", "TASK-201")))
+
+    def test_historical_requires_revalidation(self):
+        base.core.archive_project(self.root, "owner", "old plan")
+        self.assertIn("revalidate", str(k.view(self.root, historical=True)))

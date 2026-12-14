@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["kind", "text", "scope", "evidence", "supersedes"],
+  "properties": {
+    "kind": {"enum": ["fact", "assumption", "lesson"]},
+    "text": {"type":"string", "pattern":"\\S", "maxLength":2048},
+    "scope": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}},
+    "evidence": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}},
+    "supersedes": {"type":"array","uniqueItems":true,"items":{"type":"string"}}
+  }
+}
