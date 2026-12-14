@@ -31,6 +31,16 @@ Before materialization inspect tracked, ignored and untracked evidence paths. Re
 
 Use `request` to release after integration and proof transfer. Verify that helpers have stopped. Call `retire` only under exclusive native control, with the latest expected guard, current integration commit, verified proof digest and explicit authorization. The host refuses changed identity, attached branches, locks, dirty, ignored or untracked files and unintegrated commits. No force option is available. A failed or interrupted checkout remains protected. Keep one failed reproduction per task and resolve it before creating another.
 
+### Docker resources
+
+Use the optional `hosts/docker_host.py` adapter from a trusted host. Provide a stable allowlisted context and engine ID, immutable full native ID, known owned tag, distribution digest if present and a digest of verified rebuild inputs. Keep this binding privately. Reserve before creation. Add `io.pyramid.resource=<resource_id>` only to newly managed objects. Confirm the actual identity with `hold` before use. Never relabel an existing image. A second task using a database adds its own consumer.
+
+Transfer evidence and preserve the reproduction environment on failed audit. After the last consumer releases, an explicitly authorized, stopped disposable container or private network may be retired under native exclusion. Check referenced endpoints, live identity, labels and receipts. For a task-built image verify integration and rebuildability separately. Check stopped containers and all tags first. Remove only the owned tag. Untagged, still referenced, unknown and verified absent are distinct results. Treat offline engines, changed contexts and uncertain outcomes as unresolved and reconcile known IDs on recovery. Avoid any removal if external use cannot be excluded.
+
+Protect volumes, bind mounts and persistent databases. Leave borrowed images and Compose services to their owners. Leave cache budgets to BuildKit. Never use a global prune, forced removal or blanket volume teardown. Do not report a nominal image size as recovered space.
+
+The optional `test_isolated_real_network` requires a disposable non-default Docker context in `PYRAMID_TEST_DOCKER_CONTEXT` and its independently verified daemon ID in `PYRAMID_TEST_DOCKER_ENGINE`. Use a private engine with no other users. The test creates a unique labeled network, exercises the handoff and verifies targeted removal. A failed test leaves uncertain objects for investigation.
+
 ### Reconciliation
 
 Use a trusted host to inspect one registered identity at a time. Add an optional `observation` with `resource_id`, `identity`, `result` and the SHA-256 `receipt` of the native evidence. Use `present` to confirm the object and restore a hold, `offline` to protect it, `not-created` only after confirming the reservation never produced an object, or `removed` for verified absence after all holds ended. Use null identity only for an unconfirmed reservation. The resource owner submits observations. Timeout alone proves nothing.
