@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/resource-claims.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "provider",
+    "instance",
+    "context_id",
+    "head_sha256",
+    "generation",
+    "cleaned",
+    "registry_sha256",
+    "resources"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-resource-claims-v1"
+    },
+    "provider": {
+      "const": "pyramid-task"
+    },
+    "instance": {
+      "$ref": "#/$defs/hash"
+    },
+    "context_id": {
+      "pattern": "^CTX-[0-9A-F]{32}$",
+      "type": "string"
+    },
+    "head_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cleaned": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "registry_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "owner": {
+            "$ref": "#/$defs/id"
+          },
+          "intent": {
+            "$ref": "#/$defs/id"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/hash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/hash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/$defs/id"
+          },
+          "consumers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "uniqueItems": true,
+            "maxItems": 256
+          },
+          "kind": {
+            "enum": [
+              "git.worktree",
+              "docker.container",
+              "docker.network",
+              "docker.image",
+              "docker.volume",
+              "temporary",
+              "service",
+              "other"
+            ]
+          },
+          "ownership": {
+            "enum": [
+              "created-exclusive",
+              "created-shared",
+              "borrowed",
+              "external",
+              "unknown"
+            ]
+          },
+          "scope": {
+            "enum": [
+              "execution",
+              "task",
+              "intent",
+              "project",
+              "shared"
+            ]
+          },
+          "recovery": {
+            "enum": [
+              "disposable",
+              "regenerate",
+              "recreate-from-git",
+              "rebuild",
+              "restore-from-archive",
+              "unique",
+              "unknown"
+            ]
+          },
+          "operation": {
+            "enum": [
+              "reserved",
+              "active",
+              "uncertain",
+              "pending",
+              "failed"
+            ]
+          },
+          "claim": {
+            "enum": [
+              "held",
+              "unknown",
+              "released"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "intent",
+          "task",
+          "execution",
+          "identity",
+          "evidence",
+          "reason",
+          "consumers",
+          "kind",
+          "ownership",
+          "scope",
+          "recovery",
+          "operation",
+          "claim"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/resource-request.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actor",
+    "expected",
+    "operation_id"
+  ],
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/id"
+    },
+    "expected": {
+      "$ref": "#/$defs/hash"
+    },
+    "operation_id": {
+      "$ref": "#/$defs/id"
+    },
+    "resource_id": {
+      "$ref": "#/$defs/id"
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "git.worktree",
+            "docker.container",
+            "docker.network",
+            "docker.image",
+            "docker.volume",
+            "temporary",
+            "service",
+            "other"
+          ]
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope": {
+          "enum": [
+            "execution",
+            "task",
+            "intent",
+            "project",
+            "shared"
+          ]
+        },
+        "execution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recovery": {
+          "enum": [
+            "disposable",
+            "regenerate",
+            "recreate-from-git",
+            "rebuild",
+            "restore-from-archive",
+            "unique",
+            "unknown"
+          ]
+        },
+        "ownership": {
+          "enum": [
+            "created-exclusive",
+            "created-shared",
+            "borrowed",
+            "external",
+            "unknown"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "dependentRequired": {
+    "values": [
+      "resource_id"
+    ],
+    "resource_id": [
+      "values"
+    ]
+  }
+}

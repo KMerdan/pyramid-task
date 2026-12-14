@@ -33,6 +33,13 @@
       "context": "read",
       "run": "worker-output",
       "pending-checks": "read"
+    },
+    "resources": {
+      "inspect": "read",
+      "register": "reserve",
+      "hold": "attach",
+      "release": "drop-consumer",
+      "reconcile": "preview|reconcile"
     }
   },
   "exit": {

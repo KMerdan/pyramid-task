@@ -22,14 +22,17 @@ def select(plugin):
     sys.path[:0] = [str(plugin / "scripts"), str(plugin / "tests")]
 
 
-def inventory():
+def inventory(*, stock=False):
     import pyramid
 
     def children(parser):
         return next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
 
     commands = children(pyramid.build_parser())
-    expected = CONTRACT["actions"]
+    expected = dict(CONTRACT["actions"])
+    if stock:
+        expected.pop("resources", None)
+        expected.pop("storage", None)
     if set(commands) != set(expected):
         raise ValueError(f"Unmapped or removed commands: {set(commands) ^ set(expected)}")
     for name, effects in expected.items():

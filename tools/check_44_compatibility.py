@@ -60,7 +60,18 @@ def exercise(writer, reader):
     bound = fixture(test_verification.HarnessTests)
     routed = fixture(test_model_routing.RoutingTests)
     try:
+        enrolled = writer == PLUGIN and (writer / "scripts/pyramid_resources.py").exists()
+        if enrolled:
+            import pyramid_resources as resources
+            guard = resources.command(basic.root, "inspect")["expected"]
+            resources.command(basic.root, "register", {
+                "operation_id": "test", "actor": "host", "resource_id": "sample",
+                "expected": guard, "values": {"kind": "temporary", "scope": "intent",
+                "ownership": "created-exclusive", "reason": "probe", "recovery": "disposable"},
+            })
         check(reader, basic.root, "active", write=True)
+        if enrolled:
+            assert resources.command(basic.root, "inspect")["status"] == "protected"
         _, _, state = core.load_project(basic.root)
         assert state["nodes"]["RESEARCH-101"]["owner"] == "worker"
         core.pause_task(basic.root, "RESEARCH-101", "worker", "review",
