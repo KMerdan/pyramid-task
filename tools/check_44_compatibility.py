@@ -1,4 +1,4 @@
-"""Exercise both directions of the v4.4.0 workspace boundary without live projects."""
+"""Exercise both directions of the 4.4 or 4.5 workspace boundary on fixtures."""
 import hashlib
 import json
 import os
@@ -10,6 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/pyramid-task"
 BASE = "f358b10c955722fb911434afe1be6541c116cc0c"
+RELEASE_45 = "675096608cd731d7effd7a5c6ea477396341abab"
 
 
 def digest(root):
@@ -86,7 +87,7 @@ def exercise(writer, reader):
             core.replan_project(bound.root, bound.write("change.json", plan), "owner",
                                 "Owner approval in isolated fixture", True, allow_intent_change=True)
             check(reader, bound.root, "active", expected="pending")
-            print("4.4 reads pending, resolved and owner-revised candidate states", flush=True)
+            print("Older release reads pending, resolved and owner-revised candidate states", flush=True)
         routed.create()
         check(reader, routed.root, "active")
         print("6 cross-version reads and a cross-version claim passed", flush=True)
@@ -98,7 +99,8 @@ def exercise(writer, reader):
 
 def main():
     os.environ.update(PYRAMID_USAGE="off", PYTHONDONTWRITEBYTECODE="1")
-    if len(sys.argv) > 1:
+    release45 = sys.argv[1:] == ["--against-45"]
+    if len(sys.argv) > 1 and not release45:
         operation, plugin, project = sys.argv[1:4]
         if operation == "read":
             read_fixture(Path(plugin), Path(project), sys.argv[4], sys.argv[5])
@@ -112,11 +114,12 @@ def main():
             raise ValueError(operation)
         return
     with tempfile.TemporaryDirectory() as tmp:
-        data = subprocess.check_output(["git", "archive", BASE, "plugins/pyramid-task"], cwd=ROOT)
+        base = RELEASE_45 if release45 else BASE
+        data = subprocess.check_output(["git", "archive", base, "plugins/pyramid-task"], cwd=ROOT)
         subprocess.run(["tar", "-xf", "-", "-C", tmp], input=data, check=True)
         old = Path(tmp) / "plugins/pyramid-task"
         for writer, reader in ((old, PLUGIN), (PLUGIN, old)):
-            print("4.4 writes" if writer == old else "Candidate writes", flush=True)
+            print(("4.5 writes" if release45 else "4.4 writes") if writer == old else "Candidate writes", flush=True)
             subprocess.run([sys.executable, "-B", __file__, "exercise", writer, reader], check=True)
 
 

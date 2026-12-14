@@ -1,0 +1,69 @@
+{
+  "base": "675096608cd731d7effd7a5c6ea477396341abab",
+  "actions": {
+    "create": "initialize",
+    "new-intent": "preview|switch",
+    "assess": "preview|baseline",
+    "impact": "preview|assurance",
+    "validate": "read",
+    "compile": "views",
+    "doctor": "read|views",
+    "inspect": "read",
+    "diff": "read",
+    "take": "owner",
+    "pause": "handoff",
+    "resume": "owner",
+    "update": "worker",
+    "audit": "check",
+    "amend": "preview|amend",
+    "replan": "preview|topology",
+    "expand": "preview|topology",
+    "reopen": "rework",
+    "close": "report",
+    "archive": "snapshot",
+    "reset": "switch",
+    "restore": "switch",
+    "clean": "views",
+    "lifecycle": "read",
+    "history": "read|bind|repair",
+    "visualize": "render|live",
+    "models": {
+      "catalog": "read",
+      "select": "output",
+      "context": "read",
+      "run": "worker-output",
+      "pending-checks": "read"
+    }
+  },
+  "exit": {
+    "success": 0,
+    "invalid_or_unavailable": [
+      "validate",
+      "doctor",
+      "inspect --usage"
+    ],
+    "negative": 1,
+    "error": 2,
+    "interrupt": 130
+  },
+  "workload": {
+    "repetitions": 6,
+    "warm_reads": 10,
+    "workers": 3,
+    "cycles": 20,
+    "incompressible_bytes": 262144
+  },
+  "gates": {
+    "foreground_p50_ratio": 1.1,
+    "foreground_p95_ratio": 1.2,
+    "noise_allowance_ms": 2,
+    "eligible_worker_history_bytes": 0,
+    "minimum_archive_net_fraction": 0.2,
+    "max_trial_peak_source_multiple": 5,
+    "restore_p95_ratio": 3,
+    "registry_resolved_bytes": 65536,
+    "unsafe_releases": 0,
+    "evidence_losses": 0,
+    "unrecoverable_switches": 0
+  }
+}
