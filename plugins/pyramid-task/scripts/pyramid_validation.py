@@ -91,6 +91,8 @@ def _validate_plan_nodes(nodes, success_ids, errors):
             if not isinstance(criterion, dict):
                 errors.append(f"{nid}: acceptance criterion must be an object")
                 continue
+            from pyramid_diagnosis import criterion_errors
+            errors.extend(criterion_errors(criterion))
             cid = criterion.get("id")
             if not isinstance(cid, str) or not ID_PATTERN.match(cid):
                 errors.append(f"{nid}: invalid acceptance criterion ID")
@@ -221,6 +223,10 @@ def _validate_plan_decisions(plan, evidence_ids, errors):
         if did in decision_ids:
             errors.append(f"Duplicate decision ID: {did}")
         decision_ids.add(did)
+        if "deferral" in decision:
+            from pyramid_diagnosis import valid_deferral
+            if not valid_deferral(decision["deferral"]) or not decision.get("evidence"):
+                errors.append(f"{did}: incomplete authorized deferral")
         for field in ("question", "choice", "rationale"):
             if not isinstance(decision.get(field), str) or not decision[field].strip():
                 errors.append(f"{did}: {field} must be non-empty")

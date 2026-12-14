@@ -597,11 +597,16 @@ def audit_node(
         before = copy.deepcopy(item)
         invalidated: list[str] = []
         stale_inspections: list[str] = []
+        from pyramid_diagnosis import diagnose
+        pending = diagnose(nodes[nid], item, evidence)
         item["verification"] = "passed" if result_value == "pass" else "failed"
         item["health"] = "clear" if result_value == "pass" else "at-risk"
         item["blocker"] = None if result_value == "pass" else "Audit failed; repair, approved expansion, or replan is required."
+        if pending:
+            item["verification"] = "pending"
+            item["blocker"] = pending
         if result_value == "fail":
-            if nodes[nid]["kind"] in EXECUTABLE_KINDS:
+            if not pending and nodes[nid]["kind"] in EXECUTABLE_KINDS:
                 item["execution"] = "needs-rework"
                 item["owner"] = None
                 item["lease_expires_at"] = None
@@ -625,7 +630,7 @@ def audit_node(
             paths,
             state,
             actor=actor,
-            event_type=f"audit.{result_value}",
+            event_type="audit.pending" if pending else f"audit.{result_value}",
             node=nid,
             before=before,
             after=copy.deepcopy(item),
@@ -641,7 +646,7 @@ def audit_node(
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier = implementation_frontier(paths)
     response = {
-        "status": result_value,
+        "status": "pending" if pending else result_value,
         "event": event,
         "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
         "invalidated": invalidated,

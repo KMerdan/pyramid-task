@@ -139,15 +139,15 @@ def _validate_audit_result(result: dict[str, Any], nid: str, expected_result: st
                 errors.append("audit check IDs must be non-empty and unique")
             else:
                 seen.add(cid)
-            if check.get("result") not in ("passed", "failed"):
-                errors.append("audit check result must be passed or failed")
+            if check.get("result") not in ("passed", "failed", "unrun"):
+                errors.append("audit check result must be passed, failed or unrun")
             refs = check.get("evidence")
             if not _is_string_list(refs) or not refs or any(not ref.strip() for ref in refs):
                 errors.append("each audit check needs non-empty evidence references")
         statuses = [check.get("result") for check in checks if isinstance(check, dict)]
         if expected_result == "pass" and any(status != "passed" for status in statuses):
             errors.append("all checks must be passed for a passing audit")
-        if expected_result == "fail" and "failed" not in statuses:
+        if expected_result == "fail" and "failed" not in statuses and "unrun" not in statuses:
             errors.append("a failing audit must include a failed check")
     assertion = result.get("assurance")
     if assertion is not None:

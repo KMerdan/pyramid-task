@@ -1,6 +1,7 @@
 """Guard adaptive changes with observed evidence, independent review and event history."""
 from pyramid_errors import PyramidError
 from pyramid_files import load_json
+from pyramid_diagnosis import deferrals
 from pyramid_state import canonical_sha256, context_identity
 from pyramid_model_receipts import verified_run
 
@@ -10,6 +11,8 @@ def protected(plan):
 
 
 def require_preservation(old, new, authorized):
+    if not authorized and deferrals(old) != deferrals(new):
+        raise PyramidError("Deferral changes require explicit authorization")
     if not authorized and protected(old) != protected(new):
         raise PyramidError("Protected intent changed. Require an explicit owner decision before --allow-intent-change.")
 
@@ -23,12 +26,12 @@ def check_trace(plan):
 
 
 def changes(old, new, actor, reason):
-    if protected(old) == protected(new):
+    if protected(old) == protected(new) and deferrals(old) == deferrals(new):
         return {}
     if not actor.strip() or not reason.strip():
         raise PyramidError("Intent change requires actor and approval reference")
     return {"authorization": {"actor": actor, "reference": reason,
-                              "previous": protected(old), "authorized": protected(new)}}
+                              "deferrals": deferrals(new), "previous": protected(old), "authorized": protected(new)}}
 
 
 def material(record):

@@ -5,6 +5,8 @@ description: Verify a Pyramid Task V3 task, composition or increment gate, outco
 
 # Audit a Pyramid Task
 
+Use `../../references/gate-diagnosis.md` for gate design, unmet checks, scope decisions and human handoffs.
+
 Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.
 
 Route command usage audits to `pyramid-task:inspect`; they do not verify task evidence or change graph state.
@@ -26,7 +28,7 @@ python3 ../../scripts/pyramid.py audit --project <project-root> --node GATE-205 
 python3 ../../scripts/pyramid.py audit --project <project-root> --node GATE-205 --actor <actor> --result fail --evidence <audit-result.json> --expected-guard <audit-guard> --json
 ```
 
-6. On failure, identify affected claims and recommend repair, impact reconciliation, approved expansion, or replan. The runtime moves executable failure to `needs-rework` and stales dependent task and inspection evidence.
+6. On failure, identify affected claims and recommend repair, impact reconciliation, approved expansion, or replan. The runtime leaves classified missing proof pending and moves executable product failure to `needs-rework` and stales dependent task and inspection evidence.
 7. Verify a parent only after required children, its joint gate, and applicable assurance coverage pass.
 8. After the final intent passes, inspect lifecycle. Confirm every material implementation file is represented by task results before closure; missing bindings must remain a visible chronicle limitation. Brownfield closure also requires complete controls and writes a change dossier plus the next baseline revision.
 

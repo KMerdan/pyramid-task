@@ -5,6 +5,8 @@ description: Revise a Pyramid Task V3 plan when evidence changes its path, topol
 
 # Replan a Pyramid Task Path
 
+Use `../../references/gate-diagnosis.md` for gate design, unmet checks, scope decisions and human handoffs.
+
 Use the intent’s Plan selection through `../../references/model-routing.md` for a routed replan candidate. Preserve the four confirmed choices.
 
 For additive file/context discoveries inside an unchanged owned task, first read only `../../references/task-amendments.md` and use `amend` if eligible. Do not load the full planning references or regenerate the plan for that path.
@@ -39,7 +41,7 @@ python3 ../../scripts/pyramid.py replan --project <project-root> --plan <candida
 python3 ../../scripts/pyramid.py replan --project <project-root> --plan <candidate-plan.json> --actor <actor> --reason <reason> --apply --expected-version <graph-version> --expected-context <context-id> --json
 ```
 
-Use `--allow-intent-change` only when the user explicitly approved changing the final intent identifier.
+Use `--allow-intent-change` only when the user explicitly approved changing protected outcomes, constraints, non-goals, identity or deferrals. Cite the decision in `--reason`.
 
 ## Boundaries
 
