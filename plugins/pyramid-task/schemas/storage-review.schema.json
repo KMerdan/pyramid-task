@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/storage-review.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "context_id",
+    "instance",
+    "head_sha256"
+  ],
+  "properties": {
+    "context_id": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string"
+    },
+    "head_sha256": {
+      "type": "string"
+    }
+  }
+}

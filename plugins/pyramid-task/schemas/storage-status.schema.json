@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/storage-status.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "event_delta",
+    "groups",
+    "inspected",
+    "warnings",
+    "archives",
+    "git_tracked",
+    "protected",
+    "growth"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-storage-status-v1"
+    },
+    "event_delta": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "groups": {
+      "type": "object"
+    },
+    "inspected": {
+      "type": "integer"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "archives": {
+      "type": "object"
+    },
+    "git_tracked": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "protected": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "growth": {
+      "type": "string"
+    }
+  }
+}

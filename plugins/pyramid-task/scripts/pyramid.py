@@ -67,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     _cli_models.add_commands(sub)
     import pyramid_resources
     pyramid_resources.add_commands(sub)
+    import pyramid_cli_storage
+    pyramid_cli_storage.add_commands(sub)
     parser.set_defaults(command_catalog=tuple(sub.choices))
     return parser
 
@@ -83,6 +85,9 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.command == "storage":
+        import pyramid_cli_storage
+        return pyramid_cli_storage.run(args)
     if args.command == "resources":
         import pyramid_resources
         return pyramid_resources.run(args)

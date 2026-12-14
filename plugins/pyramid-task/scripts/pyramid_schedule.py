@@ -12,8 +12,8 @@ PREVIEWS = frozenset({"new-intent", "assess", "impact", "amend", "expand", "repl
 SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}
-READERS = {"inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
-           "doctor", "visualize", "models"}
+NO_MAINTENANCE = {"inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
+                  "doctor", "visualize", "models"}
 
 
 def schedules(args):
@@ -65,8 +65,17 @@ def dispatch(args, invoke):
     project = getattr(args, "project", None)
     if not project or args.command in ("resources", "storage"):
         return invoke(args)
+    root = Path(project).expanduser().resolve()
+    if (root / local.PRIVATE).is_dir():
+        from pyramid_storage_plan import pin
+        with pin(root):
+            return dispatch_project(args, invoke, root)
+    return dispatch_project(args, invoke, root)
+
+
+def dispatch_project(args, invoke, root):
+    project = args.project
     active = schedules(args)
-    root = Path(project).expanduser()
     registered = (root / local.REGISTRY).exists()
     if not active:
         data, code = invoke(args)
@@ -84,6 +93,15 @@ def dispatch(args, invoke):
         except (KeyError, ValueError, OSError, PyramidError):
             pass
     data, code = invoke(args)
+    if not code and switched(args.command, data) and (root / local.PRIVATE).is_dir():
+        try:
+            # This hint is disposable. Explicit inventory also detects missed switches.
+            paths = project_paths(root)
+            local.load_project(root)
+            local.check_local(paths, local.PRIVATE)
+            local.durable(root / local.PRIVATE / "review.json", local.binding(paths))
+        except (OSError, ValueError, KeyError, PyramidError):
+            data["storage_status"] = "review-pending"
     if not code and registered:
         try:
             require(before is not None, "No previous binding")

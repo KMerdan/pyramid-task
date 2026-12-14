@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/storage-plan.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "archives",
+    "deferred",
+    "candidate",
+    "context_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-storage-plan-v1"
+    },
+    "archives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "archive_id",
+          "archived_at",
+          "blockers"
+        ],
+        "properties": {
+          "archive_id": {
+            "type": "string"
+          },
+          "archived_at": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "space": {
+            "type": "object",
+            "required": [
+              "device",
+              "required",
+              "free",
+              "reserve",
+              "shortfall"
+            ]
+          }
+        }
+      }
+    },
+    "deferred": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "candidate": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "context_id": {
+      "type": "string"
+    }
+  }
+}

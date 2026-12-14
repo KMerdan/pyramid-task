@@ -19,9 +19,9 @@ class Scheduling(ResourceCase):
 
     def test_entire_dispatch_catalog(self):
         catalog = set(pyramid.build_parser().get_default("command_catalog"))
-        self.assertEqual(catalog, schedule.READERS | schedule.MUTATIONS | {"resources"})
+        self.assertEqual(catalog, schedule.NO_MAINTENANCE | schedule.MUTATIONS | {"resources", "storage"})
         self.held()
-        for cmd in sorted(schedule.READERS | schedule.MUTATIONS):
+        for cmd in sorted(schedule.NO_MAINTENANCE | schedule.MUTATIONS):
             for apply in (True, False) if cmd in schedule.PREVIEWS else (False,):
                 args = Namespace(command=cmd, apply=apply, project=str(self.root))
                 with self.subTest(cmd=cmd, apply=apply), patch.object(schedule, "refresh") as hook:

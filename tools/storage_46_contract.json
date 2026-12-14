@@ -32,7 +32,12 @@
       "select": "output",
       "context": "read",
       "run": "worker-output",
-      "pending-checks": "read"
+      "pending-checks": "check-dispatch"
+    },
+    "storage": {
+      "status": "read",
+      "plan": "read",
+      "maintain": "preview|idle-window"
     },
     "resources": {
       "inspect": "read",
@@ -47,7 +52,8 @@
     "invalid_or_unavailable": [
       "validate",
       "doctor",
-      "inspect --usage"
+      "inspect --usage",
+      "models pending-checks -- retryable"
     ],
     "negative": 1,
     "error": 2,
