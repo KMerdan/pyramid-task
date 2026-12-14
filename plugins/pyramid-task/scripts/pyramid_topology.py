@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 from pyramid_errors import PyramidError
+from pyramid_adaptation import require_preservation, check_trace
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, ID_PATTERN, edges_from, edges_to, node_map
 from pyramid_validation import _is_string_list, validate_plan
 
@@ -36,6 +37,7 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
         raise PyramidError("A replan must preserve plan_id")
     if candidate.get("intent", {}).get("id") != old.get("intent", {}).get("id") and not allow_intent_change:
         raise PyramidError("Intent ID changed; use --allow-intent-change only after explicit approval")
+    require_preservation(old, candidate, allow_intent_change)
     merged = copy.deepcopy(candidate)
     if 'model_policy' in candidate and candidate['model_policy'] != old.get('model_policy'):
         raise PyramidError('A replan must preserve the intent model selections')
@@ -75,6 +77,7 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
         "added_edges": [list(edge) for edge in sorted(new_edges - old_edges)],
         "removed_edges": [list(edge) for edge in sorted(old_edges - new_edges)],
     }
+    check_trace(merged)
     return merged, diff
 
 

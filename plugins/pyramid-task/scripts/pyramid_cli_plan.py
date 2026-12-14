@@ -86,6 +86,7 @@ def add_replan_commands(sub):
     mode.add_argument("--preview", action="store_true")
     mode.add_argument("--apply", action="store_true")
     replan.add_argument("--allow-intent-change", action="store_true")
+    replan.add_argument("--advice", help="Reviewed adaptive proposal JSON")
     add_version(replan)
     add_json(replan)
 
@@ -184,6 +185,7 @@ def run_plan(args):
                 args.reason,
                 apply=args.apply,
                 allow_intent_change=args.allow_intent_change,
+                advice_path=args.advice,
                 expected_version=expected_guard(args),
             ), 0
     if args.command == "expand":

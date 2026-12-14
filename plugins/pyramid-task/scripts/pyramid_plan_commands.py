@@ -7,6 +7,8 @@ from pathlib import Path
 from pyramid_assurance_contracts import PROJECT_FORMAT_VERSION
 from pyramid_change_io import _invalidate_assurance_for_change
 from pyramid_errors import PyramidError
+from pyramid_adaptation import changes, review_change, verify_origin
+from pyramid_changes import invalidate_changed_tasks
 from pyramid_model_receipts import verified_run
 from pyramid_state import task_mutation_guard
 from pyramid_files import load_json
@@ -266,6 +268,42 @@ def expand_project(
     }
 
 
+def _impact(current, merged, diff):
+    current_nodes = node_map(current)
+    merged_nodes = node_map(merged)
+    changed_contracts = {
+        nid for nid in merged_nodes if nid not in current_nodes
+        or _semantic_node(current_nodes[nid]) != _semantic_node(merged_nodes[nid])
+        or claim_relations(current, nid) != claim_relations(merged, nid)
+    }
+    if merged.get("schema_version") == 2:
+        for nid, node in merged_nodes.items():
+            if node["selection"] != "primary":
+                continue
+            old_contracts = (verification_contracts(current, nid)
+                             if nid in current_nodes and current_nodes[nid]["selection"] == "primary" else [])
+            if old_contracts != verification_contracts(merged, nid):
+                changed_contracts.add(nid)
+    stale_claims = set(changed_contracts)
+    for nid in changed_contracts:
+        stale_claims.update(dependent_claims(current, nid))
+        stale_claims.update(dependent_claims(merged, nid))
+    affected = changed_contracts | set(diff["changed_nodes"]) | set(diff["superseded_nodes"])
+    return stale_claims, changed_contracts, affected
+
+
+def _review(paths, plan, state, candidate, package, allow, expected):
+    if package is None:
+        return {}
+    if allow or not isinstance(expected, dict) or not expected.get("context_id"):
+        raise PyramidError("Adaptive changes require current context and cannot change intent")
+    from pyramid_knowledge import events
+    result = review_change(paths, plan, state, candidate, package, events(paths))
+    if result["disposition"] != "accept":
+        raise PyramidError("Record rejected advice before retrying")
+    return {"adaptation": result}
+
+
 def replan_project(
     project: str | Path,
     plan_path: str | Path,
@@ -275,6 +313,7 @@ def replan_project(
     allow_intent_change: bool = False,
     expected_version: int | dict[str, Any] | None = None,
     *,
+    advice_path: str | Path | None = None,
     ports: PlanPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
@@ -282,9 +321,19 @@ def replan_project(
     paths, old, state = ports.read_project(project)
     check_expected_version(old, state, expected_version)
     require_active(state, "replan")
+    if not allow_intent_change:
+        verify_origin(paths, old)
     merged, diff = prepare_replan(old, candidate, allow_intent_change)
+    package = load_json(Path(advice_path)) if advice_path else None
     if not apply:
+        _review(paths, old, state, candidate, package, allow_intent_change, expected_version)
+        changes(old, merged, actor, reason)
+        stale, _, affected = _impact(old, merged, diff)
+        _, _, assurance = load_assurance_bundle(paths, old)
+        inspections = invalidate_changed_tasks(assurance, affected, "Preview") if assurance else []
         return {
+            "invalidated_claims": sorted(stale),
+            "stale_inspections": sorted(inspections),
             "status": "preview",
             "graph_version": state["graph_version"],
             "context": context_identity(old, state),
@@ -295,30 +344,18 @@ def replan_project(
         check_expected_version(current, state, expected_version)
         require_active(state, "replan")
         model_run = verified_run(paths, current, "replan", candidate, guard=context_identity(current, state)["id"])
+        if not allow_intent_change:
+            verify_origin(paths, current)
         merged, diff = prepare_replan(current, candidate, allow_intent_change)
+        metadata = changes(current, merged, actor, reason)
+        metadata.update(_review(paths, current, state, candidate, package, allow_intent_change, expected_version))
         before = {"revision": current["revision"], "graph_version": state["graph_version"]}
         current_nodes = node_map(current)
         merged_nodes = node_map(merged)
         proof_bindings = replan_proof_bindings(paths["root"], current, merged, state)
         timestamp = ports.clock()
         next_states: dict[str, Any] = {}
-        changed_contracts = {
-            nid for nid in merged_nodes if nid not in current_nodes
-            or _semantic_node(current_nodes[nid]) != _semantic_node(merged_nodes[nid])
-            or claim_relations(current, nid) != claim_relations(merged, nid)
-        }
-        if merged.get("schema_version") == 2:
-            for nid, node in merged_nodes.items():
-                if node["selection"] != "primary":
-                    continue
-                old_contracts = (verification_contracts(current, nid)
-                                 if nid in current_nodes and current_nodes[nid]["selection"] == "primary" else [])
-                if old_contracts != verification_contracts(merged, nid):
-                    changed_contracts.add(nid)
-        stale_claims = set(changed_contracts)
-        for nid in changed_contracts:
-            stale_claims.update(dependent_claims(current, nid))
-            stale_claims.update(dependent_claims(merged, nid))
+        stale_claims, changed_contracts, affected_tasks = _impact(current, merged, diff)
         for nid, node in merged_nodes.items():
             if nid not in state["nodes"]:
                 next_states[nid] = ports.initial_state(node, timestamp)
@@ -345,7 +382,6 @@ def replan_project(
         if proof_bindings:
             state["proof_contract_bindings"] = proof_bindings
         write_json(paths["plan"], merged)
-        affected_tasks = set(diff["added_nodes"]) | set(diff["changed_nodes"]) | set(diff["superseded_nodes"])
         stale_inspections = _invalidate_assurance_for_change(
             paths,
             merged,
@@ -363,6 +399,7 @@ def replan_project(
             after={"revision": merged["revision"]},
             payload={
                 "reason": reason,
+                **metadata,
                 "diff": diff,
                 **model_run,
                 "invalidated_claims": sorted(stale_claims),

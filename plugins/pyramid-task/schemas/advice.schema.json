@@ -1,0 +1,30 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["advice","review"],
+  "properties":{
+    "advice":{
+      "type":"object","additionalProperties":false,
+      "required":["decision","evidence","scope","requirement","alternatives","benefit","cost","stop"],
+      "properties":{
+        "decision":{"enum":["continue","simplify","amend","expand","replan","escalate"]},
+        "scope":{"$ref":"#/$defs/ids"},"evidence":{"$ref":"#/$defs/ids"},
+        "requirement":{"$ref":"#/$defs/text"},"alternatives":{"$ref":"#/$defs/text"},
+        "benefit":{"$ref":"#/$defs/text"},"cost":{"$ref":"#/$defs/text"},"stop":{"$ref":"#/$defs/text"}
+      }
+    },
+    "review":{
+      "type":"object","additionalProperties":false,
+      "required":["candidate","advice","verdict","reason"],
+      "properties":{
+        "candidate":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "advice":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "verdict":{"enum":["accept","correct","reject"]},"reason":{"$ref":"#/$defs/text"}
+      }
+    }
+  },
+  "$defs":{
+    "text":{"type":"string","pattern":"\\S"},
+    "ids":{"type":"array","items":{"$ref":"#/$defs/text"},"minItems":1,"uniqueItems":true}
+  }
+}
