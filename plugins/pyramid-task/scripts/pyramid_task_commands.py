@@ -578,6 +578,12 @@ def audit_node(
             guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
         if result_value == "pass":
+            for criterion in nodes[nid]["acceptance_criteria"]:
+                if criterion.get("baseline_compatibility") and (not baseline or not any(
+                        isinstance(c, dict) and c.get("criterion") == criterion["id"] and
+                        c.get("baseline_sha256") == canonical_sha256(baseline) and c.get("result") == "passed"
+                        for c in evidence.get("checks", []) or [])):
+                    raise PyramidError("Pass requires a check bound to the current baseline")
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)
             prerequisite_errors = _audit_prerequisite_errors(plan, state, nodes[nid])
             prerequisite_errors.extend(_audit_proof_dependencies(paths, plan, state, nodes[nid]))

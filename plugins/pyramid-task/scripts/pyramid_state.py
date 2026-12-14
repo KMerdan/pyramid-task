@@ -327,6 +327,9 @@ def completion_errors(
     )
     if incomplete:
         errors.append("Primary nodes are not verified: " + ", ".join(incomplete))
+    from pyramid_progress import progress
+    if progress(plan, state, baseline, True)["baseline_compatibility"] == "unverified":
+        errors.append("Baseline compatibility evidence is absent or stale")
     claims = active_claims(state)
     if claims:
         errors.append("Active claims remain: " + ", ".join(claims))

@@ -6,6 +6,8 @@ For example, a recovery patch can be implemented while its outcome is still open
 
 [Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) · [Install](#install) · [Run your first intent](#run-your-first-intent) · [Read a visual report](#visualization) · [Find a skill](#usage-guide) · [System architecture](#system-architecture)
 
+**5.0 development branch** · [Workspace queries, adaptive planning and operator guidance](docs/planning/v5.0/operations.md) · [Optional migration and rollback](plugins/pyramid-task/references/workspace-migration.md)
+
 ## Install
 
 Use Python 3.10 or newer and a host with plugin support. Run the commands for your host, then open a fresh session in the project you want to work on.

@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
+All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the physical format.
+
+## 5.0.0 — Unreleased
+
+- Protect authorized outcomes across revisions. Replanning now rejects same-ID edits to protected fields without explicit authorization.
+- Use evidence-linked knowledge, bounded advisor checkpoints and independent model receipts. Keep incomplete checks pending and report compatibility separately from implementation.
+- Read existing V3 projects and opt into a [verified layout migration](plugins/pyramid-task/references/workspace-migration.md). Older writers reject migrated manifests. See [operations and handoffs](docs/planning/v5.0/operations.md).
 
 ## 4.4.0 — 2026-12-07
 

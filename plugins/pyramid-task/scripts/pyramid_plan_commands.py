@@ -488,7 +488,7 @@ def close_project(
         if errors:
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
         completed_at = ports.clock()
-        report = _completion_report(plan, state, actor, completed_at)
+        report = _completion_report(plan, state, actor, completed_at, baseline)
         report_id = f"FINAL-{slugify(plan['plan_id']).upper()}-R{plan['revision']}-G{state['graph_version'] + 1}"
         report_json = paths["reports"] / f"{report_id}.json"
         report_markdown = paths["reports"] / f"{report_id}.md"

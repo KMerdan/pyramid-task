@@ -66,7 +66,8 @@ def record(root, actor, expected, note):
 
 def entries(paths, plan, baseline, log, historical):
     for e in plan.get("evidence", []):
-        yield e["id"], "fact", e["claim"], e["supports"] + e["contradicts"], "observed", [e["id"]]
+        status = "contradictory" if e["contradicts"] else "reported"
+        yield e["id"], "fact", e["claim"], e["supports"] + e["contradicts"], status, [e["id"]]
     for a in plan["intent"]["assumptions"]:
         yield a["id"], "assumption", a["statement"], [a.get("validation_node")], "unverified", []
     for d in plan.get("decisions", []):
@@ -84,6 +85,12 @@ def entries(paths, plan, baseline, log, historical):
     if historical:
         for path in sorted((paths["history"] / "records").glob("CHRONICLE-*.json")):
             h = load_json(path)
+            retired = {i for entry in h["journey"].get("lessons", []) for i in entry["note"]["supersedes"]}
+            for entry in h["journey"].get("lessons", []):
+                note = entry["note"]
+                if entry["event"] not in retired and note["kind"] == "lesson":
+                    yield (h["record_id"] + "/" + entry["event"], "lesson", note["text"],
+                           [], "revalidate", note["evidence"])
             for d in h["ending_plan"].get("decisions", []):
                 yield h["record_id"] + "/" + d["id"], "decision", d["choice"], [], "revalidate", d["evidence"]
 
@@ -101,7 +108,8 @@ def view(root, role="advise", focus=None, budget=8192, expected=None, historical
         raise PyramidError("Execution and review require --focus")
     if focus and focus not in scope(plan, baseline) | set(sources(plan, log)):
         raise PyramidError("Unknown knowledge focus")
-    result = {"context": context_identity(plan, state), "role": role, "intent": plan["intent"]["id"],
+    result = {"baseline_sha256": canonical_sha256(baseline) if baseline else None,
+              "context": context_identity(plan, state), "role": role, "intent": plan["intent"]["id"],
               "status": state["lifecycle"]["status"], "items": [], "omitted": 0}
     rows = []
     for key, node in sorted(state["nodes"].items()):

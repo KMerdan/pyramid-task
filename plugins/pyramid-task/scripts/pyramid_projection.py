@@ -423,6 +423,13 @@ def _report_markdown(report: dict[str, Any]) -> str:
         lines.append(f"- `{item['id']}` — {item['description']} (covered by: {', '.join(item['covered_by']) or 'none'})")
     lines.extend(["", "## Verified Primary Nodes", ""])
     lines.extend(f"- `{item['id']}` — {item['title']}" for item in report["verified_primary_nodes"])
+    if "progress" in report:
+        p = report["progress"]
+        lines.extend(["", "## Delivery status", "",
+                      f"- Implementation: {p['implemented']}/{p['tasks']}",
+                      f"- Verification: {p['verified']}/{p['claims']}",
+                      f"- Baseline compatibility: {p['baseline_compatibility']}",
+                      f"- Release readiness: {p['release_readiness']}"])
     for decision in report["decisions"]:
         if "deferral" in decision:
             lines.extend(["", f"## Deferred obligation {decision['id']}", ""])
@@ -600,7 +607,8 @@ def _build_change_dossier(
     return dossier, baseline_after
 
 
-def _completion_report(plan: dict[str, Any], state: dict[str, Any], actor: str, completed_at: str) -> dict[str, Any]:
+def _completion_report(plan: dict[str, Any], state: dict[str, Any], actor: str, completed_at: str, baseline=None) -> dict[str, Any]:
+    from pyramid_progress import progress
     primary = [node for node in plan["nodes"] if node["selection"] == "primary"]
     success = []
     for criterion in plan["intent"]["success_evidence"]:
@@ -618,6 +626,7 @@ def _completion_report(plan: dict[str, Any], state: dict[str, Any], actor: str, 
                 risks.append(f"{node['id']}: {risk}")
     return {
         "schema": "pyramid-final-report-v1",
+        "progress": progress(plan, state, baseline, True),
         "plan_id": plan["plan_id"],
         "title": plan["title"],
         "revision": plan["revision"],

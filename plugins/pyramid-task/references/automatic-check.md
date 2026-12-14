@@ -1,1 +1,3 @@
 Audit the target against its acceptance criteria. Use the recorded implementation result, check observations and proof run IDs in the stage context. Cite the evidence for each finding. For a valid reusable proof, use its requirement and reuse_run ID. Do not claim that you ran a procedure. Return an audit-result-v1 pass or fail candidate for coordinator submission. If an essential fact is in an omitted reference, request that fact with the context retrieval protocol.
+
+Separate an observed product defect from missing proof. For a pending prerequisite preserve passed checks and mark the unrun check with criterion, failure_class, missing_facts, source and resume_when. Follow gate-diagnosis.md. Never invent an approval or claim that a browser check proves live recovery.

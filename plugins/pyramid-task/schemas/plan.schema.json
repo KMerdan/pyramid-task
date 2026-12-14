@@ -156,6 +156,7 @@
       ],
       "properties": {
         "kind": {"enum": ["axiom", "proposition", "evidence"]},
+        "baseline_compatibility": {"type": "boolean"},
         "witness_pos": {"type": "string", "minLength": 1},
         "witness_neg": {"type": "string", "minLength": 1},
         "oracle_assumptions": {"type": "array", "items": {"type": "string", "minLength": 1}},

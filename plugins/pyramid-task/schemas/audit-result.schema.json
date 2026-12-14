@@ -36,6 +36,7 @@
         ],
         "properties": {
           "criterion": {"type": "string", "minLength": 1},
+          "baseline_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
           "failure_class": {"enum": ["implementation_defect", "proof_gap", "proposition_defect", "planning_defect", "external_prerequisite", "interruption", "axiom_conflict"]},
           "missing_facts": {"type": "array", "items": {"type": "string", "minLength": 1}},
           "source": {"type": "string", "minLength": 1},

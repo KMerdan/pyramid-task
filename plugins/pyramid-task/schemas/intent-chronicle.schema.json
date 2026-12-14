@@ -25,7 +25,7 @@
     "end_snapshot": {"type": "object"},
     "intent": {"type": "object"},
     "ending_plan": {"type": "object"},
-    "journey": {"type": "object"},
+    "journey": {"type":"object","properties":{"lessons":{"type":"array","items":{"type":"object","required":["event","note"]}}}},
     "change_bindings": {"type": "array", "items": {"type": "object"}},
     "provenance_coverage": {
       "type": "object",

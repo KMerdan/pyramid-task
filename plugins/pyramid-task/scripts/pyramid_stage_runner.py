@@ -51,6 +51,9 @@ def run_check(paths, plan_id, policy_hash, nid, budget):
             if (plan["plan_id"] != plan_id or canonical_sha256(plan.get("model_policy")) != policy_hash
                     or not pending_nodes(plan, state, nid)):
                 return {"status": "superseded"}
+            item = state["nodes"][nid]
+            if any("failure_class" in c for c in (item.get("last_audit") or {}).get("checks", [])):
+                return {"status": "waiting", "blockers": [item.get("blocker") or "Resolve prior diagnosis"]}
             binding, memory = active_binding(paths["root"], "audit", nid, budget)
             if memory["audit_blockers"]:
                 return {"status": "waiting", "blockers": memory["audit_blockers"]}

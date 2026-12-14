@@ -11,6 +11,8 @@ def text(value):
 
 
 def criterion_errors(criterion):
+    if not isinstance(criterion.get("baseline_compatibility", False), bool):
+        return ["baseline_compatibility must be boolean"]
     if not set(criterion).intersection(("kind", "witness_pos", "witness_neg", "oracle_assumptions")):
         return []
     if (criterion.get("kind") not in ("axiom", "proposition", "evidence")

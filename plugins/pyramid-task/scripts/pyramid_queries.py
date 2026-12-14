@@ -367,8 +367,13 @@ def inspect_project(
             "context": context,
             "nodes": nodes,
         }
+    from pyramid_progress import progress
+    eligible = (lifecycle_status(state) == "active"
+                and not completion_errors(plan, state, baseline, assurance, frontier)
+                and not ports.proof_errors(paths, plan, state))
     return {
         "schema": "pyramid-summary-v1",
+        "progress": progress(plan, state, baseline, eligible),
         "plan_id": plan["plan_id"],
         "title": plan["title"],
         "revision": plan["revision"],
@@ -386,9 +391,7 @@ def inspect_project(
         )
         if baseline is not None and assurance is not None
         else None,
-        "closure_ready": lifecycle_status(state) == "active"
-        and not completion_errors(plan, state, baseline, assurance, frontier)
-        and not ports.proof_errors(paths, plan, state),
+        "closure_ready": eligible,
         "verification_mode": "candidate-bound" if plan.get("schema_version") == 2 else "legacy-unbound",
         "intent": plan["intent"],
         "summary": snapshot["summary"],

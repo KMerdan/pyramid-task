@@ -764,6 +764,13 @@ def record_intent_chronicle(
         f"{item.get('type')} at graph version {item.get('graph_version')}"
         for item in journey["turning_points"]
     ]
+    lessons = []
+    for item in events:
+        if item["type"] == "knowledge.recorded":
+            note = _load_json(meta / "events" / (item["id"] + ".json"))["payload"]["note"]
+            lessons.append({"event": item["id"], "note": note})
+    if lessons:
+        journey["lessons"] = lessons
     record = {
         "schema": "pyramid-intent-chronicle-v1",
         "record_id": record_id,

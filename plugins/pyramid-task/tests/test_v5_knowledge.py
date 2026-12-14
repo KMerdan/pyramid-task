@@ -36,5 +36,10 @@ class Knowledge(unittest.TestCase):
         self.assertIn("superseded", str(k.view(self.root, "check", "TASK-201")))
 
     def test_historical_requires_revalidation(self):
+        ctx = k.view(self.root)["context"]["id"]
+        k.record(self.root, "worker", ctx, dict(kind="lesson", text="Old lesson", scope=["TASK-201"],
+                                               evidence=["EV-001"], supersedes=[]))
         base.core.archive_project(self.root, "owner", "old plan")
+        self.assertTrue(any(i["text"] == "Old lesson" and i["validity"] == "revalidate"
+                            for i in k.view(self.root, historical=True)["items"]))
         self.assertIn("revalidate", str(k.view(self.root, historical=True)))
