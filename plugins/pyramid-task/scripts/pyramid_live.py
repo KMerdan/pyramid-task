@@ -368,7 +368,7 @@ class LiveVisualizationServer:
             "etag": etag,
             "poll_interval": self.state.poll_interval,
             "canonical_commit": ".pyramid/head.json",
-            "publication": ".pyramid/graph.json",
+            "publication": self.state.paths["graph"].relative_to(self.state.project).as_posix(),
         }
 
     def open_browser(self) -> None:

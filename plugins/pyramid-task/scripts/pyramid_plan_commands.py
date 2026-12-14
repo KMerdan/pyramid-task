@@ -284,6 +284,16 @@ def _impact(current, merged, diff):
                              if nid in current_nodes and current_nodes[nid]["selection"] == "primary" else [])
             if old_contracts != verification_contracts(merged, nid):
                 changed_contracts.add(nid)
+    from pyramid_adaptation import protected
+    if protected(current) != protected(merged):
+        # A changed user outcome cannot inherit a passing claim from the old scope.
+        old_req = {r["id"]: r for r in current["intent"]["success_evidence"]}
+        new_req = {r["id"]: r for r in merged["intent"]["success_evidence"]}
+        changed = {r for r in old_req.keys() | new_req.keys() if old_req.get(r) != new_req.get(r)}
+        global_change = any(current["intent"][key] != merged["intent"][key]
+                            for key in ("id", "statement", "constraints", "non_goals"))
+        changed_contracts.update(nid for nid, node in merged_nodes.items()
+                                 if global_change or changed.intersection(node["source_requirements"]))
     from pyramid_diagnosis import deferred_checks
     changed_contracts.update(nid for nid in merged_nodes
                              if deferred_checks(current, nid) != deferred_checks(merged, nid))

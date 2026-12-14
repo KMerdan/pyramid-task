@@ -58,3 +58,12 @@ class Layout(unittest.TestCase):
                 layout(self.root, "apply", "owner", token, interrupt)
             layout(self.root, "rollback", "owner", token)
             self.assertTrue(load_project(self.root)[0]["graph"].is_file())
+
+    def test_receipt_corruption_prevents_staging(self):
+        from pyramid_files import write_json
+        paths = project_paths(self.root)
+        write_json(paths["meta"] / "model-runs" / "unexpected.json", {"schema": "invalid"})
+        before = base.snapshot(self.root)
+        with self.assertRaisesRegex(PyramidError, "receipt"):
+            layout(self.root)
+        self.assertEqual(base.snapshot(self.root), before)

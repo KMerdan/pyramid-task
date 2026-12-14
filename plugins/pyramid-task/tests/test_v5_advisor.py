@@ -37,3 +37,23 @@ class Advisor(unittest.TestCase):
                       alternatives="simplify", stop="covered", benefit="reuse", cost="none", requirement="REQ-001")
         record_advice(self.root, "lead", signal["context"]["id"], advice)
         self.assertFalse(signals(self.root)["signals"])
+
+    def test_hold_resume_and_completion_do_not_request_advice(self):
+        core = base.core
+        node = "RESEARCH-101"
+        core.take_task(self.root, "worker", nid=node)
+        core.pause_task(self.root, node, "worker", "suspend", self.fx.handoff_for(), mode="hold", resume_minutes=60)
+        core.resume_task(self.root, node, "worker")
+        self.assertEqual([], signals(self.root)["signals"])
+        core.update_task(self.root, node, "worker", "implemented",
+                         result_path=self.fx.result_for(node, ["AC-101-01"]))
+        core.audit_node(self.root, node, "checker", "pass", self.fx.audit_for(node))
+        self.assertFalse(signals(self.root)["signals"])
+
+    def test_completed_is_terminal(self):
+        self.fx.complete_graph()
+        base.core.close_project(self.root, "owner")
+        context = signals(self.root)
+        self.assertEqual([], context["signals"])
+        with self.assertRaisesRegex(PyramidError, "completed"):
+            record_advice(self.root, "lead", context["context"]["id"], {})

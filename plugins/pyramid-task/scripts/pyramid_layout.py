@@ -38,6 +38,20 @@ def preflight(root):
     if (meta / "views").exists() or (meta / "layout-backup").exists():
         raise PyramidError("Existing views or backup. Inspect before migrating")
     before = inventory(meta)
+    from pyramid_model_receipts import receipt_path, check_observation
+    for receipt in (meta / "model-runs").glob("*.json"):
+        if receipt.name.startswith("intent-"):
+            continue
+        run = load_json(receipt)
+        binding = run.get("binding")
+        digest = run.get("output_sha256")
+        if (run.get("schema") != "pyramid-model-run-v1" or not isinstance(binding, dict)
+                or not isinstance(digest, str) or receipt != receipt_path(paths, binding, digest)
+                or binding.get("host") not in ("codex", "claude")
+                or (binding["host"] == "claude" and not binding.get("resolved"))
+                or not binding.get("model")):
+            raise PyramidError("Invalid model receipt in migration input")
+        check_observation(binding, run.get("observation"))
     for name in MAPPING:
         if load_json(meta / name).get("context") != load_json(paths["head"])["context"]:
             raise PyramidError("Compile fresh projections before migration")

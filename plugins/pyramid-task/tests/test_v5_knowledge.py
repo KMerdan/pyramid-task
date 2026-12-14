@@ -52,3 +52,12 @@ class Knowledge(unittest.TestCase):
         paths, plan, _ = base.core.load_project(self.root)
         rows = list(k.entries(paths, plan, {"revision": 2}, k.events(paths), False))
         self.assertIn("stale", [r[4] for r in rows if r[2] == "ledger checked"])
+
+    def test_opposing_decisions_remain_visible(self):
+        from pyramid_plan_commands import replan_project
+        _, plan, _ = base.core.load_project(self.root)
+        first = plan["decisions"][0]
+        plan["decisions"].append(dict(first, id="DECISION-002", choice="Only at the caller"))
+        replan_project(self.root, self.fx.write_json("choice.json", plan), "planner", "Conflicting evidence", True)
+        options = {v["text"] for v in k.view(self.root, focus="EV-001")["items"] if v["kind"] == "decision"}
+        self.assertEqual({first["choice"], "Only at the caller"}, options)
