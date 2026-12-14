@@ -52,6 +52,7 @@ def add_initial_commands(sub):
     inspect.add_argument("--readiness-summary", action="store_true", help="With --audit-readiness, summarize complete readiness; use --full without this flag for all details")
     group.add_argument("--proof-analysis", metavar="NODE", help="Explain proof input overlap and reuse without changing authority")
     group.add_argument("--node")
+    group.add_argument("--knowledge", metavar="NODE", help="Read bounded project evidence and prior notes for one node")
     group.add_argument("--footprint", action="store_true", help="Bounded read-only artifact counts, bytes and current references; never deletes")
     inspect.add_argument("--footprint-detail", action="store_true", help="With --footprint, list at most 100 files")
     inspect.add_argument("--footprint-limit", type=int, default=10000, help="With --footprint, scan at most this many entries (1-100000)")
@@ -147,6 +148,10 @@ def run_queries(args):
                 raise PyramidError("--source-dependencies requires --proof-analysis")
             if args.analysis_provider != "python" and not args.source_dependencies:
                 raise PyramidError("--analysis-provider requires --source-dependencies")
+            if args.knowledge is not None:
+                from pyramid_knowledge import knowledge
+                _, plan, state = load_project(args.project)
+                return knowledge(plan, state, args.knowledge), 0
             if args.proof_analysis:
                 from pyramid_proof_analysis import analyze_proofs, attach_dependencies
                 paths, plan, state = load_project(args.project)

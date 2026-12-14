@@ -162,7 +162,7 @@ A passing audit requires a non-empty check list and no failed check. In brownfie
 - Paused nodes remain active work and cannot be claimed through `take`, closed, archived, reset, or silently replaced.
 - `implemented` clears ownership and sets verification pending.
 - `audit pass` sets verification passed only after structural prerequisites are satisfied.
-- `audit fail` sets an executable node to needs-rework, verification failed, and health at-risk, then invalidates stale dependent proofs.
+- `audit fail` with an implementation defect or unclassified failed check moves executable work to `needs-rework`. For [diagnosed proof gaps](corrective-planning.md), preserve implemented work in `pending` until an explicit recheck. Both paths invalidate stale dependent proofs.
 - `reopen` applies the same repair state to a primary executable claim and reactivates a completed plan when needed.
 - Replanning preserves unchanged node state, initializes new nodes, and marks removed nodes superseded.
 - Approved expansion preserves the task ID and contract, converts it to a work-package, initializes child branches and a joint gate, and invalidates stale dependent proofs.

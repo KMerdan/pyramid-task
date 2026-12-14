@@ -19,7 +19,7 @@ Use its lifecycle status, closure blockers, active claims, graph version, and ar
 
 ## Repair work
 
-An audit failure automatically moves an executable node to `needs-rework` and invalidates dependent proofs. Reopen a passed or completed claim when newer evidence makes it stale:
+Keep diagnosed proof gaps pending and follow `../../references/corrective-planning.md`. Use `needs-rework` for executable product failures. Reopen a passed or completed claim when newer evidence makes it stale:
 
 ```bash
 python3 ../../scripts/pyramid.py reopen --project <project-root> --node TASK-203 --actor <actor> --reason <reason> --evidence <evidence.json> --expected-version <graph-version> --expected-context <context-id> --json

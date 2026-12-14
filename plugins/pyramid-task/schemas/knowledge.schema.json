@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/knowledge.schema.json",
+  "title": "Pyramid Task scoped knowledge view",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "context", "node", "selection", "verification", "authority", "items", "omitted"],
+  "properties": {
+    "schema": {"const": "pyramid-knowledge-v1"},
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "plan_id", "plan_revision", "graph_version"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},
+        "plan_id": {"type": "string"},
+        "plan_revision": {"type": "integer", "minimum": 1},
+        "graph_version": {"type": "integer", "minimum": 1}
+      }
+    },
+    "node": {"type": "string"},
+    "selection": {"type": "string"},
+    "verification": {"enum": ["unverified", "pending", "passed", "failed"]},
+    "authority": {"const": "reference_only"},
+    "items": {
+      "type": "array",
+      "maxItems": 14,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "source", "freshness", "sha256", "value"],
+        "properties": {
+          "kind": {"enum": ["note", "blocker", "evidence", "decision", "assumption", "check"]},
+          "source": {"type": "string", "pattern": "^\\.pyramid/(state|plan)\\.json#/"},
+          "freshness": {"enum": ["current_plan", "current_state", "recheck"]},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "value": {"type": ["object", "string"]}
+        }
+      }
+    },
+    "omitted": {"type": "integer", "minimum": 0}
+  }
+}

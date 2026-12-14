@@ -4,7 +4,9 @@ Pyramid Task is a plugin for Codex and Claude Code that helps a coding agent pla
 
 For example, a recovery patch can be implemented while its outcome is still open. To verify recovery, someone has to trigger a partial failure and check the resulting state. Pyramid keeps the implementation task, its acceptance criteria and the audit connected, so you can see which part is finished and which still needs proof.
 
-[Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) · [Install](#install) · [Run your first intent](#run-your-first-intent) · [Read a visual report](#visualization) · [Find a skill](#usage-guide) · [System architecture](#system-architecture)
+**New in [4.5.0](docs/releases/4.5.0.md)** · Look up missing context after a handoff, keep implemented work pending when only proof is missing, and preview which checks a plan change will invalidate. Existing projects keep their V3 `.pyramid/` layout.
+
+[Explore the interactive workflow](https://kmerdan.github.io/pyramid-task/) · [Install](#install) · [Run your first intent](#run-your-first-intent) · [Resume work](#resume-work-with-prior-evidence) · [Read a visual report](#visualization) · [Find a skill](#usage-guide) · [System architecture](#system-architecture)
 
 ## Install
 
@@ -41,7 +43,7 @@ claude plugin marketplace update kmerdan-skills
 claude plugin update pyramid-task@kmerdan-skills
 ```
 
-Start a fresh host session to load the updated skills. If a refresh still shows an older build, check the marketplace source with `codex plugin marketplace list` or `claude plugin marketplace list`. The install commands above register the GitHub repository. A marketplace registered from a local directory reads that directory.
+Update every host that writes to the same project before using 4.5 audit diagnoses. A 4.4 writer lacks the new evidence and intent checks. Start a fresh host session to load the updated skills. If a refresh still shows an older build, check the marketplace source with `codex plugin marketplace list` or `claude plugin marketplace list`. The install commands above register the GitHub repository. A marketplace registered from a local directory reads that directory.
 
 </details>
 
@@ -58,11 +60,42 @@ In your project chat, use the create skill and describe a behavior you can test.
 
 In an existing codebase, the agent also records the behavior already in place and the components the change could affect. If an audit is waiting for that evidence, use `assess` to establish the baseline and `impact` to identify the necessary inspections. Each audit requires current evidence even when inspections are batched. [Working with an existing system](plugins/pyramid-task/references/brownfield-assurance.md)
 
+## Resume work with prior evidence
+
+After an interruption, check who owns the task, whether its lease is current, and what changed on disk. Resume paused work or reclaim an expired lease through the normal workflow. If the handoff already contains the current rule and its source, continue from there.
+
+When a detail is missing, ask your agent for a focused lookup.
+
+> Use pyramid-task:inspect to find the last recovery check for TASK-201. Which input was tested, and what still needs proof?
+
+From a source checkout, replace the path and task ID with your own.
+
+```bash
+python3 plugins/pyramid-task/scripts/pyramid.py inspect --project /path/to/project --knowledge TASK-201 --json
+```
+
+This read-only lookup returns up to 14 whole records within 8 KiB, with sources, freshness labels and an omission count. It reads existing project records and starts no model. If a source changed, records disagree or the view omits a key fact, check the current source before acting.
+
+| What you find | What to do next |
+| --- | --- |
+| A check exposed a bug | Repair it within the task’s scope and rerun affected checks. |
+| The implementation is complete but the recovery trace is missing | Have Check record a `proof_gap`. Keep the implementation, collect the trace and explicitly request a fresh independent check for each unresolved ID. Verification stays pending. |
+| The current plan cannot meet a requirement | Show the conflict and preview the smallest correction. Review affected claims and inspections. Changing the protected intent requires the owner’s approval. |
+
+[Corrective planning and audit examples](plugins/pyramid-task/references/corrective-planning.md)
+
+<details>
+<summary>When did the lookup help in testing?</summary>
+
+In a 120-project controlled benchmark, workers made **9 repeat requests for unchanged source facts with the lookup, versus 24 without it**. The benefit came from brief handoffs. With a complete handoff and unchanged rules, adding a lookup took 15.6% longer in this sample. Overall, neither elapsed time nor uncached tokens met the 10% reduction target. All four groups passed on the first submission, so the trial could not establish whether the lookup reduces rework or improves quality. [Results and limitations](docs/releases/4.5.0.md#controlled-benchmark)
+
+</details>
+
 ## Visualization
 
-Ask your agent to **“Open the live Pyramid view”** while work is underway, or **“Save a standalone HTML report”** to share a snapshot. Both modes work in the published 4.4.0 plugin. That version opens on **Intent observer**, alongside **History observer** and **Technical graph**. [4.4.0 viewer guide](https://github.com/KMerdan/pyramid-task/blob/v4.4.0/README.md#live-visualization)
+Ask your agent to **“Open the live Pyramid view”** while work is underway, or **“Save a standalone HTML report”** to share a snapshot. The 4.5 viewer opens on **Intent observer**, alongside **History observer** and **Technical graph**. [Viewer guide](plugins/pyramid-task/skills/visualize/SKILL.md)
 
-**Preview of the new reader.** Both screenshots show the same recovery report from the bundled example. The contract and executor still need a joint audit. The evidence panel shows that no check has been recorded for the outcome.
+**Design preview.** The following screenshots show a reader under development. The 4.5 release uses the observer views described above. Both screenshots show the same recovery report from the bundled example. The contract and executor still need a joint audit. The evidence panel shows that no check has been recorded for the outcome.
 
 | Answer me with HTML | Pyramid’s built-in fallback |
 | --- | --- |
@@ -107,7 +140,7 @@ Ask for the action in chat or name its skill, for example `pyramid-task:inspect`
 | Start work or record a result | [take](plugins/pyramid-task/skills/take/SKILL.md) · [update](plugins/pyramid-task/skills/update/SKILL.md) | A scoped task, followed by a record of changes, checks and blockers. |
 | Interrupt work and pick it up in another session | [pause](plugins/pyramid-task/skills/pause/SKILL.md) · [resume](plugins/pyramid-task/skills/resume/SKILL.md) | A saved handoff with evidence and a next action. |
 | Verify one task or a set of tasks working together | [audit](plugins/pyramid-task/skills/audit/SKILL.md) | A verdict against the acceptance criteria or a list of missing prerequisites. |
-| Split a large task or change direction | [expand](plugins/pyramid-task/skills/expand/SKILL.md) · [replan](plugins/pyramid-task/skills/replan/SKILL.md) | Expansion breaks down a task with the same outcome. Replanning revises the path when the intended work changes. |
+| Split a large task or change direction | [expand](plugins/pyramid-task/skills/expand/SKILL.md) · [replan](plugins/pyramid-task/skills/replan/SKILL.md) | Expansion breaks down a task with the same outcome. Replanning corrects a path that cannot meet the authorized intent. |
 | Run independent tasks in parallel | [orchestrate](plugins/pyramid-task/skills/orchestrate/SKILL.md) | A group of ready tasks with separate scopes and a common verification step. |
 | Close this intent or start the next one | [lifecycle](plugins/pyramid-task/skills/lifecycle/SKILL.md) · [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md) | A closure record and a transition that preserves earlier work. |
 | Explain a past decision or trace a file to an intent | [history](plugins/pyramid-task/skills/history/SKILL.md) | The recorded rationale, evidence and available Git provenance. |
@@ -124,6 +157,6 @@ The coordinator asks for work through skills. The Python runtime records the pla
 
 The four choices belong to the intent. The operation determines which model receives the next turn. Planning the recovery feature uses **Plan**, investigating input formats uses **Advise**, implementing recovery uses **Execute**, and auditing it uses **Check**. Claiming a task just records ownership.
 
-After a routed implementation is accepted and its proof prerequisites are ready, Pyramid starts the selected Check worker with the changes and recorded evidence. The coordinator submits the resulting verdict through the guarded audit command. If verification fails, Execute gets the failed checks for its repair. Each worker starts with a fresh context packet. When background material exceeds the budget, the worker can request one verified excerpt from an omitted record. [Dispatch sequence](docs/architecture.md#stage-dispatch-and-memory) · [Model selection and stage memory](plugins/pyramid-task/references/model-routing.md)
+After a routed implementation is accepted and its proof prerequisites are ready, Pyramid starts the selected Check worker with the changes and recorded evidence. The coordinator submits the resulting verdict through the guarded audit command. Implementation defects and unclassified failures go back to Execute. A diagnosed proof gap waits for an explicit Check with fresh evidence. Each worker starts with a fresh context packet. When background material exceeds the budget, the worker can request one verified excerpt from an omitted record. [Dispatch sequence](docs/architecture.md#stage-dispatch-and-memory) · [Model selection and stage memory](plugins/pyramid-task/references/model-routing.md)
 
 [Graph and state contracts](plugins/pyramid-task/references/graph-contract.md) · [Runtime modules and tests](docs/runtime-navigation.md) · [Contributor guide](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)

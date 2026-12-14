@@ -374,6 +374,36 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual([], audited["stage_checks"])
         self.assertEqual("c", audited["event"]["payload"]["model_run"]["observation"]["effective"])
 
+    def test_diagnosed_gap_waits_for_explicit_check_and_new_receipt(self):
+        self.create()
+        nid = "RESEARCH-101"
+        packet = self.cli("take", "--node", nid, "--actor", "worker")["packet"]
+        result = {"schema": "agent-result-v1", "task": nid, "outcome": "implemented",
+                  "changed_files": [], "checks": [], "discovered_risks": [], "suggested_graph_changes": [],
+                  "acceptance_evidence": [{"criterion": c["id"], "result": "passed", "reference": "fixture"}
+                                          for c in packet["acceptance_criteria"]]}
+        output, _ = self.worker(result, "work", nid)
+        check = dict(id="link", result="failed", failure_class="proof_gap", evidence=["unbound"],
+                     criterion="AC-101-01", source="check", resume_when="bind receipt", missing_facts=["digest"])
+        fail = dict(schema="audit-result-v1", target=nid, result="fail", checks=[check],
+                    affected_claims=[nid], recommended_action="block")
+        receipt = {"requested": "c", "effective": "c", "turn": "1", "session": "fixture"}
+        with patch.object(runner, "run_worker", return_value=(json.dumps(fail), receipt)):
+            update = self.cli("update", "--node", nid, "--actor", "worker", "--status", "implemented",
+                              "--result", output)
+        candidate = update["stage_checks"][0]["output"]
+        args = ["audit", "--node", nid, "--actor", "reviewer"]
+        self.assertEqual(self.cli(*args, "--result", "fail", "--evidence", candidate)["status"], "pending")
+        with patch.object(runner, "run_worker") as host:
+            pending = self.cli("models", "pending-checks", "--host", "codex")["stage_checks"]
+            host.assert_not_called()
+        self.assertEqual(pending[0]["status"], "waiting")
+        self.assertEqual(self.context("audit", nid)["nodes"][nid]["last_audit"]["checks"], [check])
+        resolved = dict(fail, result="pass", recommended_action="advance",
+                        checks=[dict(id="link", result="passed", evidence=["bound receipt"])])
+        passed, _ = self.worker(resolved, "audit", nid)
+        self.assertEqual(self.cli(*args, "--result", "pass", "--evidence", passed)["status"], "pass")
+
     def test_racing_release_and_wrong_host_do_not_publish(self):
         self.create()
         nid = "RESEARCH-101"

@@ -34,7 +34,30 @@
           "result",
           "evidence"
         ],
+        "allOf": [
+          {
+            "if": {"required": ["failure_class"]},
+            "then": {
+              "required": ["criterion", "source", "resume_when", "missing_facts"],
+              "properties": {
+                "result": {"const": "failed"},
+                "criterion": {"type": "string", "pattern": "\\S"},
+                "source": {"type": "string", "pattern": "\\S"},
+                "resume_when": {"type": "string", "pattern": "\\S"},
+                "missing_facts": {"type": "array", "items": {"type": "string", "pattern": "\\S"}}
+              }
+            }
+          },
+          {
+            "if": {"required": ["failure_class"], "properties": {"failure_class": {"const": "proof_gap"}}},
+            "then": {"properties": {"missing_facts": {"minItems": 1}}}
+          }
+        ],
         "properties": {
+          "failure_class": {
+            "enum": ["implementation_defect", "proof_gap", "planning_defect", "proposition_defect",
+                     "axiom_conflict", "external_prerequisite", "interruption"]
+          },
           "id": {
             "type": "string"
           },

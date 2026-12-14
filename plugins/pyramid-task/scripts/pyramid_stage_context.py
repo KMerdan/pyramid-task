@@ -87,7 +87,10 @@ def prior_record(record, role, source, background):
                               "suggested_graph_changes", "continuation_notes", "assurance", "acceptance_evidence"))
     summary["source"] = source
     summary["sha256"] = canonical_sha256(record)
-    summary["checks"] = [fields(check, ("command", "id", "result", "evidence")) for check in checks
+    check_fields = ("command", "id", "result", "evidence")
+    if record["schema"] == "audit-result-v1":
+        check_fields += ("failure_class", "criterion", "source", "resume_when", "missing_facts")
+    summary["checks"] = [fields(check, check_fields) for check in checks
                          if isinstance(check, dict) and (role == "check" or check.get("result") != "passed")]
     if role in ("execute", "check"):
         summary.update(fields(record, ("changed_files", "changed_assets")))

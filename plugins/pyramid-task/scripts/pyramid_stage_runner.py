@@ -51,6 +51,14 @@ def run_check(paths, plan_id, policy_hash, nid, budget):
             if (plan["plan_id"] != plan_id or canonical_sha256(plan.get("model_policy")) != policy_hash
                     or not pending_nodes(plan, state, nid)):
                 return {"status": "superseded"}
+            # A diagnosed obligation needs an explicit, evidence-bearing Check
+            # request. A later sibling pass supplies no resolution by itself.
+            last = state["nodes"][nid].get("last_audit") or {}
+            pending = [c["id"] for c in last.get("checks", []) if c.get("failure_class")
+                       and c["failure_class"] != "implementation_defect" and c.get("result") == "failed"]
+            if pending:
+                return {"status": "waiting", "blockers": [
+                    f"Submit an explicit audit with fresh evidence for {cid}" for cid in pending]}
             binding, memory = active_binding(paths["root"], "audit", nid, budget)
             if memory["audit_blockers"]:
                 return {"status": "waiting", "blockers": memory["audit_blockers"]}

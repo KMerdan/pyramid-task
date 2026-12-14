@@ -82,4 +82,4 @@ Before creation or replan, check:
 
 ## 7. Repair failures
 
-When an audit fails, the runtime moves the affected executable claim to `needs-rework` and invalidates dependent proofs. Preserve still-valid implementation and evidence. Repair locally when the mechanism remains valid; replan when a load-bearing assumption, contract, or selected path is invalid. Never lower the original success criterion merely to make the graph complete.
+Apply [check diagnosis](corrective-planning.md) before selecting a repair. Preserve implementations with pending proof gaps and invalidate dependent proof. Route executable product failures to `needs-rework`. Preserve still-valid implementation and evidence. Repair locally when the mechanism remains valid; replan when a load-bearing assumption, contract, or selected path is invalid. Never lower the original success criterion merely to make the graph complete.

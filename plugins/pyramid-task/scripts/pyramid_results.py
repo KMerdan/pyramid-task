@@ -4,6 +4,7 @@ No project, clock or command imports; inputs retain existing validation semantic
 """
 from __future__ import annotations
 from typing import Any
+from pyramid_diagnosis import diagnosis_errors
 from pyramid_graph import EXECUTABLE_KINDS, AUDIT_BLOCKING, edges_from, edges_to, node_map
 from pyramid_validation import _is_string_list
 from pyramid_assurance_contracts import CHANGE_CLASSES
@@ -134,6 +135,7 @@ def _validate_audit_result(result: dict[str, Any], nid: str, expected_result: st
             if not isinstance(check, dict):
                 errors.append("each audit check must be an object")
                 continue
+            errors.extend(diagnosis_errors(check))
             cid = check.get("id")
             if not isinstance(cid, str) or not cid.strip() or cid in seen:
                 errors.append("audit check IDs must be non-empty and unique")

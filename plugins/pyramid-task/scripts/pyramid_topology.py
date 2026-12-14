@@ -29,13 +29,27 @@ def _edge_key(edge: dict[str, Any]) -> tuple[str, str, str]:
     return edge["from"], edge["to"], edge["type"]
 
 
+def protected_intent(plan: dict[str, Any]) -> dict[str, Any]:
+    """Assumptions may be revised as new evidence arrives."""
+    return {key: value for key, value in plan["intent"].items() if key != "assumptions"}
+
+
+def _active_requirements(plan: dict[str, Any]) -> set[str]:
+    return {req for node in plan["nodes"] if node["selection"] == "primary" and node["kind"] != "intent"
+            for req in node["source_requirements"]}
+
+
 def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_change: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     if old.get("schema_version") == 2 and candidate.get("schema_version") != 2:
         raise PyramidError("A harness-enabled plan cannot downgrade to legacy unbound verification")
     if candidate.get("plan_id") != old.get("plan_id"):
         raise PyramidError("A replan must preserve plan_id")
+    if not isinstance(candidate.get("intent"), dict):
+        raise PyramidError("A replan must supply the authorized intent")
     if candidate.get("intent", {}).get("id") != old.get("intent", {}).get("id") and not allow_intent_change:
         raise PyramidError("Intent ID changed; use --allow-intent-change only after explicit approval")
+    if not allow_intent_change and protected_intent(old) != protected_intent(candidate):
+        raise PyramidError("Protected intent changed. Obtain owner approval before using --allow-intent-change.")
     merged = copy.deepcopy(candidate)
     if 'model_policy' in candidate and candidate['model_policy'] != old.get('model_policy'):
         raise PyramidError('A replan must preserve the intent model selections')
@@ -75,6 +89,14 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
         "added_edges": [list(edge) for edge in sorted(new_edges - old_edges)],
         "removed_edges": [list(edge) for edge in sorted(old_edges - new_edges)],
     }
+    required = {item["id"] for item in merged["intent"]["success_evidence"]}
+    # Older graphs may trace a requirement only on the intent. Do not silently
+    # lose active coverage, or accept an untraced newly authorized outcome.
+    if not allow_intent_change:
+        required &= _active_requirements(old)
+    missing = required - _active_requirements(merged)
+    if missing:
+        raise PyramidError("Missing active requirement coverage: " + ", ".join(sorted(missing)))
     return merged, diff
 
 

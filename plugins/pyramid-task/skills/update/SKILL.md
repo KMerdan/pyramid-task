@@ -5,6 +5,8 @@ description: Record progress, blockers, risk, release, or implementation complet
 
 # Update a Pyramid Task
 
+Keep local refinements inside the current packet. Cite any unresolved contract conflict, scope and counterexample in the result. Follow `../../references/corrective-planning.md` before suggesting graph changes.
+
 For a routed intent, submit the exact work result emitted by the dispatcher in `../../references/model-routing.md`. Send new proof or corrections back to the selected worker before submission. After implementation, inspect `stage_checks` and use the ready Check candidate for audit.
 
 Read `../../references/agent-contracts.md` when constructing a result or resolving a contract question, not for a simple health/release update with a current packet. Load `../../references/brownfield-assurance.md` only when reporting changed assets or drift, and `../../references/lifecycle-contract.md` only if the plan is inactive.

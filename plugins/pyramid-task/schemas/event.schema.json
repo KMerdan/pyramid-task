@@ -23,6 +23,16 @@
     "payload": {
       "type": "object",
       "properties": {
+        "intent_change": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fields", "before_sha256", "after_sha256"],
+          "properties": {
+            "fields": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+            "before_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "after_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        },
         "for_recovery": {
           "type": "boolean",
           "description": "For task.resumed, explicit recovery ownership was requested. It does not clear health, blockers, or verification. Absent in older events."
