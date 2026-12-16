@@ -22,11 +22,16 @@
 
 ```sh
 python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --status
+python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --status "$NODE" --json
 python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --status "$NODE" --full --json
 ```
 
-默认焦点按 Observer 展示次序确定，不代表唯一执行路径。一个已记录通过的 Gate 仍可能因输入变化阻止关闭。指定节点只改变查看焦点，项目进度、诊断和可推进任务仍以当前 Intent 为范围。关闭或归档后默认查询只读回顾。单项审核前提仍可直接查 audit-readiness。
+默认焦点按 Observer 展示次序确定，不代表唯一执行路径。一个已记录通过的 Gate 仍可能因输入变化阻止关闭。指定节点时默认返回 pyramid-node-status-v1，复用 readiness-summary 与 harness，仅显示该节点的审核、执行、验证、诊断和证据。需要全项目上下文或完整验收标准时追加 --full，恢复 pyramid-status-v1。关闭或归档后默认查询只读回顾。单项审核前提仍可直接查 audit-readiness。
 
 - 看 focus.blockers、closure_blockers、holds 和 diagnoses，分别了解审核前提、关闭条件、任务记录和失败检查。先满足 missing、resume，再按 action 显式复核。未知原因保留原文，不从自由文本推断模型故障。无历史时不声称已完成。
 - 看 evidence。reuse 表示本次校验有可用观察，audited_runs 仅列匹配生产者已通过审核的 RUN。核对覆盖范围和独立性后才能引用。父节点首次提交仍需附上证明，审核前提可能提示尚未提交。refresh 表示已有生产者记录未通过当前校验，collect 表示当前记录中找不到有效观察，blocked 表示采集条件不足，unknown 表示缺少候选绑定。
 - 需要新采集时用 inspect --harness NODE。拒绝原因可查 inspect --harness NODE --explain，影响范围可查 inspect --proof-analysis NODE。查询不冻结文件，正式提交按原 guard 和证据校验重新检查。保留旧版 readiness、证据合同与项目格式。
+
+## 真实 Agent 交叉验证
+
+[早期会话](../../../benchmarks/agent_delivery/README.md)发现只提供新命令难以改变查询路径。[两轮交叉实验](../../../benchmarks/agent_delivery/crossover/README.md)中，精简节点输出并明确技能指引后，全部 6 个 5.0 会话使用了新入口。共同合格的 5 对累计未缓存输入下降 17.46%，墙钟下降 22.11%。两组均无重复返工。5.0 有 1 次范围外文件残留，严格验收 5/6，暂不视为通过质量目标。

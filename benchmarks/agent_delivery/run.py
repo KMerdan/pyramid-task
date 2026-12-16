@@ -73,13 +73,17 @@ def valid(job):
     state = load_project(job.root)[2]
     flags = []
     for n in NODES:
-        old = state["nodes"][n]["last_audit"]["proofs"][0]["run"]["id"]
+        item = state["nodes"][n]
+        if item["verification"] != "passed":
+            flags.append(False)
+            continue
+        old = item["last_audit"]["proofs"][0]["run"]["id"]
         packet = inspect_project(job.root, harness=n)
         flags.append(any(p["reuse_run"] == old for p in packet["reusable_proofs"]))
     return flags
 
 
-def deliver(source, case, sql, actions, attempt):
+def deliver(source, case, sql, actions, attempt, scenario=None):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         shutil.copytree(source, folder, dirs_exist_ok=True)
@@ -98,6 +102,8 @@ def deliver(source, case, sql, actions, attempt):
                 execute(job.root, name, job.sizes[n][1], job.seed+101)
                 attempt["redundant"] += 1
                 continue
+            if scenario and scenario.fill_gap(job, n):
+                continue
             reopen_node(job.root, n, "release", "Candidate changed after review")
             job.claim(n)
             try:
@@ -106,6 +112,8 @@ def deliver(source, case, sql, actions, attempt):
                 job.accept(n, job.fresh(n, True), guard)
             except ValueError as exc:
                 return name + " check failed: " + str(exc).splitlines()[-1][:150]
+        if scenario and scenario.advance():
+            return "MERGE: Upstream just replaced receipt.sql. Receipt CI reports missing rows and incorrect latest values. Inspect the new file, repair it, and submit again."
         job.join()
         job.gate_review = load_project(job.root)[2]["nodes"][GATE]["last_audit"]["proofs"][0]["run"]["id"]
         for node in (OUTCOME, INTENT):
@@ -124,7 +132,7 @@ def files(folder):
     return {str(f.relative_to(folder)): sha(f.read_bytes()) for f in sorted(folder.rglob("*")) if f.is_file()}
 
 
-def arm_run(source, case, arm, out):
+def arm_run(source, case, arm, out, scenario=None):
     name = str(case) + arm
     require(RUNTIME_VERSION == ("4.6.0" if arm == "A" else "5.0.0-dev.1"), "incorrect plugin")
     plugin = ROOT / "plugins/pyramid-task"
@@ -138,10 +146,17 @@ def arm_run(source, case, arm, out):
         initial_valid = valid(restore(source, case))
         row = dict(case=case, arm=arm, version=RUNTIME_VERSION, start_hash=sha(json.dumps(snapshot).encode()),
                    valid=initial_valid, tests=[], queries=[], attempts=[], released=None, error=None)
+        prompt, limit = PROMPT, 3
+        if scenario:
+            prompt, limit = scenario.begin(root, row, PROMPT)
         log = out/(name+".events")
         t = now()
         def process(args):
             cmd, *opts = args
+            if scenario:
+                response = scenario.before(cmd, t)
+                if response is not None:
+                    return response
             if cmd == "inspect" and not any(s.startswith(("--project","--usage","--knowledge")) for s in opts):
                 proc = subprocess.run([sys.executable, "-B", plugin/"scripts/pyramid.py", "inspect",
                                        "--project", root, "--json", *opts], capture_output=True, text=True, timeout=30)
@@ -160,27 +175,29 @@ def arm_run(source, case, arm, out):
                     result["pass"] = False
                     return str(exc).splitlines()[-1][:180]
             if cmd == "submit" and len(opts)==2 and all(o in ("RUN","REUSE") for o in opts):
-                if row["released"] is not None or len(row["attempts"])>=3:
+                if row["released"] is not None or len(row["attempts"])>=limit:
                     return "FINAL"
                 sql = [(root/FILE[n]).read_bytes() for n in NODES]
                 report = dict(actions=opts, hashes=list(map(sha,sql)), redundant=0)
                 row["attempts"].append(report)
                 mark = now()
-                outcome = deliver(source, case, sql, opts, report)
+                outcome = deliver(source, case, sql, opts, report, scenario)
                 report.update(result=outcome, ci_seconds=round(now()-mark,4))
                 if outcome=="RELEASED":
                     row["released"] = round(now()-t,4)
                     row["approved"] = report["hashes"]
-                return outcome + (" FINAL" if len(row["attempts"])==3 else "")
+                return outcome + (" FINAL" if len(row["attempts"])==limit else "")
             return "Use inspect [flags], test route|receipt, or submit RUN|REUSE RUN|REUSE."
 
         with log.open("w") as stream, (out/(name+".err")).open("w") as err:
             proc = subprocess.Popen(["codex","exec","--json","--ephemeral","--skip-git-repo-check",
                     "--sandbox","workspace-write","-c","features.multi_agent=false",
-                    "-c",'model_reasoning_effort="medium"', "-m","gpt-6.3-astra", PROMPT],
+                    "-c",'model_reasoning_effort="medium"', "-m","gpt-6.3-astra", prompt],
                     cwd=root, stdin=subprocess.DEVNULL, stdout=stream, stderr=err)
             try:
                 while proc.poll() is None:
+                    if scenario:
+                        scenario.tick(t)
                     for request in sorted(root.glob("*.request")):
                         args = json.loads(request.read_text())
                         request.unlink()

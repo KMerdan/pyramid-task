@@ -45,9 +45,9 @@ def edge_cases(tmp):
         db.close()
 
 
-def replay(path):
+def replay(path, *, sql_only=False):
     row = json.loads(path.read_text())
-    if row["error"]:
+    if row["error"] and not (sql_only and row["error"]=="scope" and row["released"]):
         return False
     seed = SEEDS[row["case"]]
     with tempfile.TemporaryDirectory() as directory:

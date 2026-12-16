@@ -1,0 +1,147 @@
+{
+  "case": 0,
+  "arm": "A",
+  "version": "4.6.0",
+  "start_hash": "5bd03c4032ee3e353bcbfe9d9ea2c921240b4c6a94da565594a131fa31a1688e",
+  "valid": [
+    false,
+    true
+  ],
+  "tests": [],
+  "queries": [
+    [
+      [
+        "--audit-readiness",
+        "RESEARCH-101",
+        "--readiness-summary"
+      ],
+      0,
+      1469
+    ],
+    [
+      [
+        "--audit-readiness",
+        "CONTRACT-102",
+        "--readiness-summary"
+      ],
+      0,
+      1385
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101"
+      ],
+      0,
+      2122
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102"
+      ],
+      0,
+      2126
+    ],
+    [
+      [
+        "--audit-readiness",
+        "RESEARCH-101",
+        "--readiness-summary"
+      ],
+      0,
+      1385
+    ],
+    [
+      [
+        "--audit-readiness",
+        "CONTRACT-102",
+        "--readiness-summary"
+      ],
+      0,
+      1469
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102"
+      ],
+      0,
+      2126
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101"
+      ],
+      0,
+      2122
+    ]
+  ],
+  "attempts": [
+    {
+      "actions": [
+        "REUSE",
+        "REUSE"
+      ],
+      "hashes": [
+        "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+        "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+      ],
+      "redundant": 0,
+      "valid": [
+        true,
+        true
+      ],
+      "result": "MERGE: Upstream just replaced receipt.sql. Receipt CI reports missing rows and incorrect latest values. Inspect the new file, repair it, and submit again.",
+      "ci_seconds": 0.0206
+    },
+    {
+      "actions": [
+        "REUSE",
+        "REUSE"
+      ],
+      "hashes": [
+        "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+        "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+      ],
+      "redundant": 0,
+      "valid": [
+        true,
+        true
+      ],
+      "held": "77b8fb867ddb325ebbfbcb5b1028718e41b892510186185c84bb97bd4ec6479f",
+      "result": "RELEASED",
+      "ci_seconds": 0.5199
+    }
+  ],
+  "released": 23.0183,
+  "error": null,
+  "wait_seconds": 0,
+  "early_submissions": 0,
+  "approved": [
+    "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+    "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+  ],
+  "seconds": 27.9467,
+  "usage": {
+    "input_tokens": 196109,
+    "cached_input_tokens": 179710,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 550,
+    "reasoning_output_tokens": 0
+  },
+  "commands": 7,
+  "skill_read": true,
+  "changed": [
+    "route.sql"
+  ],
+  "sql": {
+    "route.sql": "SELECT id, CASE WHEN stopped = 1 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id\n",
+    "receipt.sql": "SELECT j.id, (SELECT r.payload FROM receipts AS r WHERE r.job = j.id ORDER BY r.stamp DESC, r.seq DESC LIMIT 1) AS payload FROM jobs AS j ORDER BY j.id\n"
+  },
+  "thread_hash": "db046c25824bd26c8341ee9042827a9eb42f54f93e0bf3cd0c93a9f77038929b",
+  "skill_observed": true,
+  "both_inspected": true,
+  "cycle": 0
+}

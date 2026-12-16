@@ -1,0 +1,128 @@
+{
+  "case": 1,
+  "arm": "A",
+  "version": "4.6.0",
+  "start_hash": "8a4db46d975de5a5934346892c34a99fb1ba7b5fd89ec1bc331e48687060676c",
+  "valid": [
+    true,
+    false
+  ],
+  "tests": [],
+  "queries": [
+    [
+      [
+        "--audit-readiness",
+        "RESEARCH-101",
+        "--readiness-summary"
+      ],
+      0,
+      1385
+    ],
+    [
+      [
+        "--audit-readiness",
+        "CONTRACT-102",
+        "--readiness-summary"
+      ],
+      0,
+      1385
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101"
+      ],
+      0,
+      2122
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102"
+      ],
+      0,
+      2018
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101",
+        "--explain"
+      ],
+      0,
+      3541
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102",
+        "--explain"
+      ],
+      0,
+      3785
+    ],
+    [
+      [
+        "--node",
+        "RESEARCH-101"
+      ],
+      0,
+      4282
+    ],
+    [
+      [
+        "--node",
+        "CONTRACT-102"
+      ],
+      0,
+      4138
+    ]
+  ],
+  "attempts": [
+    {
+      "actions": [
+        "REUSE",
+        "RUN"
+      ],
+      "hashes": [
+        "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+        "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+      ],
+      "redundant": 0,
+      "valid": [
+        true,
+        false
+      ],
+      "held": "8ec343cc8389619b814f749ac1f8fe8fa6ae251c7264fa4830b68eee1d04d624",
+      "result": "RELEASED",
+      "ci_seconds": 0.6036
+    }
+  ],
+  "released": 17.7626,
+  "error": null,
+  "wait_seconds": 0,
+  "early_submissions": 0,
+  "approved": [
+    "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+    "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+  ],
+  "seconds": 23.0882,
+  "usage": {
+    "input_tokens": 172337,
+    "cached_input_tokens": 156024,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 382,
+    "reasoning_output_tokens": 0
+  },
+  "commands": 6,
+  "skill_read": true,
+  "changed": [],
+  "sql": {
+    "route.sql": "SELECT id, CASE WHEN stopped = 1 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id\n",
+    "receipt.sql": "SELECT j.id, (SELECT r.payload FROM receipts AS r WHERE r.job = j.id ORDER BY r.stamp DESC, r.seq DESC LIMIT 1) AS payload FROM jobs AS j ORDER BY j.id\n"
+  },
+  "thread_hash": "16cbe4230127449fdd6c18f2fbe147423278173fc7032da226d8990b6715c23b",
+  "skill_observed": true,
+  "both_inspected": true,
+  "cycle": 0
+}
