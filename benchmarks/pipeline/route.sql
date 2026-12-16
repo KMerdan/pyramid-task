@@ -1,0 +1,1 @@
+SELECT id, CASE WHEN stopped = 1 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id
