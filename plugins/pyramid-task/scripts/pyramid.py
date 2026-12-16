@@ -73,8 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def emit(data: dict[str, Any], _: bool = False) -> int:
-    rendered = json.dumps(data, indent=2, ensure_ascii=False)
+def emit(data: dict[str, Any], as_json: bool = False) -> int:
+    if not as_json and data.get("schema") == "pyramid-status-v1":
+        from pyramid_status import render_status
+        rendered = render_status(data)
+    else:
+        rendered = json.dumps(data, indent=2, ensure_ascii=False)
     print(rendered, flush=True)
     return len((rendered + "\n").encode("utf-8"))
 

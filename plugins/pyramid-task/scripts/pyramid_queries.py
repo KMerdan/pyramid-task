@@ -162,6 +162,8 @@ def inspect_project(
     project: str | Path,
     *,
     summary: bool = False,
+    status_view: bool = False,
+    status_full: bool = False,
     ready: bool = False,
     blocked: bool = False,
     pending_audits: bool = False,
@@ -236,7 +238,7 @@ def inspect_project(
             result["baseline"] = copy.deepcopy(baseline)
             result["assurance"] = copy.deepcopy(assurance)
         return result
-    if parallel_ready:
+    def parallel_batch():
         if max_agents < 1:
             raise PyramidError("max-agents must be positive")
         candidates = [
@@ -257,7 +259,8 @@ def inspect_project(
             max_agents=max_agents,
             assurance=assurance,
         )
-    if audit_readiness:
+
+    def readiness(audit_readiness, readiness_summary):
         nodes = node_map(plan)
         if audit_readiness not in nodes:
             raise PyramidError(f"Unknown node: {audit_readiness}")
@@ -310,6 +313,11 @@ def inspect_project(
             stale_count = len(assurance.get('stale_reasons', [])) if assurance and assurance['status'] == 'stale' else 0
             return summarize_readiness(result, str(paths['root']), stale_reason_count=stale_count)
         return result
+
+    if parallel_ready:
+        return parallel_batch()
+    if audit_readiness:
+        return readiness(audit_readiness, readiness_summary)
     if nid:
         return task_packet(plan, state, nid, baseline, assurance, frontier)
     if ready:
@@ -367,7 +375,7 @@ def inspect_project(
             "context": context,
             "nodes": nodes,
         }
-    return {
+    overview = {
         "schema": "pyramid-summary-v1",
         "plan_id": plan["plan_id"],
         "title": plan["title"],
@@ -398,3 +406,7 @@ def inspect_project(
         "blocked": [node["id"] for node in snapshot["nodes"] if node["availability"] in {"blocked", "locked"}],
         "pending_audits": [node["id"] for node in snapshot["nodes"] if node["kind"] == "audit" and node["state"]["verification"] != "passed" and node["selection"] == "primary"],
     }
+    if status_view:
+        from pyramid_status import delivery_status
+        return delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full)
+    return overview

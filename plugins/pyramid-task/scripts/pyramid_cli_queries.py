@@ -32,6 +32,7 @@ def add_initial_commands(sub):
     inspect.add_argument("--project", help="Project root; required except for global --usage")
     group = inspect.add_mutually_exclusive_group()
     group.add_argument("--usage", action="store_true", help="Report local cross-project CLI usage (no project required)")
+    group.add_argument("--status", action="store_true", help="Show current intent, gate readiness, diagnoses and a possible parallel batch")
     group.add_argument("--summary", action="store_true")
     group.add_argument("--ready", action="store_true")
     group.add_argument("--blocked", action="store_true")
@@ -170,6 +171,8 @@ def run_queries(args):
             return inspect_project(
                 args.project,
                 summary=args.summary,
+                status_view=args.status,
+                status_full=not args.compact,
                 ready=args.ready,
                 blocked=args.blocked,
                 pending_audits=args.pending_audits,

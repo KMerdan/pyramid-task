@@ -5,6 +5,8 @@ description: Verify a Pyramid Task V3 task, composition or increment gate, outco
 
 # Audit a Pyramid Task
 
+Review all independently observable criteria before returning the verdict. Report distinct findings together and retain passing checks. Identify blocked observations and their prerequisites without inferring downstream defects. On repair, revisit affected paths and preserve unresolved check IDs.
+
 Hold managed evidence and environments through independent verification. Preserve failed reproductions. After acceptance, return the handoff for coordinator review using `../../references/resource-claims.md`. A verdict grants no cleanup authority.
 
 Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.

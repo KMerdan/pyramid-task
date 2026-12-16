@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/status.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "plan_id", "title", "revision", "graph_version", "context", "intent", "lifecycle",
+               "closure_ready", "verification_mode", "progress", "outcome", "focus", "suggested_batch",
+               "gates", "acceptance_criteria", "required_evidence", "diagnoses", "ready", "working", "paused", "blocked", "omitted"],
+  "$defs": {
+    "requirements": {"type": "array", "items": {
+      "type": "object", "required": ["id", "description"],
+      "properties": {"id": {"type": "string"}, "description": {"type": "string"}}
+    }},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+  },
+  "properties": {
+    "schema": {"const": "pyramid-status-v1"},
+    "plan_id": {"type": "string"},
+    "title": {"type": "string"},
+    "revision": {"type": "integer"},
+    "graph_version": {"type": "integer"},
+    "context": {"type": "object", "required": ["id", "plan_id", "plan_revision", "graph_version"]},
+    "intent": {"type": "string"},
+    "lifecycle": {"type": "string"},
+    "closure_ready": {"type": "boolean"},
+    "verification_mode": {"enum": ["candidate-bound", "legacy-unbound"]},
+    "progress": {
+      "$ref": "#/$defs/counts",
+      "required": ["executable", "implemented", "primary", "verified", "gates", "passed_gates"]
+    },
+    "outcome": {"type": ["string", "null"]},
+    "focus": {
+      "type": ["object", "null"],
+      "required": ["schema", "target", "ready", "blockers", "context", "audit_guard", "refresh_inspection_ids"],
+      "properties": {
+        "schema": {"enum": ["pyramid-audit-readiness-v1", "pyramid-audit-readiness-summary-v1"]},
+        "target": {"type": "string"}, "ready": {"type": "boolean"},
+        "blockers": {"$ref": "#/$defs/strings"}, "refresh_inspection_ids": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "suggested_batch": {
+      "type": ["object", "null"], "required": ["task_ids", "recommended_subagents", "isolation", "join_gate"],
+      "properties": {
+        "task_ids": {"$ref": "#/$defs/strings"}, "recommended_subagents": {"type": "integer", "minimum": 1},
+        "isolation": {"type": "string"}, "join_gate": {"type": ["string", "null"]}
+      }
+    },
+    "acceptance_criteria": {"$ref": "#/$defs/requirements"},
+    "required_evidence": {"$ref": "#/$defs/requirements"},
+    "diagnoses": {"type": "array", "items": {
+      "type": "object", "required": ["node", "check", "reason", "missing", "resume"],
+      "properties": {
+        "node": {"type": "string"}, "check": {"type": "string"}, "reason": {"type": "string"},
+        "missing": {"$ref": "#/$defs/strings"}, "resume": {"type": ["string", "null"]}
+      }
+    }},
+    "gates": {"type": "array", "items": {
+      "type": "object", "required": ["id", "verification"],
+      "properties": {"id": {"type": "string"}, "verification": {"type": "string"}}
+    }},
+    "ready": {"$ref": "#/$defs/strings"}, "working": {"$ref": "#/$defs/strings"},
+    "paused": {"$ref": "#/$defs/strings"}, "blocked": {"$ref": "#/$defs/strings"},
+    "omitted": {"$ref": "#/$defs/counts"}
+  }
+}
