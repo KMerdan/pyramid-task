@@ -2,6 +2,8 @@
 
 [实施方案](../../docs/planning/v5.0/README.md) · [审核逐次指标](audit-results.jsonl) · [执行逐次指标](execution-results.jsonl)
 
+[第二轮实验 · 真实宿主、隐藏缺陷与连续返工](host-and-rework.md)
+
 ## 1. 集中审核指令
 
 A 来自 git show v4.6.0 的 automatic-check.md，B 为本分支新增集中审核段落。用 Codex CLI 0.177.4 在临时目录开 8 个独立的 ephemeral 只读会话。四个输入分别是断线重复提交、缺设备证明、正常路径和升级回归。按 AB、BA、AB、BA 排序，要求只处理给定观察，禁止工具及委派。两组都给定观察 ID、同一份结果 schema 及诊断字段说明。
