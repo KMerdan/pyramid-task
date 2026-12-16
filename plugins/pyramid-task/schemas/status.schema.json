@@ -5,7 +5,8 @@
   "additionalProperties": false,
   "required": ["schema", "plan_id", "title", "revision", "graph_version", "context", "intent", "lifecycle",
                "closure_ready", "verification_mode", "progress", "outcome", "focus", "suggested_batch",
-               "gates", "acceptance_criteria", "required_evidence", "diagnoses", "ready", "working", "paused", "blocked", "omitted"],
+               "gates", "acceptance_criteria", "required_evidence", "diagnoses", "evidence", "closure_blockers", "holds", "setup_blockers",
+               "ready", "working", "paused", "blocked", "omitted"],
   "$defs": {
     "requirements": {"type": "array", "items": {
       "type": "object", "required": ["id", "description"],
@@ -48,11 +49,27 @@
     },
     "acceptance_criteria": {"$ref": "#/$defs/requirements"},
     "required_evidence": {"$ref": "#/$defs/requirements"},
+    "closure_blockers": {"$ref": "#/$defs/strings"},
+    "setup_blockers": {"$ref": "#/$defs/strings"},
+    "holds": {"type": "array", "items": {
+      "type": "object", "required": ["node", "reason"], "additionalProperties": false,
+      "properties": {"node": {"type": "string"}, "reason": {"type": "string"}}
+    }},
+    "evidence": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["requirement", "owner", "action", "reason", "runs", "audited_runs"],
+      "properties": {
+        "requirement": {"type": "string"}, "owner": {"type": ["string", "null"]},
+        "action": {"enum": ["unknown", "blocked", "collect", "refresh", "reuse"]},
+        "reason": {"type": "string"}, "runs": {"$ref": "#/$defs/strings"},
+        "audited_runs": {"$ref": "#/$defs/strings"}
+      }
+    }},
     "diagnoses": {"type": "array", "items": {
-      "type": "object", "required": ["node", "check", "reason", "missing", "resume"],
+      "type": "object", "required": ["node", "check", "reason", "action", "missing", "resume"],
       "properties": {
         "node": {"type": "string"}, "check": {"type": "string"}, "reason": {"type": "string"},
-        "missing": {"$ref": "#/$defs/strings"}, "resume": {"type": ["string", "null"]}
+        "action": {"type": "string"}, "missing": {"$ref": "#/$defs/strings"}, "resume": {"type": ["string", "null"]}
       }
     }},
     "gates": {"type": "array", "items": {

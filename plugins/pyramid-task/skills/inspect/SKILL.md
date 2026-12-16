@@ -5,7 +5,7 @@ description: Inspect Pyramid status, readiness, evidence gaps or task details, a
 
 # Inspect a Pyramid Task Plan
 
-For current intent progress, use `inspect --project ROOT --status`. Compare recorded verification, focus requirements, audit readiness and closure separately. Use `--full --json` for omitted details. Treat a possible batch as a scheduling suggestion only. Recheck live prerequisites before delegating.
+For current intent progress, use `inspect --project ROOT --status`. Use `--status NODE` to focus a primary node. Report closure blockers, recorded holds, missing facts and recovery separately. Treat RUNs as observations only. Use `--harness NODE --explain` for rejection details. Use `--full --json` for omitted details. Treat a possible batch as a scheduling suggestion only. Recheck live prerequisites before delegating.
 
 For prior evidence or notes on one node, use `inspect --knowledge NODE --project ROOT --json`. Check freshness and omissions using `../../references/corrective-planning.md`. Treat notes as leads only.
 

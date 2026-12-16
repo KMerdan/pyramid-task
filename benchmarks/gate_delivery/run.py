@@ -67,7 +67,7 @@ Output contract: {json.dumps(SCHEMA)}"""
 
 if __name__ == '__main__':
     arms = {'A': subprocess.check_output(['git','show','v4.6.0:'+str(PROMPT.relative_to(ROOT))],cwd=ROOT,text=True),
-            'B': PROMPT.read_text()}
+            'B': subprocess.check_output(['git','show','3987114:'+str(PROMPT.relative_to(ROOT))],cwd=ROOT,text=True)}
     for n, case in enumerate(CASES):
         for arm in ('AB' if n%2==0 else 'BA'):
             print(json.dumps(dict(arm=arm, **trial(arms[arm],case))),flush=True)

@@ -85,3 +85,116 @@ class DeliveryStatusTests(unittest.TestCase):
         self.assertIn("GATE-290", subprocess.check_output(cmd, text=True))
         self.assertEqual(json.loads(subprocess.check_output(cmd + ["--json"], text=True)), self.status())
         self.assertNotEqual(subprocess.run(cmd + ["--summary"], capture_output=True).returncode, 0)
+
+    def bound(self):
+        import test_verification
+        case = test_verification.HarnessTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        self.root = case.root
+        return case
+
+    def node_status(self, node):
+        result = inspect_project(self.root, status_view=node, status_full=True)
+        jsonschema.validate(result, json.loads((rt.PLUGIN_ROOT / "schemas/status.schema.json").read_text()))
+        self.assertEqual(result["focus"], inspect_project(self.root, audit_readiness=node))
+        return result
+
+    def test_current_proof_refresh_and_unaffected_branch(self):
+        case = self.bound()
+        self.assertEqual(self.node_status(audit.NODE)["evidence"][0]["action"], "collect")
+        case.complete()
+        self.assertTrue(self.status()["closure_ready"])
+        row = self.node_status("GATE-290")["evidence"][0]
+        self.assertEqual(row["action"], "reuse")
+        self.assertEqual(row["owner"], "TASK-201/EVREQ-201-01")
+        self.assertEqual(row["audited_runs"], row["runs"])
+        self.assertTrue(row["runs"])
+        path = self.root / "inputs/TASK-201.txt"
+        path.write_text("changed")
+        report = self.status()
+        self.assertFalse(report["closure_ready"])
+        self.assertTrue(report["closure_blockers"])
+        self.assertIn("candidate inputs changed", render_status(report))
+        self.assertEqual(self.node_status(audit.NODE)["evidence"][0]["action"], "reuse")
+        for node in ("TASK-201", "GATE-290", "INTENT-001"):
+            invalid = self.node_status(node)["evidence"][0]
+            self.assertEqual(invalid["action"], "refresh")
+            self.assertFalse(invalid["runs"])
+            self.assertFalse(invalid["audited_runs"])
+        path.unlink()
+        data = self.node_status("GATE-290")
+        self.assertTrue(data["setup_blockers"])
+        self.assertEqual(data["evidence"][0]["action"], "blocked")
+
+    def test_legacy_and_recorded_hold(self):
+        self.fixture()
+        rt.take_task(self.root, "worker", nid=audit.NODE)
+        rt.update_task(self.root, audit.NODE, "worker", "blocked", reason="Device disconnected")
+        report = self.node_status(audit.NODE)
+        self.assertEqual(report["evidence"][0]["action"], "unknown")
+        self.assertIn("Device disconnected", render_status(report))
+        with self.assertRaises(rt.PyramidError):
+            inspect_project(self.root, status_view="UNKNOWN")
+
+    def test_diagnosis_action_requires_recorded_class(self):
+        for kind, expected in (("implementation_defect", "Repair"), ("external_prerequisite", "Restore"),
+                               ("proof_gap", "Supply"), (None, "Inspect")):
+            with self.subTest(kind=kind):
+                case = audit.DiagnosisTests()
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                self.root = case.root
+                case.implement()
+                check = audit.finding(kind) if kind else dict(id="other", result="failed", evidence=["obs"])
+                case.record(audit.audit([check]))
+                report = self.status()
+                self.assertEqual(report["diagnoses"][0]["reason"], kind or "unclassified")
+                self.assertIn("Next: " + expected, render_status(report))
+
+    def test_cli_target_and_changed_artifact(self):
+        case = self.bound()
+        case.implement(audit.NODE)
+        cmd = [sys.executable, "-B", rt.PLUGIN_ROOT / "scripts/pyramid.py", "inspect",
+               "--project", self.root, "--status", audit.NODE, "--full", "--json"]
+        before = json.loads(subprocess.check_output(cmd, text=True))
+        self.assertEqual(before, self.node_status(audit.NODE))
+        case.artifact.write_text("modified")
+        self.assertEqual(before, self.node_status(audit.NODE))
+        from pyramid_verification import ARTIFACT_DIR
+        next((self.root / ARTIFACT_DIR).iterdir()).write_text("corrupt test copy")
+        failed = subprocess.run(cmd, text=True, capture_output=True)
+        self.assertEqual(failed.returncode, 2)
+        self.assertIn("canonical files do not match", json.loads(failed.stdout)["error"].lower())
+
+    def test_closed_plan_has_no_live_decisions(self):
+        case = self.bound()
+        case.complete()
+        audit.core.close_project(self.root, "coordinator")
+        report = self.status()
+        self.assertEqual(report["lifecycle"], "completed")
+        self.assertIsNone(report["focus"])
+        self.assertFalse(report["closure_ready"])
+        self.assertFalse(report["evidence"] or report["closure_blockers"])
+        with self.assertRaises(rt.PyramidError):
+            inspect_project(self.root, status_view=audit.NODE)
+
+    def test_implementation_run_is_not_a_passing_audit(self):
+        case = self.bound()
+        rt.take_task(self.root, "worker", nid=audit.NODE)
+        rt.update_task(self.root, audit.NODE, "worker", "implemented",
+                       result_path=case.write("work.json", case.result(audit.NODE)))
+        report = self.node_status(audit.NODE)
+        row = report["evidence"][0]
+        self.assertTrue(row["runs"])
+        self.assertFalse(row["audited_runs"])
+        self.assertFalse(report["closure_ready"])
+
+    def test_pause_does_not_turn_into_a_repair(self):
+        case = self.fixture()
+        rt.take_task(self.root, "worker", nid=audit.NODE)
+        rt.pause_task(self.root, audit.NODE, "worker", "Wait for review", case.handoff_for())
+        report = self.status()
+        self.assertIn(audit.NODE, report["paused"])
+        self.assertFalse(report["diagnoses"])
+        self.assertNotIn(audit.NODE, report["ready"])

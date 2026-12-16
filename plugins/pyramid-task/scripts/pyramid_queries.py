@@ -162,7 +162,7 @@ def inspect_project(
     project: str | Path,
     *,
     summary: bool = False,
-    status_view: bool = False,
+    status_view: bool | str = False,
     status_full: bool = False,
     ready: bool = False,
     blocked: bool = False,
@@ -208,12 +208,14 @@ def inspect_project(
         plan, state, baseline, assurance, manifest, frontier
     )
     context = context_identity(plan, state)
-    if harness:
+    def harness_for(harness):
         try:
             return {**query_harness(paths["root"], plan, state, harness, explain=harness_explain,
                                    explain_page=harness_explain_page, explain_full=harness_explain_full), "context": context}
         except (VerificationError, OSError) as exc:
             raise PyramidError(str(exc)) from exc
+    if harness:
+        return harness_for(harness)
     if assurance_view or assurance_summary_view or assurance_detail:
         if baseline is None or assurance is None:
             return {
@@ -375,6 +377,10 @@ def inspect_project(
             "context": context,
             "nodes": nodes,
         }
+    active = lifecycle_status(state) == "active"
+    closure_blockers = completion_errors(plan, state, baseline, assurance, frontier) if active else []
+    if active and not closure_blockers:
+        closure_blockers = ports.proof_errors(paths, plan, state)
     overview = {
         "schema": "pyramid-summary-v1",
         "plan_id": plan["plan_id"],
@@ -394,9 +400,7 @@ def inspect_project(
         )
         if baseline is not None and assurance is not None
         else None,
-        "closure_ready": lifecycle_status(state) == "active"
-        and not completion_errors(plan, state, baseline, assurance, frontier)
-        and not ports.proof_errors(paths, plan, state),
+        "closure_ready": active and not closure_blockers,
         "verification_mode": "candidate-bound" if plan.get("schema_version") == 2 else "legacy-unbound",
         "intent": plan["intent"],
         "summary": snapshot["summary"],
@@ -408,5 +412,10 @@ def inspect_project(
     }
     if status_view:
         from pyramid_status import delivery_status
-        return delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full)
+        target = status_view if isinstance(status_view, str) else None
+        if target is not None and (not active or target not in {
+                n["id"] for n in plan["nodes"] if n["selection"] == "primary"}):
+            raise PyramidError("--status NODE requires a primary node of an active plan")
+        return delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,
+                               target, harness_for, closure_blockers)
     return overview

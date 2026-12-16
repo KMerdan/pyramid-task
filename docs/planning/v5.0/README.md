@@ -1,38 +1,32 @@
-# 5.0 dev · 并行交付与验收
+# 5.0 dev · 缩短当前交付的验收路径
 
-基线为 v4.6.0 (14d1368)，旧 5.0 自适应规划试验冻结在 archive/old-5.0。禁止合入旧分支。保留 V3、按需 knowledge、纠正式 replan、资源占用与存储恢复。无默认 Memory、自动 Advisor、递归重规划或迁移。
+基线为 v4.6.0（14d1368）。旧 5.0 保持冻结在 archive/old-5.0。保留 V3 台账、生命周期、独立审核和正式关闭条件。反馈窗口有重叠，不能将失败次数等同于独立缺陷数。
 
-## 从反馈到实施
+## 本轮的两个 P0
 
-两份报告的观察窗口重叠。198 次审核中 16 次失败，11 次集中在一个任务，约 45 分钟包含修复时间。无法推断这些失败在首轮均可见。根台账的零事件不能代表所有项目。评价使用批准与正式验收保持独立。
+1. 验收可见性。以当前项目的当前 Intent 为边界，复用 Observer、audit-readiness、已有 Check 诊断、任务阻塞和关闭条件。默认查看当前焦点，也能指定一个主路径节点。区分已记录通过、当前证据有效、审核前提和可关闭。显示尚能推进的任务、缺失事实和恢复动作。没有明确分类的数据保持未知。验收覆盖缺证、实现失败、外部等待、未分类、通过后证据失效、暂停和关闭。
+2. 减少重复验证。对焦点的每项证据调用现有 harness 校验，展示可复用 RUN、需刷新、待采集、前提阻塞或无法判定。绑定检查沿用 4.6 的生产者合同、输入、环境、观察和文件校验。缺少历史不能推断以前未执行。禁止从有效 RUN 自动推出审核通过。继续使用现有 refresh_inspection_ids、proof-analysis、harness --explain 和提交时复核。验收覆盖共享和独立输入、证据损坏、旧计划、重复查询及变更后的再提交。
 
-1. P0 用 inspect --status 看单根当前 intent。复用 4.6 的 runtime_snapshot、Observer 阶段、audit-readiness、诊断和 closure_ready。区分记录通过、可审核、可关闭和实际部署。Gate 通过后仍检查 outcome。原审核契约只有 passed / failed，前提未满足时保留诊断和恢复条件。技术判断由 Check 完成。
-2. P0 同一轮覆盖独立可见问题。先测试自动 Check 提示，再单独测试手动审核和真实返工。修复引入和修复后才可见的问题另计。无新事实不循环重试。按 4.6 corrective-planning 处理结构性冲突。
-3. P0 后续以明确根列表汇总 lifecycle、history 和归档，标识错误、缺失、重复及历史范围。存储包按需读取，不自动恢复。P1 用 harness --explain、proof-analysis 和 refresh_inspection_ids 对照候选。不同候选重验相关输入，缺历史不推测复用。已记录 failure_class 先补事实再显式 audit，普通中断才用 models pending-checks。状态查询不派发模型。
-4. P2 量起点到 Gate、outcome 和关闭的墙钟时间，另列未完成、重开及外部等待。按真实并发、任务类型和阶段回测 P50/P80。历史不足、无期限等待、缺少共同完成定义均显示未知。不能用实现中位数乘任务数。
+共同约束为只读查询、无模型启动、无新缓存、无新台账。按现有 schema 和测试验证。先完成两项，再按[预登记协议](../../../benchmarks/acceptance/protocol.md)对比 4.6。任何错误复用、漏放、隐式写入或降低验收标准均阻止推广。区别减少查询和减少检查，报告负结果。
 
-## 并行路线
+## 后续与取舍
 
-独立回归可在设备等待期间继续。对同一候选的停止、重连和结果一致性可分别收集观察，汇合后仍由一个指定 Check 判决。独占设备、重叠写入、输入不明或无隔离环境时串行。不要移动真实依赖或弱化联合 Gate。
+- P1 保留同一协调者、两个并发子代理的默认预算。显式 max-agents 含协调者，默认 3。沿用 wave、资源声明、工作区隔离和审核契约。宿主实际容量需另行核对。暂缓动态调度引擎和默认并行审核。
+- P2 优先展示有记录的耗时和外部等待。估时须有可信历史及可回测的完成定义。
+- 排除跨项目汇总、历史 Intent 完成率、自动 Advisor、默认 Memory 和递归重规划。复用 history 追溯原因。
+- [审核及返工实验](../../../benchmarks/gate_delivery/host-and-rework.md)未观察到集中提示改善质量或轮数，恢复 4.6 审核提示。保留[证据复用实验](../../../benchmarks/pipeline/README.md)与[并发实验](../../../benchmarks/dispatch/README.md)的适用边界。5.0 dev 未发布。
 
-- 任务间沿用同 wave 的 parallel-ready、orchestrate、独立 worktree 和 resource claims。协调者独占台账写入，按 guard 逐项整合。跨批次滚动仅做离线回放，先验证共享刷新、在途资源和 join。
-- 任务内优先复用有效 RUN 和隔离的普通测试进程。只在已领取的父任务上用剩余槽位派只读 helper-job-v1，冻结候选并在 implemented 前汇合。校验快照、权限、实际变更和 helper-result-v1。超时或不一致保持未决，不重复启动未知状态的写任务。模型策略、receipt 和独立审核保持生效。
-- 分开验证宿主原生线程与正式模型派发。Codex Desktop、CLI、Claude Code 各自先测只读零派发和明确双代理正对照，再比较自然请求、显式 Skill、强化派发指令、入口路由。记录实际加载路径、子线程、工作重叠和回收。看不到的记未知。不得从描述推定已派发。
-- 单节点反复失败不会因并发 pending_checks 获益。先量多节点就绪密度，再单独比较并发 1 和 2，保留节点锁、绑定复核、稳定顺序和逐项恢复。
+## 当前开发版
 
-## 首次 A/B 预案
-
-A 直接读 v4.6.0 的 automatic-check.md，B 读工作区候选。四个合成观察包采用 AB、BA 交替，独立无工具会话。比较行为缺陷召回、误报、未满足前提分类、错误放行、输出有效性、墙钟与 token。先验证集中审核，避免同时改变并发度。探索性小样本不能证明节省时间。若同等覆盖而成本更高，不默认推广。下一轮在同一基线分别增加隔离测试并行和宿主 Helper，记录端到端完成率、候选失效、返工、费用、墙钟区间并集和资源回收。任何越权、漏放或重复写入均阻止推广。
-
-## 开发版使用与实测进度
-
-在新工作区运行。ROOT 指向一个已有的 V3 项目。以下查询不启动 Worker。
+两项 P0 已实现并完成[两轮配对验证](../../../benchmarks/acceptance/README.md)。在本工作区传入已有项目根目录和真实节点编号。
 
 ```sh
-python3 plugins/pyramid-task/scripts/pyramid.py inspect --project ROOT --status
-python3 plugins/pyramid-task/scripts/pyramid.py inspect --project ROOT --status --max-agents 2 --full --json
+python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --status
+python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --status "$NODE" --full --json
 ```
 
-已实现当前 intent 的文本及 JSON 视图。默认每类最多展示八条，焦点审核沿用 readiness-summary 截断规则。焦点依据 Observer 的展示顺序，不能推断唯一执行顺序。验收条件和所需证据是合同要求，不能推断已经缺失。可执行节点计数包含审核节点。建议分组使用显式容量或 parallel-ready 默认值 4，包含协调者，不探测实际宿主容量或资源占用。领取前须按原流程重新核对资源。
+默认焦点按 Observer 展示次序确定，不代表唯一执行路径。一个已记录通过的 Gate 仍可能因输入变化阻止关闭。指定节点只改变查看焦点，项目进度、诊断和可推进任务仍以当前 Intent 为范围。关闭或归档后默认查询只读回顾。单项审核前提仍可直接查 audit-readiness。
 
-[第一轮配对结果](../../../benchmarks/gate_delivery/README.md)覆盖自动审核指令及普通进程并发。手动审核、宿主委派、跨根汇总、正式 Check 并发和 ETA 仍待独立验证。本开发版不修改已安装插件或已发布的 4.6.0。
+- 看 focus.blockers、closure_blockers、holds 和 diagnoses，分别了解审核前提、关闭条件、任务记录和失败检查。先满足 missing、resume，再按 action 显式复核。未知原因保留原文，不从自由文本推断模型故障。无历史时不声称已完成。
+- 看 evidence。reuse 表示本次校验有可用观察，audited_runs 仅列匹配生产者已通过审核的 RUN。核对覆盖范围和独立性后才能引用。父节点首次提交仍需附上证明，审核前提可能提示尚未提交。refresh 表示已有生产者记录未通过当前校验，collect 表示当前记录中找不到有效观察，blocked 表示采集条件不足，unknown 表示缺少候选绑定。
+- 需要新采集时用 inspect --harness NODE。拒绝原因可查 inspect --harness NODE --explain，影响范围可查 inspect --proof-analysis NODE。查询不冻结文件，正式提交按原 guard 和证据校验重新检查。保留旧版 readiness、证据合同与项目格式。

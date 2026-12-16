@@ -33,7 +33,8 @@ def add_initial_commands(sub):
     inspect.add_argument("--project", help="Project root; required except for global --usage")
     group = inspect.add_mutually_exclusive_group()
     group.add_argument("--usage", action="store_true", help="Report local cross-project CLI usage (no project required)")
-    group.add_argument("--status", action="store_true", help="Show current intent, gate readiness, diagnoses and a possible parallel batch")
+    group.add_argument("--status", nargs="?", const=True, default=False, metavar="NODE",
+                       help="Show current intent, blockers and evidence for the next audit or a primary node")
     group.add_argument("--summary", action="store_true")
     group.add_argument("--ready", action="store_true")
     group.add_argument("--blocked", action="store_true")

@@ -3,15 +3,66 @@ from pyramid_graph import EXECUTABLE_KINDS
 from pyramid_observer import observer_projection
 
 
-def delivery_status(overview, graph, state, readiness, parallel_batch, full):
+# Explain recorded findings only. Formal transitions stay in pyramid_diagnosis.
+ACTIONS = {
+    "proof_gap": "Supply missing facts and explicitly re-audit the check.",
+    "implementation_defect": "Repair the observed defect and recheck affected paths.",
+    "external_prerequisite": "Restore the prerequisite and explicitly re-audit.",
+    "interruption": "Resume the interrupted observation and explicitly re-audit.",
+    "planning_defect": "Review the plan before further work.",
+    "proposition_defect": "Review the claim and its acceptance criteria.",
+    "axiom_conflict": "Resolve conflicting assumptions before continuing.",
+}
+
+
+def evidence_rows(packet, records, requirements):
+    """Project authoritative harness results without selecting a verdict or running probes."""
+    specs = {s["requirement"]: s for s in packet["contracts"]}
+    capturable = {p["requirement"] for p in packet["proof_templates"]}
+    for entry in requirements:
+        key = entry["id"]
+        spec = specs.get(key)
+        if not spec:
+            yield dict(requirement=key, action="unknown", reason="No candidate binding",
+                       owner=None, runs=[], audited_runs=[])
+            continue
+        producer, source = spec["owner"].split("/", 1)
+        item = records[producer]
+        previous = set()
+        audited = set()
+        for field in ("last_result", "last_audit"):
+            payload = item.get(field)
+            proofs = payload.get("proofs") if isinstance(payload, dict) else None
+            for proof in proofs if isinstance(proofs, list) else []:
+                run = proof.get("run") if isinstance(proof, dict) else None
+                if isinstance(run, dict) and run.get("id") and proof.get("requirement") == source:
+                    rid = run["id"]
+                    previous.add(rid)
+                    if field == "last_audit" and item["verification"] == "passed":
+                        audited.add(rid)
+        runs = sorted(p["reuse_run"] for p in packet["reusable_proofs"] if p["requirement"] == key)
+        if key not in capturable:
+            action, reason = "blocked", "Resolve harness setup before capture"
+            runs = []
+        elif runs:
+            action, reason = "reuse", "Validated observation; check coverage before audit"
+        elif previous:
+            action, reason = "refresh", "No recorded producer RUN validates for this candidate"
+        else:
+            action, reason = "collect", "No valid RUN found in current records"
+        yield dict(requirement=key, owner=spec["owner"], action=action, reason=reason,
+                   runs=runs, audited_runs=sorted(audited.intersection(runs)))
+
+
+def delivery_status(overview, graph, state, readiness, parallel_batch, full,
+                    target, harness_for, closure_blockers):
     nodes = [n for n in graph["nodes"] if n["selection"] == "primary"]
     tasks = [n for n in nodes if n["kind"] in EXECUTABLE_KINDS]
     gates = [n for n in nodes if n["kind"] == "audit"]
     records = state["nodes"]
     active = overview["lifecycle"]["status"] == "active"
     stage = observer_projection(graph, graph["nodes"])["next_outcome"]
-    target = None
-    if active:
+    if active and target is None:
         if stage:
             gate = stage["gate"]
             target = (gate["id"] if gate and gate["verification"] != "passed"
@@ -21,6 +72,7 @@ def delivery_status(overview, graph, state, readiness, parallel_batch, full):
         elif records[graph["intent"]["id"]]["verification"] != "passed":
             target = graph["intent"]["id"]
     focus = readiness(target, not full) if target else None
+    packet = harness_for(target) if target else None
     groups = parallel_batch()["groups"] if active else []
     batch = None
     if groups:
@@ -30,10 +82,12 @@ def delivery_status(overview, graph, state, readiness, parallel_batch, full):
         item = records[node["id"]]
         if item["verification"] == "passed":
             continue
-        for check in (item.get("last_audit") or {}).get("checks", []):
+        for check in (item.get("last_audit") or {}).get("checks") or []:
             if check["result"] == "failed":
                 diagnoses.append(dict(node=node["id"], check=check["id"],
                                       reason=check.get("failure_class", "unclassified"),
+                                      action=ACTIONS.get(check.get("failure_class"),
+                                                         "Inspect the failed observation before retrying."),
                                       missing=check.get("missing_facts", []),
                                       resume=check.get("resume_when")))
     result = {k: overview[k] for k in ("plan_id", "title", "revision", "graph_version", "context",
@@ -53,6 +107,11 @@ def delivery_status(overview, graph, state, readiness, parallel_batch, full):
     for key in ("acceptance_criteria", "required_evidence"):
         rows[key] = [{"id": entry["id"], "description": entry["description"]}
                      for entry in focused.get(key, [])]
+    rows["closure_blockers"] = closure_blockers
+    rows["setup_blockers"] = packet["setup_blockers"] if packet else []
+    rows["evidence"] = list(evidence_rows(packet, records, rows["required_evidence"])) if packet else []
+    rows["holds"] = [dict(node=n["id"], reason=records[n["id"]]["blocker"])
+                     for n in nodes if active and records[n["id"]].get("blocker")]
     for key in ("ready", "working", "paused", "blocked"):
         rows[key] = overview[key] if active else []
     result["omitted"] = {}
@@ -70,6 +129,8 @@ def render_status(data):
              f'Verified {p["verified"]}/{p["primary"]} primary nodes · '
              f'Audits passed {p["passed_gates"]}/{p["gates"]}',
              f'Closure ready: {data["closure_ready"]} · {data["verification_mode"]}']
+    lines.extend("Close blocked: " + msg for msg in data["closure_blockers"])
+    lines.extend(f'Hold {row["node"]}: {row["reason"]}' for row in data["holds"])
     if data["outcome"]:
         lines.append("Outcome in focus: " + data["outcome"])
     if data["gates"]:
@@ -81,12 +142,19 @@ def render_status(data):
         for key, label in (("acceptance_criteria", "Criterion"), ("required_evidence", "Required evidence")):
             for entry in data[key]:
                 lines.append(f'  {label} {entry["id"]}: {entry["description"]}')
+        lines.extend("  Setup: " + msg for msg in data["setup_blockers"])
+        for row in data["evidence"]:
+            ids = ", ".join(row["runs"])
+            lines.append(f'  {row["action"].upper()} {row["requirement"]} · {row["reason"]} {ids}'.rstrip())
+            if row["audited_runs"]:
+                lines.append("    Producer audit: " + ", ".join(row["audited_runs"]))
         if focus["refresh_inspection_ids"]:
             lines.append("Refresh inspections: " + ", ".join(focus["refresh_inspection_ids"]))
         if focus.get("harness_query"):
             lines.append("Proof: " + focus["harness_query"])
     for row in data["diagnoses"]:
         lines.append(f'Last finding {row["node"]}/{row["check"]} · {row["reason"]}')
+        lines.append("  Next: " + row["action"])
         lines.extend("  Missing: " + fact for fact in row["missing"])
         if row["resume"]:
             lines.append("  Resume when: " + row["resume"])
@@ -98,5 +166,6 @@ def render_status(data):
         lines.append("Possible parallel batch (not dispatched): " + ", ".join(batch["task_ids"])
                      + " · " + batch["isolation"])
     if data["omitted"] or (focus and focus.get("omitted_count")):
-        lines.append("Additional detail omitted. Use --status --full --json.")
+        node = " " + focus["target"] if focus else ""
+        lines.append(f"Additional detail omitted. Use --status{node} --full --json.")
     return "\n".join(lines)
