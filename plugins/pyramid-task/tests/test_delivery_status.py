@@ -198,3 +198,33 @@ class DeliveryStatusTests(unittest.TestCase):
         self.assertIn(audit.NODE, report["paused"])
         self.assertFalse(report["diagnoses"])
         self.assertNotIn(audit.NODE, report["ready"])
+
+    def test_compact_node_uses_existing_decisions_without_project_scan(self):
+        case = self.bound()
+        case.implement(audit.NODE)
+        full = self.node_status(audit.NODE)
+        with mock.patch("pyramid_queries.build_parallel_frontier", side_effect=AssertionError), \
+             mock.patch("pyramid_queries.completion_errors", side_effect=AssertionError):
+            node = inspect_project(self.root, status_view=audit.NODE)
+        jsonschema.validate(node, json.loads((rt.PLUGIN_ROOT / "schemas/node-status.schema.json").read_text()))
+        for key, value in node["focus"].items():
+            self.assertEqual(value, full["focus"][key])
+        self.assertEqual(node["evidence"], full["evidence"])
+        self.assertLess(len(json.dumps(node)), len(json.dumps(full)) * .65)
+        cmd = [sys.executable, "-B", rt.PLUGIN_ROOT / "scripts/pyramid.py", "inspect",
+               "--project", self.root, "--status", audit.NODE]
+        self.assertIn("REUSE", subprocess.check_output(cmd, text=True))
+        self.assertEqual(node, json.loads(subprocess.check_output(cmd + ["--json"], text=True)))
+
+    def test_compact_diagnosis_is_local_and_truncation_explicit(self):
+        from pyramid_status import node_status
+        record = dict(execution="implemented", verification="pending",
+                      last_audit=dict(checks=[audit.finding(id=str(i)) for i in range(10)]))
+        summary = dict(target=audit.NODE, ready=False, blockers=["blocked"], audit_guard="guard",
+                       refresh_inspection_ids=[], omitted_fields={"blockers": 2}, context={})
+        result = node_status({"id": audit.NODE}, {audit.NODE: record}, summary,
+                             dict(contracts=[], proof_templates=[], setup_blockers=[]))
+        self.assertEqual(result["omitted"], {"blockers": 2, "diagnoses": 2})
+        self.assertEqual(len(result["diagnoses"]), 8)
+        self.assertIn("--full", result["details_query"])
+        self.assertIn("manifest digest", render_status(result))

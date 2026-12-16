@@ -378,6 +378,14 @@ def inspect_project(
             "nodes": nodes,
         }
     active = lifecycle_status(state) == "active"
+    target = status_view if isinstance(status_view, str) else None
+    if target is not None:
+        node = node_map(plan).get(target)
+        if not active or not node or node["selection"] != "primary":
+            raise PyramidError("--status NODE requires a primary node of an active plan")
+        if not status_full:
+            from pyramid_status import node_status
+            return node_status(node, state["nodes"], readiness(target, True), harness_for(target))
     closure_blockers = completion_errors(plan, state, baseline, assurance, frontier) if active else []
     if active and not closure_blockers:
         closure_blockers = ports.proof_errors(paths, plan, state)
@@ -412,10 +420,6 @@ def inspect_project(
     }
     if status_view:
         from pyramid_status import delivery_status
-        target = status_view if isinstance(status_view, str) else None
-        if target is not None and (not active or target not in {
-                n["id"] for n in plan["nodes"] if n["selection"] == "primary"}):
-            raise PyramidError("--status NODE requires a primary node of an active plan")
         return delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,
                                target, harness_for, closure_blockers)
     return overview

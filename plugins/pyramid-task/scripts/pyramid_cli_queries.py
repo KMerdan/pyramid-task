@@ -34,7 +34,7 @@ def add_initial_commands(sub):
     group = inspect.add_mutually_exclusive_group()
     group.add_argument("--usage", action="store_true", help="Report local cross-project CLI usage (no project required)")
     group.add_argument("--status", nargs="?", const=True, default=False, metavar="NODE",
-                       help="Show current intent, blockers and evidence for the next audit or a primary node")
+                       help="Show current intent or compact primary-node readiness and proof options (--full for details)")
     group.add_argument("--summary", action="store_true")
     group.add_argument("--ready", action="store_true")
     group.add_argument("--blocked", action="store_true")

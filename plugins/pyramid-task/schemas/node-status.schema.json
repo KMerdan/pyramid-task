@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/node-status.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "context", "focus", "verification", "execution", "omitted",
+               "evidence", "diagnoses", "holds", "setup_blockers"],
+  "$defs": {"strings": {"type": "array", "items": {"type": "string"}}},
+  "properties": {
+    "schema": {"const": "pyramid-node-status-v1"},
+    "context": {"type": "object", "required": ["id", "plan_id", "plan_revision", "graph_version"]},
+    "verification": {"type": "string"}, "execution": {"type": "string"},
+    "focus": {"type": "object", "additionalProperties": false,
+      "required": ["target", "ready", "blockers", "refresh_inspection_ids", "audit_guard"],
+      "properties": {
+        "target": {"type": "string"}, "ready": {"type": "boolean"}, "audit_guard": {"type": "string"},
+        "blockers": {"$ref": "#/$defs/strings"}, "refresh_inspection_ids": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "setup_blockers": {"$ref": "#/$defs/strings"},
+    "holds": {"type": "array", "items": {
+      "type": "object", "required": ["node", "reason"], "additionalProperties": false,
+      "properties": {"node": {"type": "string"}, "reason": {"type": "string"}}
+    }},
+    "evidence": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["requirement", "owner", "action", "reason", "runs", "audited_runs"],
+      "properties": {
+        "requirement": {"type": "string"}, "owner": {"type": ["string", "null"]},
+        "action": {"enum": ["unknown", "blocked", "collect", "refresh", "reuse"]},
+        "reason": {"type": "string"}, "runs": {"$ref": "#/$defs/strings"},
+        "audited_runs": {"$ref": "#/$defs/strings"}
+      }
+    }},
+    "diagnoses": {"type": "array", "items": {
+      "type": "object", "required": ["node", "check", "reason", "action", "missing", "resume"],
+      "properties": {
+        "node": {"type": "string"}, "check": {"type": "string"}, "reason": {"type": "string"},
+        "action": {"type": "string"}, "missing": {"$ref": "#/$defs/strings"}, "resume": {"type": ["string", "null"]}
+      }
+    }},
+    "omitted": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "details_query": {"type": "string"}
+  }
+}

@@ -54,6 +54,43 @@ def evidence_rows(packet, records, requirements):
                    runs=runs, audited_runs=sorted(audited.intersection(runs)))
 
 
+def findings(nodes, records):
+    diagnoses = []
+    for node in nodes:
+        item = records[node["id"]]
+        if item["verification"] == "passed":
+            continue
+        for check in (item.get("last_audit") or {}).get("checks") or []:
+            if check["result"] == "failed":
+                diagnoses.append(dict(node=node["id"], check=check["id"],
+                                      reason=check.get("failure_class", "unclassified"),
+                                      action=ACTIONS.get(check.get("failure_class"),
+                                                         "Inspect the failed observation before retrying."),
+                                      missing=check.get("missing_facts", []),
+                                      resume=check.get("resume_when")))
+    return diagnoses
+
+
+def node_status(node, records, summary, packet):
+    """Retain node decisions from readiness_summary and the validated harness."""
+    target = node["id"]
+    focus = {k: summary[k] for k in ("target", "ready", "blockers", "refresh_inspection_ids", "audit_guard")}
+    omitted = {k: v for k, v in summary["omitted_fields"].items() if k in focus}
+    item = records[target]
+    result = dict(schema="pyramid-node-status-v1", context=summary["context"], focus=focus,
+                  verification=item["verification"], execution=item["execution"], omitted=omitted)
+    rows = dict(evidence=list(evidence_rows(packet, records, node.get("required_evidence", []))),
+                diagnoses=findings([node], records), setup_blockers=packet["setup_blockers"],
+                holds=[dict(node=target, reason=item["blocker"])] if item.get("blocker") else [])
+    for key, items in rows.items():
+        result[key] = items[:8]
+        if len(items) > 8:
+            omitted[key] = len(items) - 8
+    if omitted:
+        result["details_query"] = f"inspect --status {target} --full --json"
+    return result
+
+
 def delivery_status(overview, graph, state, readiness, parallel_batch, full,
                     target, harness_for, closure_blockers):
     nodes = [n for n in graph["nodes"] if n["selection"] == "primary"]
@@ -77,19 +114,7 @@ def delivery_status(overview, graph, state, readiness, parallel_batch, full,
     batch = None
     if groups:
         batch = {k: groups[0][k] for k in ("task_ids", "recommended_subagents", "isolation", "join_gate")}
-    diagnoses = []
-    for node in nodes:
-        item = records[node["id"]]
-        if item["verification"] == "passed":
-            continue
-        for check in (item.get("last_audit") or {}).get("checks") or []:
-            if check["result"] == "failed":
-                diagnoses.append(dict(node=node["id"], check=check["id"],
-                                      reason=check.get("failure_class", "unclassified"),
-                                      action=ACTIONS.get(check.get("failure_class"),
-                                                         "Inspect the failed observation before retrying."),
-                                      missing=check.get("missing_facts", []),
-                                      resume=check.get("resume_when")))
+    diagnoses = findings(nodes, records)
     result = {k: overview[k] for k in ("plan_id", "title", "revision", "graph_version", "context",
                                       "closure_ready", "verification_mode")}
     result.update(schema="pyramid-status-v1", intent=graph["intent"]["id"],
@@ -123,24 +148,17 @@ def delivery_status(overview, graph, state, readiness, parallel_batch, full,
 
 
 def render_status(data):
-    p = data["progress"]
-    lines = [f'{data["title"]} · {data["plan_id"]} / {data["intent"]} · {data["lifecycle"]}',
-             f'Implemented {p["implemented"]}/{p["executable"]} executable nodes · '
-             f'Verified {p["verified"]}/{p["primary"]} primary nodes · '
-             f'Audits passed {p["passed_gates"]}/{p["gates"]}',
-             f'Closure ready: {data["closure_ready"]} · {data["verification_mode"]}']
-    lines.extend("Close blocked: " + msg for msg in data["closure_blockers"])
+    if data["schema"] == "pyramid-node-status-v1":
+        lines = [f'Execution: {data["execution"]} · recorded verification: {data["verification"]}']
+    else:
+        lines = overview_lines(data)
     lines.extend(f'Hold {row["node"]}: {row["reason"]}' for row in data["holds"])
-    if data["outcome"]:
-        lines.append("Outcome in focus: " + data["outcome"])
-    if data["gates"]:
-        lines.append("Audit nodes: " + ", ".join(f'{g["id"]} ({g["verification"]})' for g in data["gates"]))
     focus = data["focus"]
     if focus:
         lines.append(f'{focus["target"]} · audit ready: {focus["ready"]}')
         lines.extend("  - " + b for b in focus["blockers"])
         for key, label in (("acceptance_criteria", "Criterion"), ("required_evidence", "Required evidence")):
-            for entry in data[key]:
+            for entry in data.get(key, []):
                 lines.append(f'  {label} {entry["id"]}: {entry["description"]}')
         lines.extend("  Setup: " + msg for msg in data["setup_blockers"])
         for row in data["evidence"]:
@@ -159,9 +177,9 @@ def render_status(data):
         if row["resume"]:
             lines.append("  Resume when: " + row["resume"])
     for key in ("ready", "working", "paused", "blocked"):
-        if data[key]:
+        if data.get(key):
             lines.append(key.capitalize() + ": " + ", ".join(data[key]))
-    if data["suggested_batch"]:
+    if data.get("suggested_batch"):
         batch = data["suggested_batch"]
         lines.append("Possible parallel batch (not dispatched): " + ", ".join(batch["task_ids"])
                      + " · " + batch["isolation"])
@@ -169,3 +187,18 @@ def render_status(data):
         node = " " + focus["target"] if focus else ""
         lines.append(f"Additional detail omitted. Use --status{node} --full --json.")
     return "\n".join(lines)
+
+
+def overview_lines(data):
+    p = data["progress"]
+    lines = [f'{data["title"]} · {data["plan_id"]} / {data["intent"]} · {data["lifecycle"]}',
+             f'Implemented {p["implemented"]}/{p["executable"]} executable nodes · '
+             f'Verified {p["verified"]}/{p["primary"]} primary nodes · '
+             f'Audits passed {p["passed_gates"]}/{p["gates"]}',
+             f'Closure ready: {data["closure_ready"]} · {data["verification_mode"]}']
+    lines.extend("Close blocked: " + msg for msg in data["closure_blockers"])
+    if data["outcome"]:
+        lines.append("Outcome in focus: " + data["outcome"])
+    if data["gates"]:
+        lines.append("Audit nodes: " + ", ".join(f'{g["id"]} ({g["verification"]})' for g in data["gates"]))
+    return lines
