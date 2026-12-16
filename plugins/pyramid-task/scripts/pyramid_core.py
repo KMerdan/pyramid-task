@@ -40,7 +40,7 @@ from pyramid_graph import (
     node_map,
     start_blockers,
 )
-from pyramid_parallel import build_parallel_frontier, _patterns_overlap, _task_scopes
+from pyramid_parallel import DEFAULT_MAX_AGENTS, build_parallel_frontier, _patterns_overlap, _task_scopes
 from pyramid_amendment import prepare_amendment
 from pyramid_verification import (
     VerificationError, contracts as verification_contracts, normalize_proofs,
@@ -602,7 +602,7 @@ def inspect_project(
     assurance_summary_view: bool = False,
     assurance_detail: bool = False,
     parallel_ready: bool = False,
-    max_agents: int = 4,
+    max_agents: int = DEFAULT_MAX_AGENTS,
     audit_readiness: str | None = None,
     harness: str | None = None,
     footprint: bool = False,

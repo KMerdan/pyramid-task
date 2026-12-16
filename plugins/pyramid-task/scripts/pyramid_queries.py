@@ -13,7 +13,7 @@ from pyramid_graph import node_map
 from pyramid_history import HistoryError
 from pyramid_history import history_health
 from pyramid_history import query_history
-from pyramid_parallel import build_parallel_frontier
+from pyramid_parallel import DEFAULT_MAX_AGENTS, build_parallel_frontier
 from pyramid_projection import task_packet
 from pyramid_projection import task_summary
 from pyramid_results import _audit_prerequisite_errors
@@ -172,7 +172,7 @@ def inspect_project(
     assurance_summary_view: bool = False,
     assurance_detail: bool = False,
     parallel_ready: bool = False,
-    max_agents: int = 4,
+    max_agents: int = DEFAULT_MAX_AGENTS,
     audit_readiness: str | None = None,
     harness: str | None = None,
     harness_explain: bool = False,

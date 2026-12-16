@@ -9,6 +9,7 @@ from typing import Any
 
 from pyramid_graph import AUDIT_BLOCKING
 
+DEFAULT_MAX_AGENTS = 1 + 2  # Coordinator plus two concurrent subagents.
 BATCHABLE_REFRESH_POLICIES = {"per-wave", "pre-audit", "release"}
 BROAD_WRITE_PATTERNS = {
     "",
@@ -340,7 +341,7 @@ def build_parallel_frontier(
     task_guards: dict[str, str],
     context: dict[str, Any],
     graph_version: int,
-    max_agents: int = 4,
+    max_agents: int = DEFAULT_MAX_AGENTS,
     assurance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Derive conflict-safe parallel batches without mutating canonical state."""

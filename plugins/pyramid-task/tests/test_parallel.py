@@ -64,7 +64,7 @@ def frontier(
     *,
     edges: list[dict] | None = None,
     assurance: dict | None = None,
-    max_agents: int = 4,
+    max_agents: int | None = None,
     candidate_ids: list[str] | None = None,
 ) -> dict:
     plan = {
@@ -85,7 +85,7 @@ def frontier(
             "graph_version": 1,
         },
         graph_version=1,
-        max_agents=max_agents,
+        **({} if max_agents is None else {"max_agents": max_agents}),
         assurance=assurance,
     )
 
@@ -272,7 +272,9 @@ class ParallelFrontierTests(unittest.TestCase):
 
     def test_agent_budget_caps_balanced_groups(self) -> None:
         nodes = [task(f"TASK-{letter}", f"src/{letter.lower()}/**") for letter in "ABCDE"]
-        result = frontier(nodes, max_agents=3)
+        result = frontier(nodes)
+        self.assertEqual([2, 1], [group["recommended_subagents"] for group in result["groups"]])
+        self.assertEqual(4, frontier(nodes, max_agents=5)["groups"][0]["recommended_subagents"])
         self.assertEqual([2, 3], sorted(len(group["task_ids"]) for group in result["groups"]))
         self.assertEqual([3, 2], [len(group["task_ids"]) for group in result["groups"]])
         self.assertEqual(5, result["parallel_task_count"])
@@ -313,11 +315,13 @@ class ParallelFrontierTests(unittest.TestCase):
         jsonschema.validate(result, schema)
 
     def test_cli_exposes_parallel_frontier_options(self) -> None:
+        command = ["inspect", "--project", "/tmp/project", "--parallel-ready"]
+        self.assertEqual(3, build_parser().parse_args(command).max_agents)
         args = build_parser().parse_args(
-            ["inspect", "--project", "/tmp/project", "--parallel-ready", "--max-agents", "3"]
+            command + ["--max-agents", "4"]
         )
         self.assertTrue(args.parallel_ready)
-        self.assertEqual(3, args.max_agents)
+        self.assertEqual(4, args.max_agents)
 
     def test_pure_modules_do_not_depend_on_transaction_facade(self) -> None:
         for module in ("pyramid_graph.py", "pyramid_parallel.py"):
@@ -363,7 +367,8 @@ class ParallelRuntimeTests(unittest.TestCase):
 
     def test_parallel_inspection_is_read_only_and_schema_valid(self) -> None:
         before = self.canonical_snapshot()
-        result = inspect_project(self.root, parallel_ready=True, max_agents=3)
+        result = inspect_project(self.root, parallel_ready=True)
+        self.assertEqual(3, result["max_agents"])
         after = self.canonical_snapshot()
         self.assertEqual(before, after)
         self.assertEqual([["CONTRACT-102", "RESEARCH-101"]], [group["task_ids"] for group in result["groups"]])

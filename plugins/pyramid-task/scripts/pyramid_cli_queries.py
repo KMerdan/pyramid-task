@@ -1,6 +1,7 @@
 """queries CLI family; existing parser order and operation branches."""
 from __future__ import annotations
 from pathlib import Path
+from pyramid_parallel import DEFAULT_MAX_AGENTS
 from pyramid_errors import PyramidError
 from pyramid_cli_options import add_json
 from pyramid_cli_options import add_project
@@ -60,8 +61,8 @@ def add_initial_commands(sub):
     inspect.add_argument(
             "--max-agents",
             type=int,
-            default=4,
-            help="Maximum coordinator plus sub-agents in one parallel batch",
+            default=DEFAULT_MAX_AGENTS,
+            help="Total slots including the coordinator (default %(default)s, including two subagents)",
         )
     inspect.add_argument("--usage-days", type=int, help="Limit --usage to the last N UTC calendar days")
     inspect.add_argument("--source-dependencies", action="store_true", help="With --proof-analysis, extract advisory JS/TS/Rust/Python dependencies")

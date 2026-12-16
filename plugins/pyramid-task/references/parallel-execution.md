@@ -19,6 +19,8 @@ The analysis is conservative. Missing asset coverage, missing refresh policy, `p
 
 ## Frontier output
 
+Use three total slots by default, including the coordinator. Respect smaller host limits. Only raise this budget when the user explicitly requests it. Count helpers and workers together across all groups.
+
 Each group contains:
 
 - a deterministic group ID and same-wave task IDs;

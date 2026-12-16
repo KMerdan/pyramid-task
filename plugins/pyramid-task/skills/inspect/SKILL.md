@@ -60,7 +60,7 @@ python3 ../../scripts/pyramid.py validate --project <project-root> --json
 ```bash
 python3 ../../scripts/pyramid.py inspect --project <project-root> --summary --json
 python3 ../../scripts/pyramid.py inspect --project <project-root> --ready --json
-python3 ../../scripts/pyramid.py inspect --project <project-root> --parallel-ready --max-agents 4 --json
+python3 ../../scripts/pyramid.py inspect --project <project-root> --parallel-ready --json
 python3 ../../scripts/pyramid.py inspect --project <project-root> --blocked --json
 python3 ../../scripts/pyramid.py inspect --project <project-root> --pending-audits --json
 python3 ../../scripts/pyramid.py inspect --project <project-root> --audit-readiness GATE-205 --json

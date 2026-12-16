@@ -130,7 +130,8 @@ Raw helpers return `freshness: pending` and `final_evidence_eligible: false`. Du
 Graph-task workers have priority because they advance independently auditable outcomes. Calculate helper capacity globally:
 
 ```text
-helper_slots = host_agent_capacity - coordinator - active_graph_task_workers
+total_slots = min(host_agent_capacity, user_total_slots_or_default_3)
+helper_slots = max(0, total_slots - 1 - reserved_or_active_graph_workers - active_helpers)
 ```
 
 Do not count a helper slot twice or allow untracked nested delegation. A worker may request a helper, but only the coordinator may reserve the slot and issue the job. Stop spawning when the host limit, task-worker reservation, or returned result budget would be exceeded.
