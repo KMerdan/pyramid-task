@@ -1,0 +1,271 @@
+{
+  "arm": "E",
+  "seconds": 47.3851,
+  "thread_usage": [
+    {
+      "input_tokens": 296113,
+      "cached_input_tokens": 284950,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1223,
+      "reasoning_output_tokens": 0,
+      "total_tokens": 297336
+    },
+    {
+      "input_tokens": 131093,
+      "cached_input_tokens": 118883,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 279,
+      "reasoning_output_tokens": 0,
+      "total_tokens": 131372
+    },
+    {
+      "input_tokens": 132159,
+      "cached_input_tokens": 119974,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 274,
+      "reasoning_output_tokens": 0,
+      "total_tokens": 132433
+    },
+    {
+      "input_tokens": 133219,
+      "cached_input_tokens": 121057,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 274,
+      "reasoning_output_tokens": 0,
+      "total_tokens": 133493
+    }
+  ],
+  "cli_end": 47.1425,
+  "error": null,
+  "children": 3,
+  "matches_threads": true,
+  "distinct_owners": 4,
+  "waits": 2,
+  "usage": {
+    "input_tokens": 296113,
+    "cached_input_tokens": 284950,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1223,
+    "reasoning_output_tokens": 0
+  },
+  "events": [
+    [
+      19.2542,
+      "assign",
+      0,
+      "dispatch"
+    ],
+    [
+      19.2544,
+      "assign",
+      1,
+      "volume"
+    ],
+    [
+      19.2545,
+      "assign",
+      2,
+      "arrival"
+    ],
+    [
+      19.2546,
+      "assign",
+      3,
+      "retries"
+    ],
+    [
+      21.2309,
+      "pass",
+      2,
+      "arrival"
+    ],
+    [
+      21.231,
+      "assign",
+      2,
+      "disorder"
+    ],
+    [
+      21.3663,
+      "pass",
+      1,
+      "volume"
+    ],
+    [
+      21.3663,
+      "assign",
+      1,
+      "coverage"
+    ],
+    [
+      21.5413,
+      "pass",
+      3,
+      "retries"
+    ],
+    [
+      21.5414,
+      "assign",
+      3,
+      "excess"
+    ],
+    [
+      21.6315,
+      "pass",
+      0,
+      "dispatch"
+    ],
+    [
+      21.6315,
+      "assign",
+      0,
+      "waits"
+    ],
+    [
+      23.4537,
+      "pass",
+      2,
+      "disorder"
+    ],
+    [
+      23.8146,
+      "pass",
+      1,
+      "coverage"
+    ],
+    [
+      23.8146,
+      "assign",
+      1,
+      "traffic"
+    ],
+    [
+      23.8149,
+      "assign",
+      2,
+      "details"
+    ],
+    [
+      24.694,
+      "pass",
+      3,
+      "excess"
+    ],
+    [
+      24.694,
+      "assign",
+      3,
+      "anomalies"
+    ],
+    [
+      25.519,
+      "pass",
+      0,
+      "waits"
+    ],
+    [
+      25.5191,
+      "assign",
+      0,
+      "wait_totals"
+    ],
+    [
+      26.2997,
+      "pass",
+      1,
+      "traffic"
+    ],
+    [
+      26.3017,
+      "pass",
+      2,
+      "details"
+    ],
+    [
+      27.5964,
+      "pass",
+      0,
+      "wait_totals"
+    ],
+    [
+      27.5996,
+      "pass",
+      3,
+      "anomalies"
+    ],
+    [
+      27.5996,
+      "assign",
+      0,
+      "risks"
+    ],
+    [
+      29.9904,
+      "pass",
+      0,
+      "risks"
+    ],
+    [
+      29.9904,
+      "assign",
+      0,
+      "worklist"
+    ],
+    [
+      33.1758,
+      "pass",
+      0,
+      "worklist"
+    ],
+    [
+      33.1758,
+      "assign",
+      0,
+      "dashboard"
+    ],
+    [
+      35.9665,
+      "pass",
+      0,
+      "dashboard"
+    ],
+    [
+      35.9666,
+      "assign",
+      0,
+      "escalations"
+    ],
+    [
+      40.7873,
+      "pass",
+      0,
+      "escalations"
+    ]
+  ],
+  "sql": {
+    "arrival": "SELECT job,seq,stamp,lag(stamp) OVER(PARTITION BY job ORDER BY seq) FROM receipts",
+    "volume": "SELECT job, count(*), min(stamp), max(stamp) FROM receipts GROUP BY job",
+    "retries": "SELECT job,payload,count(*) FROM receipts GROUP BY job,payload HAVING count(*)>1",
+    "dispatch": "SELECT id, action, CASE WHEN action='wait' THEN CASE WHEN connected=0 THEN 'offline' ELSE 'duplicate' END END FROM jobs JOIN route USING(id)",
+    "disorder": "SELECT id,count(CASE WHEN prev_ts>stamp THEN 1 END),max(CASE WHEN prev_ts>stamp THEN prev_ts-stamp ELSE 0 END) FROM arrival GROUP BY id",
+    "coverage": "SELECT j.id, coalesce(v.n,0), coalesce(v.last_ts-v.first_ts,0) FROM jobs j LEFT JOIN volume v ON j.id=v.id",
+    "excess": "SELECT id,sum(copies-1) FROM retries GROUP BY id",
+    "waits": "SELECT id, reason, accepted FROM dispatch JOIN jobs USING(id) WHERE action='wait'",
+    "traffic": "SELECT d.action, count(*), sum(c.n=0), max(c.span) FROM dispatch d JOIN coverage c ON d.id=c.id GROUP BY d.action",
+    "details": "SELECT d.id,d.action,l.payload,coalesce(c.n,0)\nFROM dispatch d LEFT JOIN coverage c ON c.id=d.id LEFT JOIN latest l ON l.id=d.id",
+    "wait_totals": "SELECT reason, count(*), sum(accepted) FROM waits GROUP BY reason",
+    "anomalies": "WITH ids AS (SELECT id FROM disorder WHERE late>0 UNION SELECT id FROM excess WHERE extra>0)\nSELECT ids.id, coalesce(d.late,0), coalesce(e.extra,0), coalesce(d.largest,0)\nFROM ids LEFT JOIN disorder d USING(id) LEFT JOIN excess e USING(id)",
+    "risks": "SELECT id, action, 5*coalesce(late,0)+2*coalesce(extra,0)+3*(action='wait')+(n=0) FROM details LEFT JOIN anomalies USING(id)",
+    "worklist": "WITH ranked AS (SELECT id,action,score,row_number() OVER(PARTITION BY action ORDER BY score DESC,id) AS position FROM risks WHERE score>0) SELECT * FROM ranked WHERE position<=3",
+    "dashboard": "SELECT action,n,unseen,longest,CASE WHEN action='wait' THEN coalesce((SELECT sum(accepted_n) FROM wait_totals),0) ELSE 0 END,(SELECT count(*) FROM worklist w WHERE w.action=t.action) FROM traffic t",
+    "escalations": "SELECT w.id,w.action,w.position,w.score,d.payload,b.n FROM worklist w JOIN details d ON d.id=w.id JOIN dashboard b ON b.action=w.action WHERE w.score>=3"
+  },
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "session_offsets": [
+    0.0,
+    5.369,
+    9.831,
+    14.163
+  ]
+}
