@@ -1,0 +1,102 @@
+{
+  "case": 3,
+  "arm": "B",
+  "version": "5.0.0-dev.1",
+  "start_hash": "1d57d0298628b27ae923477f06fd10160eb28afc3802ee88aed10ca6fa9dedc1",
+  "valid": [
+    false,
+    false
+  ],
+  "tests": [],
+  "queries": [
+    [
+      [
+        "--audit-readiness",
+        "RESEARCH-101",
+        "--readiness-summary"
+      ],
+      0,
+      1469
+    ],
+    [
+      [
+        "--audit-readiness",
+        "CONTRACT-102",
+        "--readiness-summary"
+      ],
+      0,
+      1469
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101"
+      ],
+      0,
+      1904
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102"
+      ],
+      0,
+      2126
+    ],
+    [
+      [
+        "--audit-readiness",
+        "CONTRACT-102",
+        "--readiness-summary"
+      ],
+      0,
+      1385
+    ]
+  ],
+  "attempts": [
+    {
+      "actions": [
+        "RUN",
+        "REUSE"
+      ],
+      "hashes": [
+        "3762d56a3045b4c9ef43f6b3f10f9aecf54e07fe0eded3d24706b5d8a7146727",
+        "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+      ],
+      "redundant": 0,
+      "valid": [
+        false,
+        true
+      ],
+      "held": "dd5707fb13418d481db11bc4a052c56216e02842af7792c9954f49d659c76fc1",
+      "result": "RELEASED",
+      "ci_seconds": 0.7386
+    }
+  ],
+  "released": 15.5212,
+  "error": null,
+  "approved": [
+    "3762d56a3045b4c9ef43f6b3f10f9aecf54e07fe0eded3d24706b5d8a7146727",
+    "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+  ],
+  "seconds": 20.1717,
+  "usage": {
+    "input_tokens": 142606,
+    "cached_input_tokens": 127956,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 392,
+    "reasoning_output_tokens": 0
+  },
+  "commands": 5,
+  "skill_read": true,
+  "changed": [
+    "receipt.sql"
+  ],
+  "sql": {
+    "receipt.sql": "SELECT j.id, (SELECT r.payload FROM receipts AS r WHERE r.job = j.id ORDER BY r.stamp DESC, r.seq DESC LIMIT 1) AS payload FROM jobs AS j ORDER BY j.id\n",
+    "route.sql": "SELECT id, CASE WHEN stopped <> 0 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id\n"
+  },
+  "skill_observed": true,
+  "thread_hash": "30d6a7ab1dcd860c6aaae70f00a1d34bc18baba741a9dfd78349bd49074ff97a",
+  "both_inspected": true
+}

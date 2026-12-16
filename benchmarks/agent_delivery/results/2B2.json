@@ -1,0 +1,107 @@
+{
+  "case": 2,
+  "arm": "B2",
+  "version": "5.0.0-dev.1",
+  "start_hash": "a82acfd1576a7148b4a5bc749dcaa7bfe05602621e554769427ee47dd39e8c21",
+  "valid": [
+    false,
+    false
+  ],
+  "tests": [],
+  "queries": [
+    [
+      [
+        "--status",
+        "RESEARCH-101"
+      ],
+      0,
+      3896
+    ],
+    [
+      [
+        "--status",
+        "CONTRACT-102"
+      ],
+      0,
+      3772
+    ],
+    [
+      [
+        "--status",
+        "RESEARCH-101"
+      ],
+      0,
+      3959
+    ],
+    [
+      [
+        "--harness",
+        "RESEARCH-101"
+      ],
+      0,
+      2122
+    ],
+    [
+      [
+        "--status",
+        "CONTRACT-102"
+      ],
+      0,
+      3772
+    ],
+    [
+      [
+        "--harness",
+        "CONTRACT-102"
+      ],
+      0,
+      1908
+    ]
+  ],
+  "attempts": [
+    {
+      "actions": [
+        "REUSE",
+        "RUN"
+      ],
+      "hashes": [
+        "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+        "b2e0d1739f70ceea72aba645c1c04eda4711bfc2a9b9170ef31e1fa3b5c84425"
+      ],
+      "redundant": 0,
+      "valid": [
+        true,
+        false
+      ],
+      "held": "9112019f858a46637effff964f676295ea2dc77a67494f4a3ae30a82e03fd607",
+      "result": "RELEASED",
+      "ci_seconds": 0.7282
+    }
+  ],
+  "released": 17.6606,
+  "error": null,
+  "approved": [
+    "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+    "b2e0d1739f70ceea72aba645c1c04eda4711bfc2a9b9170ef31e1fa3b5c84425"
+  ],
+  "seconds": 22.0288,
+  "usage": {
+    "input_tokens": 139606,
+    "cached_input_tokens": 125775,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 488,
+    "reasoning_output_tokens": 10
+  },
+  "commands": 9,
+  "skill_read": true,
+  "changed": [
+    "route.sql"
+  ],
+  "sql": {
+    "route.sql": "SELECT id, CASE WHEN stopped = 1 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id\n",
+    "receipt.sql": "SELECT j.id, (SELECT r.payload FROM receipts AS r WHERE j.id = r.job ORDER BY r.stamp DESC, r.seq DESC LIMIT 1) AS payload FROM jobs AS j ORDER BY j.id\n"
+  },
+  "skill_observed": true,
+  "thread_hash": "2757fa11dbb2da1fea83cf1a1aa1c69ebcbd306943208748dd9aea0fc3d2e75a",
+  "both_inspected": true
+}
