@@ -4,7 +4,7 @@
 
 Pyramid Task is a plugin for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
 
-[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 4.6](#storage-and-resources-in-46) · [简体中文](README.zh-CN.md)
+[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.0](docs/releases/5.0.0.md) · [简体中文](README.zh-CN.md)
 
 > **“Yesterday we fixed the CSV importer. Can I safely retry a failed upload?”**
 
@@ -21,9 +21,9 @@ The patch stays **implemented**. Recovery stays **unverified** until an independ
 
 You need Python 3.10+ and a plugin-enabled host. Choose your host below and start a fresh session after installing.
 
-**Stable** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) from `main` · [Release notes](docs/releases/4.6.0.md) · [System architecture](#system-architecture)
+**Stable** [5.0.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.0.0) from `main` · [Release notes](docs/releases/5.0.0.md) · [System architecture](#system-architecture)
 
-**Development branch** [5.0.0-dev.1](docs/releases/5.0.0-dev.1.md) adds current intent and evidence status, defaults to two concurrent subagents, and supports optional checks for task outputs. The installation commands below use the stable release.
+Use `inspect --status` to see which checks still block delivery and which evidence you can reuse. The default budget allows two concurrent subagents. [Task scope checks and isolated build outputs](docs/releases/5.0.0.md#optional-safeguards) are opt-in.
 
 ### Codex
 

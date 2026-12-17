@@ -21,9 +21,9 @@ Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务
 
 需要 Python 3.10 或更高版本，以及支持插件的客户端。按你使用的客户端选择一组命令，安装后在项目中打开新会话。
 
-**稳定版** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) 来自 `main` · [发布说明](docs/releases/4.6.0.md) · [工作原理](#工作原理)
+**稳定版** [5.0.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.0.0) 来自 `main` · [发布说明](docs/releases/5.0.0.md) · [工作原理](#工作原理)
 
-**开发分支** [5.0.0-dev.1](docs/planning/v5.0/README.md) 可查询当前目标的验收状态和证据，默认最多同时使用两个子代理。提交前范围检查和宿主临时输出隔离均按需启用。下方安装命令仍指向稳定版。
+用 `inspect --status` 查看当前目标还缺哪些验收条件、哪些证据可以复用。默认最多同时使用两个子代理。[提交前范围检查和宿主临时输出隔离](docs/planning/v5.0/README.md#使用边界)均按需启用。
 
 ### Codex
 
@@ -146,7 +146,7 @@ python3 "$pyr" visualize --project "$project" --live --open --json
 
 ## 存储与资源管理
 
-**4.6 按需启用。** 当前项目沿用 V3 目录结构。请从源码仓库根目录执行以下只读命令，把 `project` 换成已有 Pyramid 计划的目录。
+**按需启用。** 当前项目沿用 V3 目录结构。请从源码仓库根目录执行以下只读命令，把 `project` 换成已有 Pyramid 计划的目录。
 
 ```bash
 pyr=plugins/pyramid-task/scripts/pyramid.py

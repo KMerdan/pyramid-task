@@ -1,4 +1,4 @@
-# 5.0 dev · 缩短当前交付的验收路径
+# 5.0 · 缩短当前交付的验收路径
 
 基线为 v4.6.0（14d1368）。旧 5.0 保持冻结在 archive/old-5.0。保留 V3 台账、生命周期、独立审核和正式关闭条件。反馈窗口有重叠，不能将失败次数等同于独立缺陷数。
 
@@ -14,11 +14,11 @@
 - P1 保留同一协调者、两个并发子代理的默认预算。显式 max-agents 含协调者，默认 3。沿用 wave、资源声明、工作区隔离和审核契约。宿主实际容量需另行核对。暂缓动态调度引擎和默认并行审核。
 - P2 的耗时汇总、外部等待统计和估时均未纳入本轮。
 - 排除跨项目汇总、历史 Intent 完成率、自动 Advisor、默认 Memory 和递归重规划。复用 history 追溯原因。
-- [审核及返工实验](../../../benchmarks/gate_delivery/host-and-rework.md)未观察到集中提示改善质量或轮数，恢复 4.6 审核提示。保留[证据复用实验](../../../benchmarks/pipeline/README.md)与[并发实验](../../../benchmarks/dispatch/README.md)的适用边界。5.0 dev 未发布。
+- [审核及返工实验](../../../benchmarks/gate_delivery/host-and-rework.md)未观察到集中提示改善质量或轮数，恢复 4.6 审核提示。保留[证据复用实验](../../../benchmarks/pipeline/README.md)与[并发实验](../../../benchmarks/dispatch/README.md)的适用边界。
 
-## 当前开发版
+## 5.0.0 正式版
 
-5.0.0-dev.1 已收敛，尚未发布。[版本说明](../../releases/5.0.0-dev.1.md)列出了与稳定版的差异、使用条件和切换注意事项。
+[版本说明](../../releases/5.0.0.md)列出了相对 4.6 的变化、使用条件和切换注意事项。
 
 两项 P0 已实现并完成[两轮配对验证](../../../benchmarks/acceptance/README.md)。在本工作区传入已有项目根目录和真实节点编号。
 
