@@ -1,88 +1,189 @@
-// Orthographic section of the three levels in the recovery plan.
+// Playback of the recorded example. No host commands run in this page.
 (() => {
-  const canvas = document.querySelector('#pyramid');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const width = 480, height = 264;
-  const layers = [
-    { name: 'INTENT', note: 'Safe operation', low: 106, high: 160, lift: 32, labelY: 44 },
-    { name: 'OUTCOME', note: 'Validated execution', low: 55, high: 106, lift: 16, labelY: 113 },
-    { name: 'WORK', low: 0, high: 55, lift: 0, labelY: 185 }
-  ];
-  const inks = {
-    paper: {line:'#4f6683', left:'#e3ebf5', right:'#c8d7ea', top:'#f2f6fc'},
-    pending: {line:'#164da4', left:'#8bb8ff', right:'#5c96ea', top:'#b4d2ff'},
-    pass: {line:'#086453', left:'#8cd4c2', right:'#5cb8a2', top:'#b6e8d9'},
-    fail: {line:'#973e24', left:'#f5b298', right:'#e38c72', top:'#ffd3c1'}
+  'use strict';
+  const $ = selector => document.querySelector(selector);
+  const $$ = selector => [...document.querySelectorAll(selector)];
+  const text = (selector, value) => { $(selector).textContent = value; };
+  const tr = (en, zh) => document.documentElement.lang === 'en' ? en : zh;
+  const run = JSON.parse($('#recorded-run').textContent);
+  const roles = ['plan', 'execute', 'check', 'advise'];
+  const hostNames = {codex: 'Codex', claude: 'Claude Code'};
+  const catalogs = new Map();
+  let catalogRequest = 0;
+  let host = 'codex';
+  let step = 'audit';
+  const states = {
+    audit: {
+      record: run.check,
+      status: ['Implemented · audit pending', '已实现 · 待审核'],
+      title: ['Check verifies recovery.', '由 Check 验证恢复过程。'],
+      body: ['The reviewer gets two acceptance criteria and the changed file. A passing audit unlocks the integration check.',
+        '审核助手收到两个验收条件和改动的文件。通过审核后，才能继续联合验证。'],
+    },
+    fail: {
+      record: run.fail,
+      status: ['Failed · repair ready', '审核失败 · 等待修复'],
+      title: ['Execute gets the failed check.', '由 Execute 修复原任务。'],
+      body: [run.fail.audit.evidence[0] + ' The integration check waits while the agent repairs TASK-201.',
+        '中断后仍有部分写入。助手需要修复 TASK-201，联合验证暂时等待。'],
+      actions: [['repair', 'Claim repair', '接手修复'], ['advise', 'Investigate first', '先调查原因']],
+    },
+    repair: {
+      record: run.fail,
+      status: ['Repair in progress', '修复中'],
+      title: ['Repair the rollback path.', '修复回滚逻辑。'],
+      body: ['Execute has the failed check and its evidence. Submit the repair for a fresh audit.',
+        'Execute 已收到失败记录和证据。提交修复后需要重新审核。'],
+      actions: [['audit', 'Submit repair', '提交修复']],
+    },
+    advise: {
+      record: run.advise,
+      status: ['Investigation · repair open', '调查中 · 仍需修复'],
+      title: ['Advise investigates the failure.', '由 Advise 调查原因。'],
+      body: [run.advise.question + ' The advisor receives the task and its dependency.',
+        '哪条失败路径留下了部分写入？顾问可以查看当前任务和它的依赖。'],
+      actions: [['repair', 'Claim repair', '接手修复'], ['replan', 'Review plan', '检查计划']],
+    },
+    replan: {
+      record: run.replan,
+      status: ['Plan review · repair open', '复核计划 · 仍需修复'],
+      title: ['Plan reviews the original goal.', '由 Plan 复核原始目标。'],
+      body: ['The planner can propose a revision. The original plan and failed audit stay in place until a change is approved.',
+        '规划助手可以提出修改建议。审批通过前，原计划和审核失败记录保持不变。'],
+      actions: [['repair', 'Keep scope and repair', '按原范围修复']],
+    },
+    pass: {
+      record: run.pass,
+      status: ['Task passed · gate ready', '任务通过 · 等待联合验证'],
+      title: ['Check can test the pieces together.', '由 Check 进行联合验证。'],
+      body: [run.pass.audit.evidence[0] + ' TASK-201 passed. The reviewer can now test the executor against its contract at GATE-290.',
+        '中断后数据已恢复原状。TASK-201 通过了审核，接下来可以在 GATE-290 验证执行器和契约是否一致。'],
+      actions: [['gate', 'Claim integration check', '接手联合验证']],
+    },
+    gate: {
+      record: run.pass,
+      status: ['Integration check in progress', '联合验证中'],
+      title: ['The overall goal is still open.', '整个目标尚未验收。'],
+      body: ['Check receives evidence from the contributing tasks. The gate needs its own result before the outcome can pass.',
+        'Check 已收到相关任务的证据。联合验证仍需独立的结果，之后才能验收成果。'],
+    },
   };
-  let observation = 'pending', node = 'TASK-201';
 
-  function project(x,z,h) {
-    return [174 + .89*x - .68*z, 178 + .32*x + .40*z - h*.84];
-  }
-  function square(radius,h) {
-    return [[-radius,-radius],[radius,-radius],[radius,radius],[-radius,radius]].map(([x,z])=>project(x,z,h));
-  }
-  function line(points, stroke, weight = 1, fill) {
-    ctx.beginPath();
-    points.forEach(([x,y],i)=>i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-    if (fill) {ctx.closePath();ctx.fillStyle=fill;ctx.fill();}
-    ctx.lineWidth=weight;ctx.strokeStyle=stroke;ctx.stroke();
-  }
-  function between(a,b,t) {
-    return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-  }
-  function face(a,b,c,d,palette,fill) {
-    line([a,b,c,d],palette.line,1.25,fill);
-    for (let i=1;i<6;i++) {
-      line([between(a,b,i/6),between(d,c,i/6)],palette.line+'76',.65);
+  function display() {
+    const { record, status, title, body, actions = [] } = states[step];
+    const verdict = step === 'audit' ? 'pending' : record === run.pass ? 'pass' : 'fail';
+    $('#run-detail').dataset.verdict = verdict;
+    $$('[data-branch]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.branch === verdict));
+    });
+    text('#packet-node', record.node);
+    text('#packet-state', tr(...status));
+    text('#decision-title', tr(...title));
+    text('#packet-context', tr(...body));
+    text('#packet-fields', JSON.stringify(record, null, 2));
+    const catalog = catalogs.get(host);
+    const model = catalog?.models.find(m => m.value === catalog.confirmed?.[record.role]);
+    $('#packet-model').hidden = !model;
+    text('#packet-model', model ? [record.role, model.label].join(' / ') : '');
+    const choices = $('#choices');
+    choices.replaceChildren();
+    for (const [next, en, zh] of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = tr(en, zh);
+      button.addEventListener('click', () => move(next));
+      choices.append(button);
     }
-    for (let i=1;i<3;i++) {
-      line([between(a,d,i/3),between(b,c,i/3)],palette.line+'76',.65);
+  }
+  function move(next) {
+    step = next;
+    display();
+    if (next === 'audit') {
+      $('[data-branch]').focus();
+    } else {
+      $('#decision-title').focus({preventScroll:true});
+      const bounds = $('#run-detail').getBoundingClientRect();
+      if (bounds.bottom > innerHeight || bounds.top < 0) $('#run-detail').scrollIntoView({block:'nearest'});
     }
   }
-  function draw() {
-    const box=canvas.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    const density=Math.min(window.devicePixelRatio || 1,3);
-    canvas.width=Math.round(box.width*density);
-    canvas.height=Math.round(box.height*density);
-    const scale=Math.min(canvas.width/width,canvas.height/height);
-    ctx.setTransform(scale,0,0,scale,(canvas.width-width*scale)/2,(canvas.height-height*scale)/2);
-    ctx.setLineDash([3,4]);
-    line([[174,7],[174,255]],'#8c9cb3',.85);
-    const footprint=square(102,-2);
-    line([...footprint,footprint[0]],'#92a4bf',.85);
-    ctx.setLineDash([]);
-    for (const layer of [...layers].reverse()) {
-      const isWork=layer.name==='WORK';
-      const palette=(isWork || node==='PLAN-001') ? inks[observation] : inks.paper;
-      const radius=h=>94*(1-h/160);
-      const base=square(radius(layer.low),layer.low+layer.lift);
-      const top=square(radius(layer.high),layer.high+layer.lift);
-      face(base[3],base[2],top[2],top[3],palette,palette.left);
-      face(base[2],base[1],top[1],top[2],palette,palette.right);
-      if (layer.high<160) face(top[0],top[1],top[2],top[3],palette,palette.top);
-      const anchor=between(base[1],top[1],.44);
-      const y=layer.labelY;
-      line([anchor,[anchor[0]+16,anchor[1]],[332,y],[347,y]],palette.line,.9);
-      ctx.fillStyle=palette.line;
-      ctx.fillRect(anchor[0]-2,anchor[1]-2,4,4);
-      ctx.textBaseline='middle';
-      const compact=box.width<440;
-      ctx.font=compact ? 'bold 19px Menlo, monospace' : 'bold 14px Menlo, monospace';
-      ctx.fillText(layer.name,353,y);
-      if (!compact) {
-        ctx.font='12px Menlo, monospace';
-        ctx.fillStyle='#43546c';
-        ctx.fillText(isWork ? (node==='PLAN-001' ? 'Plan review' : node) : layer.note,353,y+17);
+  $$('[data-branch]').forEach(button => button.addEventListener('click', () => move(button.dataset.branch)));
+  $('#reset').addEventListener('click', () => move('audit'));
+
+  function renderCatalog() {
+    const catalog = catalogs.get(host);
+    text('#catalog-command', 'python3 plugins/pyramid-task/scripts/pyramid.py models catalog --host ' + host +
+      ' --project /path/to/your/project --json > pyramid-models.json');
+    $('#policy-picker').hidden = !catalog;
+    let status = tr('Open a catalog to see the suggested models.', '打开模型目录，查看各角色的推荐模型。');
+    if (catalog) {
+      for (const select of $$('select[data-role]')) {
+        const role = select.dataset.role;
+        const options = catalog.models.map(model => {
+          const suggested = model.value === catalog.suggestions[role];
+          return new Option(model.label + (suggested ? tr(' · suggested',' · 推荐') : ''), model.value);
+        });
+        select.replaceChildren(...options);
+        select.value = catalog.draft[role];
       }
+      status = catalog.confirmed
+        ? tr('The demo uses your last confirmed selection.', '示例已应用上次确认的选择。')
+        : tr('Review the four suggestions and confirm your choices.', '请核对四个角色的推荐模型并确认选择。');
     }
+    text('#catalog-status', status);
+    display();
   }
-  document.addEventListener('pyramid:route', event=>{
-    ({observation,node}=event.detail);
-    draw();
+  function readCatalog(data) {
+    if (data?.host !== host) throw new Error(tr('Open a catalog for ' + hostNames[host] + ' or switch hosts.',
+      '请打开 ' + hostNames[host] + ' 的模型目录，或切换宿主。'));
+    const {models, suggestions} = data;
+    if (!Array.isArray(models) || !models.length || !models.every(model =>
+      typeof model?.value === 'string' && model.value.trim() && typeof model.label === 'string' && model.label.trim())) {
+      throw new Error(tr('Export a catalog with model labels and values.', '请导出包含模型名称和标识的目录。'));
+    }
+    const values = new Set(models.map(model => model.value));
+    if (values.size !== models.length || !roles.every(role => values.has(suggestions?.[role]))) {
+      throw new Error(tr('Export a fresh catalog with distinct IDs and four suggestions.', '请重新导出含不同模型标识和四项推荐的目录。'));
+    }
+    return {models, suggestions, draft:{...suggestions}, confirmed:null};
+  }
+  $$('[name="host"]').forEach(input => input.addEventListener('change', () => {
+    host = input.value;
+    catalogRequest++;
+    $('#catalog-file').value = '';
+    renderCatalog();
+  }));
+  $('#catalog-file').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    const request = ++catalogRequest;
+    if (!file) return;
+    try {
+      const contents = await file.text();
+      if (request !== catalogRequest) return;
+      catalogs.set(host, readCatalog(JSON.parse(contents)));
+      renderCatalog();
+    } catch (error) {
+      if (request !== catalogRequest) return;
+      text('#catalog-status', error instanceof SyntaxError || error instanceof DOMException
+        ? tr('Unable to read this file. Open the JSON exported by the command above.', '无法读取文件，请打开上面命令导出的 JSON。')
+        : error.message);
+    }
+    event.target.value = '';
   });
-  new ResizeObserver(draw).observe(canvas);
-  draw();
+  $('#policy-picker').addEventListener('change', event => {
+    const select = event.target;
+    catalogs.get(host).draft[select.dataset.role] = select.value;
+    text('#catalog-status', tr('Confirm your choices to use them in the demo.', '确认选择后将在示例中使用。'));
+  });
+  $('#policy-picker').addEventListener('submit', event => {
+    event.preventDefault();
+    const catalog = catalogs.get(host);
+    if (host === 'claude' && roles.some(role => !catalog.models.find(model => model.value === catalog.draft[role]).resolved)) {
+      text('#catalog-status', tr('Choose resolved Claude Code entries or export the catalog again.', '请选用已解析的 Claude Code 模型，或重新导出目录。'));
+      return;
+    }
+    catalog.confirmed = {...catalog.draft};
+    renderCatalog();
+  });
+  document.addEventListener('pyramid:language', renderCatalog);
+  renderCatalog();
 })();

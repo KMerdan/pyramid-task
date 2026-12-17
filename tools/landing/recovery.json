@@ -1,0 +1,82 @@
+{
+  "check": {
+    "node": "TASK-201",
+    "role": "check",
+    "execution": "implemented",
+    "verification": "pending",
+    "criteria": [
+      "AC-201-01",
+      "AC-201-02"
+    ],
+    "files": [
+      "src/executor/recovery.py"
+    ]
+  },
+  "pass": {
+    "node": "GATE-290",
+    "role": "check",
+    "execution": "implemented",
+    "verification": "passed",
+    "event": "audit.pass",
+    "health": "clear",
+    "next_available": "GATE-290",
+    "audit": {
+      "id": "rollback-after-write",
+      "result": "passed",
+      "evidence": [
+        "The interrupted write restored the original state."
+      ]
+    },
+    "recommended_action": "advance",
+    "context_nodes": [
+      "CONTRACT-102",
+      "GATE-290",
+      "RESEARCH-101",
+      "TASK-201"
+    ]
+  },
+  "advise": {
+    "node": "TASK-201",
+    "role": "advise",
+    "context_nodes": [
+      "CONTRACT-102",
+      "TASK-201"
+    ],
+    "question": "Which failure path left a partial write?",
+    "verification": "failed"
+  },
+  "replan": {
+    "node": "PLAN-001",
+    "role": "plan",
+    "context_nodes": [
+      "CONTRACT-102",
+      "GATE-290",
+      "INTENT-001",
+      "OUTCOME-010",
+      "RESEARCH-101",
+      "TASK-201"
+    ],
+    "intent": "Users can execute a validated operation safely and observe a recoverable result."
+  },
+  "fail": {
+    "node": "TASK-201",
+    "role": "execute",
+    "execution": "needs-rework",
+    "verification": "failed",
+    "event": "audit.fail",
+    "health": "at-risk",
+    "next_available": "needs-rework",
+    "audit": {
+      "id": "rollback-after-write",
+      "result": "failed",
+      "evidence": [
+        "A partial write remained after interruption."
+      ]
+    },
+    "recommended_action": "repair",
+    "context_nodes": [
+      "CONTRACT-102",
+      "TASK-201"
+    ]
+  }
+}
