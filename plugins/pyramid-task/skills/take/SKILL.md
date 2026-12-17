@@ -5,6 +5,8 @@ description: Claim one ready implementation or research task in Pyramid Task V3 
 
 # Take a Pyramid Task
 
+Use `take --scope-check` before edits in a bounded, isolated single-writer project. Require the same flag on implemented update.
+
 Reserve managed resources through the coordinator before creation. Confirm native identity and your hold before use. Return opaque resource IDs and evidence with the handoff. Follow `../../references/resource-claims.md`.
 
 Improve implementation and reuse verified work inside the claimed contract. Preserve scope, dependencies and proof strength. Report an infeasible contract with a concrete counterexample using `../../references/corrective-planning.md`.

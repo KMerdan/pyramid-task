@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
+import pyramid_submission_scope as submission_scope
 from pyramid_diagnosis import pending_reason
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
@@ -69,6 +70,7 @@ def take_task(
     expected_version: int | dict[str, Any] | None = None,
     expected_guard: str | None = None,
     *,
+    scope_check: bool = False,
     ports: TaskPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
@@ -100,6 +102,8 @@ def take_task(
         current_availability = "ready" if expired else availability(plan, state, node)
         if current_availability not in {"ready", "needs-rework"}:
             raise PyramidError(f"{nid} is {current_availability}, not ready or awaiting rework")
+        if scope_check:
+            submission_scope.reserve(paths, plan, nid)
         before = copy.deepcopy(item)
         item["work_origin"] = (
             item["execution"]
@@ -416,6 +420,7 @@ def update_task(
     expected_version: int | dict[str, Any] | None = None,
     expected_guard: str | None = None,
     *,
+    scope_check: bool = False,
     ports: TaskPorts | None = None,
     check_context_bytes: int = DEFAULT_CONTEXT_BYTES,
 ) -> dict[str, Any]:
@@ -445,6 +450,9 @@ def update_task(
         if item.get("owner") != actor:
             raise PyramidError(f"{actor} does not own {nid}")
         before = copy.deepcopy(item)
+        scope_file = None
+        if scope_check and status != "implemented":
+            raise PyramidError("--scope-check requires implemented status")
         scope_drift: list[str] = []
         assurance_invalidated: list[str] = []
         stale_inspections: list[str] = []
@@ -461,6 +469,7 @@ def update_task(
             errors = _validate_agent_result(result, nodes[nid])
             if errors:
                 raise PyramidError("Invalid agent result:\n- " + "\n- ".join(errors))
+            scope_file = submission_scope.review(paths, plan, nodes[nid], result, scope_check)
             item["execution"] = "implemented"
             item["verification"] = "pending"
             item["health"] = "clear"
@@ -492,6 +501,7 @@ def update_task(
         elif status == "release":
             if item["execution"] != "working":
                 raise PyramidError(f"{nid} is not working")
+            scope_file = submission_scope.review(paths, plan, nodes[nid], None, False)
             origin = item.get("work_origin") or "planned"
             item["execution"] = origin
             if origin == "needs-rework":
@@ -523,6 +533,8 @@ def update_task(
                 "stale_inspections": stale_inspections,
             },
         )
+        if scope_file is not None:
+            scope_file.unlink()
     ports.compile_project(project)
     paths, plan, state = ports.read_project(project)
     _, baseline, assurance = load_assurance_bundle(paths, plan)

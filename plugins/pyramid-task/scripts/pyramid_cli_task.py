@@ -23,6 +23,7 @@ def add_initial_commands(sub):
     choice.add_argument("--next", action="store_true")
     take.add_argument("--actor", required=True)
     take.add_argument("--lease-minutes", type=int, default=120)
+    take.add_argument("--scope-check", action="store_true", help="Capture an isolated workspace before edits")
     add_version(take)
     add_scoped_guard(take)
     add_json(take)
@@ -55,6 +56,7 @@ def add_initial_commands(sub):
     update.add_argument("--status", required=True, choices=["implemented", "blocked", "at-risk", "clear", "release"])
     update.add_argument("--reason")
     update.add_argument("--result")
+    update.add_argument("--scope-check", action="store_true", help="Require the take-time scope baseline before implementation")
     update.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
                         help="UTF-8 byte budget for the automatic Check worker")
     add_version(update)
@@ -104,6 +106,7 @@ def run_task(args):
                 nid=args.node,
                 take_next=args.next,
                 lease_minutes=args.lease_minutes,
+                scope_check=args.scope_check,
                 expected_version=expected_guard(args),
                 expected_guard=args.expected_guard,
             ), 0
@@ -140,6 +143,7 @@ def run_task(args):
                 reason=args.reason,
                 result_path=args.result,
                 check_context_bytes=args.context_bytes,
+                scope_check=args.scope_check,
                 expected_version=expected_guard(args),
                 expected_guard=args.expected_guard,
             ), 0

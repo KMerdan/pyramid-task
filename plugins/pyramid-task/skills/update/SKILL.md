@@ -5,6 +5,8 @@ description: Record progress, blockers, risk, release, or implementation complet
 
 # Update a Pyramid Task
 
+For a scope-checked take, require `update --status implemented --scope-check`. Report every changed path. On rejection inspect the delta, preserve unrelated work and remove only confirmed disposable outputs before retrying.
+
 Transfer proof and resource IDs to the coordinator. Keep Check inputs available. Release only your own managed holds after confirmed handoff using `../../references/resource-claims.md`. Task release alone preserves resources.
 
 Keep local refinements inside the current packet. Cite any unresolved contract conflict, scope and counterexample in the result. Follow `../../references/corrective-planning.md` before suggesting graph changes.
