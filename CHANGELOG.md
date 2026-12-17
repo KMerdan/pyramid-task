@@ -2,6 +2,13 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.0.0-dev.1](docs/releases/5.0.0-dev.1.md) — Unreleased
+
+- Inspect the current intent or one primary node with `inspect --status [NODE]`. Show audit blockers and validated evidence options while preserving independent review and closure checks.
+- Default to three total agent slots, including the coordinator. Workers and helpers share the two remaining slots.
+- Check net file changes in isolated projects with `--scope-check`. Let trusted hosts redirect disposable build outputs through existing temporary resource claims.
+- Keep V3 project, graph, event and lifecycle contracts compatible with 4.6.0.
+
 ## [4.6.0](docs/releases/4.6.0.md) — 2026-12-15
 
 - Add local resource declarations, guarded handoff and recovery for managed Git and Docker environments.

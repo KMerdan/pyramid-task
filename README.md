@@ -23,6 +23,8 @@ You need Python 3.10+ and a plugin-enabled host. Choose your host below and star
 
 **Stable** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) from `main` · [Release notes](docs/releases/4.6.0.md) · [System architecture](#system-architecture)
 
+**Development branch** [5.0.0-dev.1](docs/releases/5.0.0-dev.1.md) adds current intent and evidence status, defaults to two concurrent subagents, and supports optional checks for task outputs. The installation commands below use the stable release.
+
 ### Codex
 
 ```bash

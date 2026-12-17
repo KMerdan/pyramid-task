@@ -13,6 +13,9 @@ Start with the row for the changed behavior. Read its implementation and matchin
 | Paths, lock, JSON, event/head commit | `pyramid_files.py`, `pyramid_storage.py` | `test_storage_modularization.py` (real processes/faults) |
 | Graph-last / report publication | `pyramid_publication.py` | `test_storage_modularization.py`, existing publication cases in `test_runtime.py` |
 | Handoff values and read/write | `pyramid_handoff.py`, `pyramid_handoff_io.py` | Handoff/pause/recovery cases in `test_runtime.py`, `test_task_modularization.py` |
+| Current intent and node status | `pyramid_queries.py`, `pyramid_status.py` | `test_delivery_status.py` |
+| Isolated submission scope | `pyramid_submission_scope.py`, `pyramid_task_commands.py` | `test_submission_scope.py` |
+| Disposable build outputs | `hosts/task_scratch.py`, `pyramid_resources.py` | `test_task_scratch.py` |
 | Changed-file rules and inspection effects | `pyramid_changes.py`, `pyramid_change_io.py` | `test_task_modularization.py`, assurance/scope cases in `test_runtime.py` |
 | Claim / update / audit / pause / amend / reopen | `pyramid_task_commands.py`, `pyramid_results.py`, `pyramid_proof_io.py` | `test_task_modularization.py`, `task_modularization_support.py` |
 | Create / replan / expand / close | `pyramid_plan_commands.py`, `pyramid_plan_bundle.py` | `test_plan_modularization.py`, `plan_modularization_support.py` |

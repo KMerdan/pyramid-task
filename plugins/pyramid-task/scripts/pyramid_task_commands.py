@@ -450,7 +450,7 @@ def update_task(
         if item.get("owner") != actor:
             raise PyramidError(f"{actor} does not own {nid}")
         before = copy.deepcopy(item)
-        scope_file = None
+        scope_record = None
         if scope_check and status != "implemented":
             raise PyramidError("--scope-check requires implemented status")
         scope_drift: list[str] = []
@@ -469,7 +469,7 @@ def update_task(
             errors = _validate_agent_result(result, nodes[nid])
             if errors:
                 raise PyramidError("Invalid agent result:\n- " + "\n- ".join(errors))
-            scope_file = submission_scope.review(paths, plan, nodes[nid], result, scope_check)
+            scope_record = submission_scope.review(paths, plan, nodes[nid], result, scope_check)
             item["execution"] = "implemented"
             item["verification"] = "pending"
             item["health"] = "clear"
@@ -501,7 +501,7 @@ def update_task(
         elif status == "release":
             if item["execution"] != "working":
                 raise PyramidError(f"{nid} is not working")
-            scope_file = submission_scope.review(paths, plan, nodes[nid], None, False)
+            scope_record = submission_scope.review(paths, plan, nodes[nid], None, False)
             origin = item.get("work_origin") or "planned"
             item["execution"] = origin
             if origin == "needs-rework":
@@ -533,8 +533,8 @@ def update_task(
                 "stale_inspections": stale_inspections,
             },
         )
-        if scope_file is not None:
-            scope_file.unlink()
+        if scope_record is not None:
+            submission_scope.retire(scope_record)
     ports.compile_project(project)
     paths, plan, state = ports.read_project(project)
     _, baseline, assurance = load_assurance_bundle(paths, plan)

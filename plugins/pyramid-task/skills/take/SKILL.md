@@ -5,7 +5,7 @@ description: Claim one ready implementation or research task in Pyramid Task V3 
 
 # Take a Pyramid Task
 
-Use `take --scope-check` before edits in a bounded, isolated single-writer project. Require the same flag on implemented update.
+For optional scope checking, use `take --scope-check` before edits only in a bounded project with one task writing throughout. Require the same flag on implemented update. Check `../../references/submission-scope.md` first.
 
 Reserve managed resources through the coordinator before creation. Confirm native identity and your hold before use. Return opaque resource IDs and evidence with the handoff. Follow `../../references/resource-claims.md`.
 

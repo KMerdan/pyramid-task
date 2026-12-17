@@ -62,12 +62,16 @@ def findings(nodes, records):
             continue
         for check in (item.get("last_audit") or {}).get("checks") or []:
             if check["result"] == "failed":
+                # Legacy unclassified checks may carry untyped optional fields.
+                facts = check.get("missing_facts")
+                resume = check.get("resume_when")
                 diagnoses.append(dict(node=node["id"], check=check["id"],
                                       reason=check.get("failure_class", "unclassified"),
                                       action=ACTIONS.get(check.get("failure_class"),
                                                          "Inspect the failed observation before retrying."),
-                                      missing=check.get("missing_facts", []),
-                                      resume=check.get("resume_when")))
+                                      missing=[s for s in facts if isinstance(s, str)]
+                                      if isinstance(facts, list) else [],
+                                      resume=resume if isinstance(resume, str) else None))
     return diagnoses
 
 

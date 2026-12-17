@@ -23,6 +23,8 @@ Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务
 
 **稳定版** [4.6.0](https://github.com/KMerdan/pyramid-task/releases/tag/v4.6.0) 来自 `main` · [发布说明](docs/releases/4.6.0.md) · [工作原理](#工作原理)
 
+**开发分支** [5.0.0-dev.1](docs/planning/v5.0/README.md) 可查询当前目标的验收状态和证据，默认最多同时使用两个子代理。提交前范围检查和宿主临时输出隔离均按需启用。下方安装命令仍指向稳定版。
+
 ### Codex
 
 ```bash

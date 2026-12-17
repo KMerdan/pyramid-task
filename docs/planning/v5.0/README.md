@@ -9,14 +9,16 @@
 
 共同约束为只读查询、无模型启动、无新缓存、无新台账。按现有 schema 和测试验证。先完成两项，再按[预登记协议](../../../benchmarks/acceptance/protocol.md)对比 4.6。任何错误复用、漏放、隐式写入或降低验收标准均阻止推广。区别减少查询和减少检查，报告负结果。
 
-## 后续与取舍
+## 本轮范围与取舍
 
 - P1 保留同一协调者、两个并发子代理的默认预算。显式 max-agents 含协调者，默认 3。沿用 wave、资源声明、工作区隔离和审核契约。宿主实际容量需另行核对。暂缓动态调度引擎和默认并行审核。
-- P2 优先展示有记录的耗时和外部等待。估时须有可信历史及可回测的完成定义。
+- P2 的耗时汇总、外部等待统计和估时均未纳入本轮。
 - 排除跨项目汇总、历史 Intent 完成率、自动 Advisor、默认 Memory 和递归重规划。复用 history 追溯原因。
 - [审核及返工实验](../../../benchmarks/gate_delivery/host-and-rework.md)未观察到集中提示改善质量或轮数，恢复 4.6 审核提示。保留[证据复用实验](../../../benchmarks/pipeline/README.md)与[并发实验](../../../benchmarks/dispatch/README.md)的适用边界。5.0 dev 未发布。
 
 ## 当前开发版
+
+5.0.0-dev.1 已收敛，尚未发布。[版本说明](../../releases/5.0.0-dev.1.md)列出了与稳定版的差异、使用条件和切换注意事项。
 
 两项 P0 已实现并完成[两轮配对验证](../../../benchmarks/acceptance/README.md)。在本工作区传入已有项目根目录和真实节点编号。
 
@@ -35,3 +37,14 @@ python3 plugins/pyramid-task/scripts/pyramid.py inspect --project "$ROOT" --stat
 ## 真实 Agent 交叉验证
 
 [早期会话](../../../benchmarks/agent_delivery/README.md)发现只提供新命令难以改变查询路径。[两轮交叉实验](../../../benchmarks/agent_delivery/crossover/README.md)中，精简节点输出并明确技能指引后，全部 6 个 5.0 会话使用了新入口。共同合格的 5 对累计未缓存输入下降 17.46%，墙钟下降 22.11%。两组均无重复返工。5.0 有 1 次范围外文件残留，严格验收 5/6，暂不视为通过质量目标。
+
+后续两次验证独立统计。它们都以当时的 5.0 开发版为对照，不能替代与 4.6 的对比。
+
+- [提交前范围检查](../../../benchmarks/agent_delivery/scope/README.md)将两次有残留的提交拦在正式验证之前，两组仍然都要清理并重提。常规场景未观察到稳定提速。
+- [宿主临时输出隔离](../../../benchmarks/agent_delivery/scratch/README.md)让延迟写入场景的额外重提从 2 次降到 0 次。12 次交付都通过复验。同步写入的两对隔离组均更慢。样本只覆盖可控的构建环境，不能推断所有项目都能降低耗时或 Token。
+
+## 使用边界
+
+- 单个任务独占一个有界项目时，可在改动前执行 `take --scope-check`，提交时配对使用 `update --status implemented --scope-check`。保持结果 JSON 在项目外。Git 项目须忽略 `.pyramid/local-v1/`。多任务共用集成根目录时，按补丁分别核对。参见[范围检查](../../../plugins/pyramid-task/references/submission-scope.md)。
+- 宿主可将可丢弃的构建副产物写到项目外的专属目录。只有确认交接、独占、身份及内容且所有使用者已退出时才允许回收。中断或遇到未知文件时保留现场。参见[资源契约](../../../plugins/pyramid-task/references/resource-claims.md)。
+- 保留 4.6 的 V3 台账及独立审核条件。切换版本前先处理未完成的范围检查和临时资源，4.6 不执行新增的范围核对。

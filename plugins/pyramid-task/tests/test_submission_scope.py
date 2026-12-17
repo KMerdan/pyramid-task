@@ -1,7 +1,10 @@
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import test_runtime as rt
 from pyramid_submission_scope import inventory
@@ -92,3 +95,34 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue((self.root/"link").is_symlink())
         self.cli("update", "--status", "release")
         self.assertTrue((self.root/"link").is_symlink())
+
+    def test_cleanup_failure_preserves_committed_release(self):
+        self.cli("take", "--scope-check")
+        record = next((self.root/".pyramid/local-v1").glob("scope-*.json"))
+        before = rt.load_project(self.root)[2]["graph_version"]
+        unlink = rt.Path.unlink
+
+        def deny_baseline(path, *args, **kwargs):
+            if path == record.resolve():
+                raise PermissionError
+            return unlink(path, *args, **kwargs)
+
+        warning = StringIO()
+        with patch.object(rt.Path, "unlink", deny_baseline), redirect_stderr(warning):
+            output = rt.update_task(self.root, "RESEARCH-101", "worker", "release")
+        self.assertEqual(output["status"], "release")
+        self.assertEqual(rt.load_project(self.root)[2]["graph_version"], before + 1)
+        self.assertTrue(record.exists())
+        self.assertIn("Do not repeat", warning.getvalue())
+
+    def test_replaced_record_is_preserved(self):
+        from pyramid_submission_scope import review, retire
+        self.cli("take", "--scope-check")
+        paths, plan, _ = rt.load_project(self.root)
+        record = review(paths, plan, {"id": "RESEARCH-101"}, None, True)
+        path, _ = record
+        path.write_text("new file")
+        with redirect_stderr(StringIO()) as warning:
+            retire(record)
+        self.assertEqual(path.read_text(), "new file")
+        self.assertIn("before reuse", warning.getvalue())

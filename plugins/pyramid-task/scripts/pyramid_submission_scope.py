@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 
 from pyramid_changes import _path_matches
 from pyramid_errors import PyramidError
@@ -116,7 +117,11 @@ def review(paths, plan, node, result, required):
     if not (required or path.exists() or path.is_symlink()):
         return None
     check_local(paths, PRIVATE)
-    data = read_local(path)
+    try:
+        identity = _record_identity(path)
+        data = read_local(path)
+    except (OSError, UnicodeError) as exc:
+        raise PyramidError("Missing or unsupported local record") from exc
     digest = data.pop("digest", None)
     if (digest != fingerprint(data) or data.get("schema") != "pyramid-scope-baseline-v1"
             or data.get("instance") != instance(paths["root"]) or data.get("task") != nid
@@ -124,4 +129,27 @@ def review(paths, plan, node, result, required):
         raise PyramidError("Scope baseline mismatch; preserve the workspace for review")
     if result is not None:
         check_delta(data["files"], _snapshot(paths, plan), [node], result["changed_files"])
-    return path
+    return path, identity
+
+
+def _record_identity(path):
+    meta = path.lstat()
+    return meta.st_dev, meta.st_ino, meta.st_size, meta.st_ctime_ns
+
+
+def retire(record):
+    """Local housekeeping cannot undo an already committed task transition."""
+    path, identity = record
+    try:
+        if not path.parent.is_symlink() and _record_identity(path) == identity:
+            path.unlink()
+            return
+    except FileNotFoundError:
+        return
+    except OSError:
+        pass
+    try:
+        print(f"Task update committed. Review local scope record {path.name} before reuse. "
+              "Do not repeat the update.", file=sys.stderr)
+    except OSError:
+        pass

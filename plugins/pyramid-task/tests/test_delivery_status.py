@@ -152,6 +152,26 @@ class DeliveryStatusTests(unittest.TestCase):
                 self.assertEqual(report["diagnoses"][0]["reason"], kind or "unclassified")
                 self.assertIn("Next: " + expected, render_status(report))
 
+    def test_legacy_unclassified_fields_preserve_status(self):
+        case = audit.DiagnosisTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        self.root = case.root
+        case.implement()
+        case.record(audit.audit([
+            dict(id="legacy", result="failed", evidence=["obs"], missing_facts=None),
+            dict(id="extra", result="failed", evidence=["obs"], missing_facts=[1, "details"],
+                 resume_when={"old": True}),
+        ]))
+        before = case.state()
+        compact = inspect_project(self.root, status_view=audit.NODE)
+        jsonschema.validate(compact, json.loads((rt.PLUGIN_ROOT/"schemas/node-status.schema.json").read_text()))
+        for report in (self.status(), compact, self.node_status(audit.NODE)):
+            self.assertEqual([row["missing"] for row in report["diagnoses"]], [[], ["details"]])
+            self.assertIn("unclassified", render_status(report))
+            self.assertIsNone(report["diagnoses"][1]["resume"])
+        self.assertEqual(before, case.state())
+
     def test_cli_target_and_changed_artifact(self):
         case = self.bound()
         case.implement(audit.NODE)

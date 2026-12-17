@@ -5,7 +5,7 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 # Orchestrate Pyramid Tasks
 
-Pair `take --scope-check` with `update --status implemented --scope-check` for bounded single-writer workspaces. In shared trees reconcile worker changes separately. See `../../references/submission-scope.md`.
+Use `--scope-check` on take and implemented update only when one task writes to the project throughout. For overlapping claims in one integration root, reconcile each patch separately. See `../../references/submission-scope.md`.
 
 For managed resources, serialize host requests through `../../references/resource-claims.md`. Route disposable build outputs through host task scratch when available. Never sweep project files by suffix. Confirm every consumer before dispatch or transfer. Preserve holds across pauses, replans and failed checks. Report created, reused, held, released, verified-cleaned and unresolved counts separately.
 
