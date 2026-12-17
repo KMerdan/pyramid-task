@@ -136,7 +136,7 @@ def launch(out, versions=VERSIONS, entry="crossover.py", cases=(0,1,2)):
             shutil.copytree(ROOT/"benchmarks/pipeline",base/"benchmarks/pipeline")
             scripts[label] = base/"benchmarks/agent_delivery"/entry
             scripts[label].parent.mkdir()
-            for name in dict.fromkeys(("crossover.py","run.py","client.py",entry)):
+            for name in dict.fromkeys(("crossover.py","run.py","client.py","scope_experiment.py",entry)):
                 shutil.copyfile(HERE/name,scripts[label].parent/name)
         for case in cases:
             folder = snapshots/str(case)

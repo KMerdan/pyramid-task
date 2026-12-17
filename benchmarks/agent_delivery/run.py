@@ -219,6 +219,8 @@ def arm_run(source, case, arm, out, scenario=None):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait()
+        if hasattr(scenario, "verify"):
+            scenario.verify()
         row["seconds"] = round(now()-t,4)
         raw = [json.loads(l) for l in log.read_text().splitlines() if l.startswith("{")]
         items = [e["item"] for e in raw if e["type"]=="item.completed"]

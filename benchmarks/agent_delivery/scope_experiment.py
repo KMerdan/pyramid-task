@@ -16,7 +16,7 @@ class Scope:
         self.root, self.row = root, row
         self.initial = files(root)
         self.deferred = row["deferred"] = os.environ.get("DEFER_PACKAGING") == "1"
-        self.checked = row["arm"] == "B"
+        self.checked = row["arm"] == "B" or getattr(self, "check_both", False)
         row.update(builds=0, requests=[], late=[], early=[], scan_seconds=0)
         if self.checked:
             start = now()
