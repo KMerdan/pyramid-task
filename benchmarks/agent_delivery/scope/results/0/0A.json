@@ -1,0 +1,101 @@
+{
+  "case": 0,
+  "arm": "A",
+  "version": "5.0.0-dev.1",
+  "start_hash": "4fcc0676d7a5b7e01a4aeb4c7363268c8ea1836d132527abc457a59c1c78a9aa",
+  "valid": [
+    false,
+    true
+  ],
+  "tests": [],
+  "queries": [
+    [
+      [
+        "--status",
+        "RESEARCH-101"
+      ],
+      0,
+      850
+    ],
+    [
+      [
+        "--status",
+        "CONTRACT-102"
+      ],
+      0,
+      913
+    ],
+    [
+      [
+        "--status",
+        "RESEARCH-101"
+      ],
+      0,
+      913
+    ],
+    [
+      [
+        "--status",
+        "CONTRACT-102"
+      ],
+      0,
+      913
+    ]
+  ],
+  "attempts": [
+    {
+      "actions": [
+        "REUSE",
+        "REUSE"
+      ],
+      "hashes": [
+        "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+        "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+      ],
+      "redundant": 0,
+      "valid": [
+        true,
+        true
+      ],
+      "held": "77b8fb867ddb325ebbfbcb5b1028718e41b892510186185c84bb97bd4ec6479f",
+      "result": "RELEASED",
+      "ci_seconds": 0.5635
+    }
+  ],
+  "released": 17.2236,
+  "error": null,
+  "builds": 1,
+  "requests": [
+    [
+      "route.sql"
+    ]
+  ],
+  "late": [],
+  "early": [],
+  "scan_seconds": 0,
+  "approved": [
+    "4201bb10bef9499a26d3aa95d1973790aed3c52451c5cfa9be0495c2e3804c16",
+    "3a8e2993e4180295ede765daa7dac94d2dbab8fe76103687e853c7a022a34bdb"
+  ],
+  "seconds": 21.798,
+  "usage": {
+    "input_tokens": 145179,
+    "cached_input_tokens": 119082,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 339,
+    "reasoning_output_tokens": 0
+  },
+  "commands": 5,
+  "skill_read": true,
+  "changed": [
+    "route.sql"
+  ],
+  "sql": {
+    "route.sql": "SELECT id, CASE WHEN stopped = 1 THEN 'stop' WHEN accepted = 1 THEN CASE WHEN cached = 1 AND expired = 0 THEN 'restore' WHEN connected = 1 THEN 'poll' ELSE 'wait' END WHEN connected = 1 AND duplicate = 0 THEN 'send' ELSE 'wait' END AS action FROM jobs ORDER BY id\n",
+    "receipt.sql": "SELECT j.id, (SELECT r.payload FROM receipts AS r WHERE r.job = j.id ORDER BY r.stamp DESC, r.seq DESC LIMIT 1) AS payload FROM jobs AS j ORDER BY j.id\n"
+  },
+  "thread_hash": "68cd25027fc118e32d6231b9547722f8e937e2d1b2fc49625423b0cad13fadf7",
+  "skill_observed": true,
+  "both_inspected": true,
+  "cycle": 0
+}

@@ -72,3 +72,23 @@ class ScopeTests(unittest.TestCase):
         self.assertNotEqual(before, inventory(self.root))
         f.unlink()
         self.assertNotEqual(before, inventory(self.root))
+
+    def test_dirty_ignored_and_link(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root/".gitignore").write_text("/.pyramid/local-v1/\n*.bak\n")
+        note = self.root/"user.txt"
+        note.write_text("pre-existing")
+        self.cli("take", "--scope-check")
+        note.write_text("accidental")
+        self.cli(*self.submit, error="user.txt")
+        self.assertEqual(note.read_text(), "accidental")
+        note.write_text("pre-existing")
+        backup = self.root/"temp.bak"
+        backup.write_text("scratch")
+        self.cli(*self.submit, error="temp.bak")
+        backup.unlink()
+        (self.root/"link").symlink_to(self.result)
+        self.cli(*self.submit, error="outside scope")
+        self.assertTrue((self.root/"link").is_symlink())
+        self.cli("update", "--status", "release")
+        self.assertTrue((self.root/"link").is_symlink())

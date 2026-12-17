@@ -134,7 +134,8 @@ def files(folder):
 
 def arm_run(source, case, arm, out, scenario=None):
     name = str(case) + arm
-    require(RUNTIME_VERSION == ("4.6.0" if arm == "A" else "5.0.0-dev.1"), "incorrect plugin")
+    expected = "4.6.0" if arm == "A" else "5.0.0-dev.1"
+    require(RUNTIME_VERSION == getattr(scenario, "version", expected), "incorrect plugin")
     plugin = ROOT / "plugins/pyramid-task"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -146,11 +147,11 @@ def arm_run(source, case, arm, out, scenario=None):
         initial_valid = valid(restore(source, case))
         row = dict(case=case, arm=arm, version=RUNTIME_VERSION, start_hash=sha(json.dumps(snapshot).encode()),
                    valid=initial_valid, tests=[], queries=[], attempts=[], released=None, error=None)
+        t = now()
         prompt, limit = PROMPT, 3
         if scenario:
             prompt, limit = scenario.begin(root, row, PROMPT)
         log = out/(name+".events")
-        t = now()
         def process(args):
             cmd, *opts = args
             if scenario:
@@ -182,6 +183,8 @@ def arm_run(source, case, arm, out, scenario=None):
                 row["attempts"].append(report)
                 mark = now()
                 outcome = deliver(source, case, sql, opts, report, scenario)
+                if hasattr(scenario, "after_submit"):
+                    outcome = scenario.after_submit(outcome)
                 report.update(result=outcome, ci_seconds=round(now()-mark,4))
                 if outcome=="RELEASED":
                     row["released"] = round(now()-t,4)

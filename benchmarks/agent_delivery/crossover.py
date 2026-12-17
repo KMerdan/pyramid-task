@@ -122,27 +122,27 @@ def smoke():
                     require(result.startswith("MERGE") if case==0 and i==0 else result=="RELEASED","preflight")
 
 
-def launch(out):
+def launch(out, versions=VERSIONS, entry="crossover.py", cases=(0,1,2)):
     out.mkdir(exist_ok=False)
     snapshots = out/"snapshots"
     snapshots.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         scripts = {}
-        for label, rev in VERSIONS.items():
+        for label, rev in versions.items():
             base = Path(tmp)/label
             base.mkdir()
             archive = subprocess.check_output(["git","archive",rev,"plugins/pyramid-task"],cwd=ROOT)
             subprocess.run(["tar","-xf","-","-C",base],input=archive,check=True)
             shutil.copytree(ROOT/"benchmarks/pipeline",base/"benchmarks/pipeline")
-            scripts[label] = base/"benchmarks/agent_delivery/crossover.py"
+            scripts[label] = base/"benchmarks/agent_delivery"/entry
             scripts[label].parent.mkdir()
-            for name in ("crossover.py","run.py","client.py"):
+            for name in dict.fromkeys(("crossover.py","run.py","client.py",entry)):
                 shutil.copyfile(HERE/name,scripts[label].parent/name)
-        for case in range(3):
+        for case in cases:
             folder = snapshots/str(case)
             folder.mkdir()
             subprocess.run([sys.executable,"-B",scripts["A"],"setup",folder,str(case)],check=True)
-        for cycle, order in enumerate(((0,1,2),(2,1,0))):
+        for cycle, order in enumerate((cases,tuple(reversed(cases)))):
             directory = out/str(cycle)
             directory.mkdir()
             for case in order:
@@ -154,8 +154,8 @@ def launch(out):
                     require(row["usage"] is not None, "missing host usage")
 
 
-def run_case(label, folder, case, out):
-    scenario = Scenario(case)
+def run_case(label, folder, case, out, scenario=None):
+    scenario = scenario or Scenario(case)
     row = arm_run(folder,case,label,out,scenario)
     events = [json.loads(s) for s in (out/f"{case}{label}.events").read_text().splitlines() if s.startswith("{")]
     items = [e["item"] for e in events if e["type"]=="item.completed"]
