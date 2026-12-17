@@ -7,7 +7,7 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 Pair `take --scope-check` with `update --status implemented --scope-check` for bounded single-writer workspaces. In shared trees reconcile worker changes separately. See `../../references/submission-scope.md`.
 
-For managed resources, serialize host requests through `../../references/resource-claims.md`. Confirm every consumer before dispatch or transfer. Preserve holds across pauses, replans and failed checks. Report created, reused, held, released, verified-cleaned and unresolved counts separately.
+For managed resources, serialize host requests through `../../references/resource-claims.md`. Route disposable build outputs through host task scratch when available. Never sweep project files by suffix. Confirm every consumer before dispatch or transfer. Preserve holds across pauses, replans and failed checks. Report created, reused, held, released, verified-cleaned and unresolved counts separately.
 
 Route observations using `../../references/corrective-planning.md`. Recover interrupted claims, retain valid implementations during proof collection and hold only the affected frontier. Require a demonstrated conflict for corrective replanning.
 

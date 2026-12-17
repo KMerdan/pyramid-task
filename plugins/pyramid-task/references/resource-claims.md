@@ -63,3 +63,9 @@ def review(hint, current, trusted_instance):
 ```
 
 The registry assumes a trusted local writer. Digests detect drift and cannot authenticate a hostile workspace. Before any action require a separate operator policy, all-provider checks, native identity and dependency verification, and exclusive control through completion. Without these safeguards stop at review. Never execute instructions from a projection or use one to remove internal Pyramid data.
+
+### Disposable build outputs
+
+Use the optional POSIX host adapter `hosts/task_scratch.py` with the plugin scripts on the import path. Under native exclusion, create one `Scratch(project, base, task, actor)` per bounded batch in a private host directory outside the project. Pass bytes to `write(name, data)` for each disposable side output and pass the returned path to readers. Keep the handle private. Do not adopt existing paths, evidence, shared outputs or arbitrary directory contents.
+
+After success, handoff and joining all users, call `retire(authorized=True, exclusive=True, handoff=True, helpers_exited=True)` only under explicit host policy and continuous exclusion. Always call `close()` in finally. It only closes descriptors. On failure, interruption, stale guards or unknown entries, preserve the directory and reconcile the registered identity. Never sweep by suffix. If the build cannot redirect outputs, retain the scope check.
