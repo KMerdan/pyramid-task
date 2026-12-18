@@ -22,6 +22,8 @@ def add_commands(sub):
         cmd.add_argument("--json", action="store_true")
         if action == "select":
             cmd.add_argument("--lean", choices=("on", "off"), help="Check Boolean planning contracts with local Lean 4 (default: on)")
+            cmd.add_argument("--install-lean", action="store_true",
+                             help="With --lean on, explicitly authorize missing Lean 4 setup via elan")
             cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
             for role in ROLES:
                 cmd.add_argument("--" + role)
@@ -106,6 +108,9 @@ def run(args):
                 return menu, 0
             if args.expected_catalog and args.expected_catalog != menu["catalog_sha256"]:
                 raise PyramidError("The displayed model catalog changed; refresh the four-role selection")
+            if args.install_lean and args.lean != "on":
+                raise PyramidError("--install-lean requires --lean on and explicit installation consent")
+            output = output_path(paths, args.output)
             policy = select_policy(menu, {r: getattr(args, r) for r in ROLES})
             lean = args.lean
             if lean is None and sys.stdin.isatty():
@@ -117,8 +122,10 @@ def run(args):
                     raise PyramidError("Choose yes or no for Lean verification")
                 lean = "off" if answer.strip().lower() in ("n", "no") else "on"
             if lean != "off":
-                policy["lean"] = True
-            publish_output(output_path(paths, args.output), policy)
+                from pyramid_lean_setup import choose
+                if choose(approved=args.install_lean):
+                    policy["lean"] = True
+            publish_output(output, policy)
             return policy, 0
         if args.action == "pending-checks":
             checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host)

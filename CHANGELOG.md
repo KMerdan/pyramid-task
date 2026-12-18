@@ -2,6 +2,11 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.1.1](docs/releases/5.1.1.md) — 2026-12-18
+
+- Check Lean 4 during model selection with a local proof before spending a planning turn.
+- Offer a consent-based elan installation, manual retry or per-intent opt-out. Preserve existing project and default toolchains.
+
 ## [5.1.0](docs/releases/5.1.0.md) — 2026-12-18
 
 - Check Boolean planning contracts with local Lean 4 by default for new routed intents. Choose Skip or pass `--lean off` to keep planning without Lean.

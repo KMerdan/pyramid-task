@@ -14,6 +14,7 @@ sys.path.insert(0, str(PLUGIN / "scripts"))
 import pyramid
 import pyramid_cli_models as models
 import pyramid_lean as lean
+import pyramid_lean_setup as setup
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths, write_json
 from pyramid_model_policy import ROLES, policy_errors
@@ -37,7 +38,8 @@ class LeanTests(unittest.TestCase):
         return pyramid.run(pyramid.build_parser().parse_args(
             ["models", *map(str, args), "--host", "codex", "--project", str(self.root)]))[0]
 
-    def test_terminal_asks_after_roles_and_default_is_on(self):
+    @patch.object(setup, "executable", return_value="lean")
+    def test_terminal_asks_after_roles_and_default_is_on(self, probe):
         with patch.object(models, "available_models", return_value=[{"label": "M", "value": "m"}]):
             for answer, expected in (("y", True), ("", True), ("n", False)):
                 terminal = Mock()
@@ -54,11 +56,12 @@ class LeanTests(unittest.TestCase):
             for mode in ("on", "off"):
                 policy = self.cli("select", *flags, "--lean", mode, "--output", self.root / mode)
                 self.assertEqual(mode == "on", policy.get("lean", False))
+        self.assertEqual(4, probe.call_count)
         self.assertTrue(policy_errors(dict(self.policy, lean="on")))
 
     def test_unknown_is_not_a_proof(self):
-        with patch.object(lean.shutil, "which", return_value=None):
-            with self.assertRaisesRegex(PyramidError, "install Lean"):
+        with patch.object(setup, "_candidates", return_value=[]), patch.object(setup, "_manager", return_value=None):
+            with self.assertRaisesRegex(PyramidError, "Lean 4 not found"):
                 lean.executable()
         with patch.object(lean, "executable", return_value="lean"), patch.object(
                 lean.subprocess, "run", return_value=Mock(returncode=0, stdout="")):

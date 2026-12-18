@@ -8,7 +8,7 @@ from typing import Any
 
 PROJECT_FORMAT_VERSION = 3
 
-RUNTIME_VERSION = "5.1.0"
+RUNTIME_VERSION = "5.1.1"
 
 ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9-]*$")
 

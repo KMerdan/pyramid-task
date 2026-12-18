@@ -3,11 +3,11 @@ from itertools import product
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 
 from pyramid_errors import PyramidError
+from pyramid_lean_setup import executable
 
 
 def contract_text(plan):
@@ -20,13 +20,6 @@ def contract_text(plan):
         for ac in node["acceptance_criteria"]:
             groups[group][node["id"] + "/" + ac["id"]] = ac["description"]
     return groups
-
-
-def executable():
-    lean = shutil.which("lean")
-    if not lean:
-        raise PyramidError("Lean unknown: install Lean 4 on PATH or select --lean off for a new intent")
-    return str(Path(lean).absolute())
 
 
 def run_lean(lines):
