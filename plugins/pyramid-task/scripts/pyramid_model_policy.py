@@ -13,8 +13,10 @@ OPERATIONS = ("plan", "replan", "expand", "work", "audit", "advise", "review")
 
 
 def policy_errors(policy):
-    if not isinstance(policy, dict) or set(policy) - {"host", "roles", "resolved"}:
+    if not isinstance(policy, dict) or set(policy) - {"host", "roles", "resolved", "lean"}:
         return ["model_policy must contain host and roles"]
+    if "lean" in policy and policy["lean"] is not True:
+        return ["model_policy.lean must be true when present"]
     if policy.get("host") not in HOSTS:
         return ["model_policy.host must be codex or claude"]
     fields = ("roles", "resolved") if policy["host"] == "claude" else ("roles",)

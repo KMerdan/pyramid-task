@@ -7,7 +7,7 @@ description: Safely start a fresh Pyramid Task intent when no plan exists or aft
 
 Preserve project and shared consumers across a switch. Review old resource holds through `../../references/resource-claims.md` after the new root validates. Leave storage maintenance to an explicit coordinator window.
 
-Use `../../references/model-routing.md` for one four-role selection before drafting a viable successor. Reuse that policy through create, preview and apply. Leave an active intent’s selections intact.
+Use `../../references/model-routing.md` for the four-role selection followed by the default-on Lean choice before drafting a viable successor. Reuse that policy through create, preview and apply. Leave an active intent’s selections intact.
 
 Use the runtime's hash-bound transition instead of choosing `create`, `archive`, and `reset` by inference. The runtime preserves the prior intent chronicle and captures the new intent's source starting point automatically.
 

@@ -21,6 +21,7 @@ def add_commands(sub):
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--json", action="store_true")
         if action == "select":
+            cmd.add_argument("--lean", choices=("on", "off"), help="Check Boolean planning contracts with local Lean 4 (default: on)")
             cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
             for role in ROLES:
                 cmd.add_argument("--" + role)
@@ -106,6 +107,17 @@ def run(args):
             if args.expected_catalog and args.expected_catalog != menu["catalog_sha256"]:
                 raise PyramidError("The displayed model catalog changed; refresh the four-role selection")
             policy = select_policy(menu, {r: getattr(args, r) for r in ROLES})
+            lean = args.lean
+            if lean is None and sys.stdin.isatty():
+                print("Enable Lean 4 for this intent? Checks consistency, sufficiency, necessity and coverage "
+                      "before execution. Requires local Lean 4 and extra tokens. Repairs can add extra model calls. Only checks modeled "
+                      "Boolean claims, not real code or wording. [Y/n] ", end="", file=sys.stderr, flush=True)
+                answer = sys.stdin.readline()
+                if not answer or answer.strip().lower() not in ("y", "yes", "n", "no", ""):
+                    raise PyramidError("Choose yes or no for Lean verification")
+                lean = "off" if answer.strip().lower() in ("n", "no") else "on"
+            if lean != "off":
+                policy["lean"] = True
             publish_output(output_path(paths, args.output), policy)
             return policy, 0
         if args.action == "pending-checks":

@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#fafbf9">
   <title>Pyramid Task — One plan across agent sessions</title>
   <link rel="icon" href="landing/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="landing/page.css?v=5.0.0">
+  <link rel="stylesheet" href="landing/page.css?v=5.1.0">
   <script type="application/json" id="recorded-run">
 {
   "check": {
@@ -93,8 +93,8 @@
   }
 }
   </script>
-  <script defer src="landing/pyramid.js?v=5.0.0"></script>
-  <script defer src="landing/page.js?v=5.0.0"></script>
+  <script defer src="landing/pyramid.js?v=5.1.0"></script>
+  <script defer src="landing/page.js?v=5.1.0"></script>
 </head>
 <body>
 <a class="skip" href="#main" data-zh="跳到正文">Skip to content</a>
@@ -126,7 +126,7 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="intro">
-        <a class="release" href="https://github.com/KMerdan/pyramid-task/releases/tag/v5.0.0"><b>v5.0.0</b><span data-zh="查看发布说明">Release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+        <a class="release" href="https://github.com/KMerdan/pyramid-task/releases/tag/v5.1.0"><b>v5.1.0</b><span data-zh="查看发布说明">Release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
         <h1 id="hero-title"><span data-zh="换个会话，">One plan across</span> <em data-zh="接着上次做。">agent sessions.</em></h1>
         <p data-zh="Pyramid Task 把目标拆成任务，将进度和测试证据保存在项目里。下次打开会话，编程助手就知道哪些已经验过，哪些还要检查。">Pyramid Task breaks a goal into tasks and saves test evidence in your repo. Your next coding agent can see what passed and what still needs checking.</p>
         <div class="actions">
@@ -237,10 +237,10 @@ src/executor/recovery.py</pre></details>
 
   <section id="features" class="wrap pair features" aria-labelledby="features-title">
     <div>
-      <p class="kicker" data-zh="5.0 新功能">New in 5.0</p>
-      <h2 id="features-title" data-zh="从上次的证据继续。">Pick up from the evidence.</h2>
-      <p data-zh="新会话从项目的 .pyramid/ 目录读取交接记录。你可以先查一项任务，也可以看整个目标还缺什么。">A new session reads the handoff from <code>.pyramid/</code> in your project. Check one task or see what still blocks the whole goal.</p>
-      <a class="inline" href="https://github.com/KMerdan/pyramid-task/blob/main/docs/releases/5.0.0.md"><span data-zh="查看完整发布说明">Read the release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+      <p class="kicker" data-zh="5.1 新功能">New in 5.1</p>
+      <h2 id="features-title" data-zh="执行前检查计划。">Check the plan before work starts.</h2>
+      <p data-zh="新目标默认用本地 Lean 4 检查布尔条件，发现矛盾、遗漏和可能重复的任务。选择模型后可以跳过。交付时仍需实际验收。">New intents use local Lean 4 to check Boolean rules for contradictions, gaps and possible redundancy. You can skip this after choosing models. Delivery still requires evidence.</p>
+      <a class="inline" href="https://github.com/KMerdan/pyramid-task/blob/main/docs/releases/5.1.0.md"><span data-zh="查看完整发布说明">Read the release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
     </div>
     <div class="rows">
       <details open>

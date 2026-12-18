@@ -30,6 +30,7 @@
         "roles"
       ],
       "properties": {
+        "lean": {"const": true},
         "host": {
           "enum": [
             "codex",

@@ -65,7 +65,7 @@ def current_worker_notes(paths, plan, nid, guard):
     return notes
 
 
-def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None):
+def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -80,6 +80,8 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
               "output_sha256": digest, "observation": observation}
     if stage_context_sha256 is not None:
         record["stage_context_sha256"] = stage_context_sha256
+    if lean is not None:
+        record["lean"] = lean
     if recovery is not None:
         record["context_recovery"] = recovery
     if notes is not None:
@@ -104,5 +106,11 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
     if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
             or record.get("output_sha256") != digest):
         raise PyramidError("Model run receipt does not match the selected model and output")
+    if operation in ("plan", "replan", "expand") and plan["model_policy"].get("lean"):
+        report = record.get("lean")
+        if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):
+            raise PyramidError("Missing Lean planning checks. Dispatch the selected planner again.")
+        if operation == "expand" and report.get("base_sha256") != canonical_sha256(plan):
+            raise PyramidError("Plan changed since Lean verification. Dispatch expansion again.")
     check_observation(binding, record.get("observation"))
     return {"model_run": record}

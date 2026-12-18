@@ -56,7 +56,7 @@ def publish_output(path, obj):
         temporary.unlink(missing_ok=True)
 
 
-def worker_prompt(operation, selection, memory, instructions):
+def worker_prompt(operation, selection, memory, instructions, *, wrapped=False):
     if not instructions:
         raise PyramidError("Supply the work instructions and evidence")
     prompt = (f"Pyramid {selection['role']} worker. Perform the requested work. Return one JSON object. "
@@ -64,10 +64,14 @@ def worker_prompt(operation, selection, memory, instructions):
               + instructions)
     contracts = {"plan": "plan", "replan": "plan", "expand": "expansion-proposal",
                  "audit": "audit-result", "work": "agent-result"}
+    if operation in ("plan", "replan"):
+        prompt += "\nEvidence supports and contradicts arrays reference node IDs, never requirement IDs."
     if operation in contracts:
         schema = load_json(Path(__file__).resolve().parent.parent / "schemas" / (contracts[operation] + ".schema.json"))
         heading = ("For a terminal result (draft patches may use the requested shape)" if operation == "work"
                    else "Required output contract")
+        if wrapped:
+            heading = "Schema for the candidate field inside the candidate/formulas wrapper"
         prompt += "\n" + heading + ":\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
     if operation in ("work", "review", "advise", "audit"):
         prompt += ("\nPreserve findings, unresolved questions and next steps that another stage needs in "
@@ -107,7 +111,16 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
     initial = operation == "plan"
     base_memory = memory
     recovery = None
-    text, observed = worker(selection, worker_prompt(operation, selection, memory, instructions), project)
+    if not instructions:
+        raise PyramidError("Supply the work instructions and evidence")
+    report = None
+    enabled = operation in ("plan", "replan", "expand") and ((policy or {}).get("lean") or memory.get("lean"))
+    if enabled:
+        from pyramid_lean import FORMAT, check_plan, executable
+        executable()
+        instructions += "\n" + FORMAT
+    text, observed = worker(selection, worker_prompt(operation, selection, memory, instructions,
+                                                     wrapped=bool(enabled)), project)
     artifact = read_artifact(text)
     if artifact.get("status") == "needs_context":
         check_observation(selection, observed)
@@ -122,13 +135,26 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         excerpt = memory["resolved_context"]["value"]
         recovery = {"request": artifact, "observation": observed, "base_context_sha256": canonical_sha256(base_memory),
                     "excerpt_sha256": canonical_sha256(excerpt), "excerpt_bytes": len(encode_context(excerpt).encode())}
-        text, observed = worker(selection, worker_prompt(operation, selection, memory, instructions), project)
+        text, observed = worker(selection, worker_prompt(operation, selection, memory, instructions,
+                                                         wrapped=bool(enabled)), project)
         check_observation(selection, observed)
         if recovery["observation"]["session"] == observed["session"]:
             raise PyramidError("Context retry must use a fresh worker session")
         artifact = read_artifact(text)
         if artifact.get("status") == "needs_context":
             raise PyramidError("One context retry is available per dispatch; no terminal output received")
+    if enabled:
+        if set(artifact) != {"candidate", "formulas"} or not isinstance(artifact["candidate"], dict):
+            raise PyramidError("Lean tasks unknown: " + str(artifact.get("unknown", "expected candidate and formulas")))
+        formulas, artifact = artifact["formulas"], artifact["candidate"]
+        check_observation(selection, observed)
+
+        def repair(prompt):
+            response, observation = worker(selection, prompt, project)
+            check_observation(selection, observation)
+            return read_artifact(response), observation
+
+    previous = None
     notes = None
     if operation in ("work", "review", "advise", "audit"):
         errors = continuation_errors(artifact)
@@ -147,16 +173,35 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
             raise PyramidError("Planning output must be a candidate plan with a plan_id")
         artifact["model_policy"] = policy
         errors = validate_plan(artifact)
+        if enabled and errors:
+            from pyramid_lean import repair_references
+            previous = repair_references(artifact, errors, repair)
+            if previous:
+                errors = validate_plan(artifact)
         if errors:
             raise PyramidError("Invalid planned candidate: " + "; ".join(errors))
         binding = run_binding(artifact, "plan")
     else:
         binding = selection
+    if enabled:
+        candidate = artifact
+        if not initial:
+            from pyramid_topology import prepare_expansion, prepare_replan
+            with project_lock(paths):
+                _, current, state = load_project(project)
+                if operation == "expand":
+                    candidate, _ = prepare_expansion(current, state, artifact)
+                else:
+                    candidate, _ = prepare_replan(current, artifact, allow_intent_change=True)
+
+        report = check_plan(candidate, formulas, repair, previous)
+        if operation == "expand":
+            report["base_sha256"] = canonical_sha256(current)
     with project_lock(paths):
         if not initial and active_binding(project, operation, nid, budget) != (binding, base_memory):
             raise PyramidError("Stage context changed during dispatch; refresh the packet")
         receipt = record_run(paths, binding, artifact, observed, stage_context_sha256=canonical_sha256(memory), notes=notes,
-                             recovery=recovery)
+                             recovery=recovery, lean=report)
         publish_output(output, artifact)
         if notes is not None and operation in ("advise", "review", "work"):
             write_json(notes_path(paths, binding), receipt)

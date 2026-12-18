@@ -5,7 +5,7 @@ description: Create the first Pyramid Task V3 plan from an intent or proposal, w
 
 # Create a Pyramid Task Plan
 
-Before drafting a fresh intent, follow `../../references/model-routing.md`. Show the host’s live Plan, Execute, Check and Advise choices together once. Dispatch planning with the confirmed policy and use its verified candidate throughout review and creation. Reuse selections already made by new-intent.
+Before drafting a fresh intent, follow `../../references/model-routing.md`. Show the host’s live Plan, Execute, Check and Advise choices together once. Then offer Lean 4 checks (default on), explain costs and limits, and honor an explicit opt-out. Dispatch planning with the confirmed policy and use its verified candidate throughout review and creation. Reuse selections already made by new-intent.
 
 Create a plan only after the intended final state is clear enough to test. Begin with the current demonstrable baseline and the smallest honest ladder of usable states to that intent, then decompose the ladder into a claim-and-evidence task pyramid.
 

@@ -6,6 +6,12 @@
   "additionalProperties": false,
   "required": ["schema", "role", "operation", "node", "plan_id", "revision", "guard", "background"],
   "properties": {
+    "lean": {"const": true},
+    "planning_contracts": {
+      "type": "object",
+      "required": ["requirements", "intent", "outcomes", "tasks"],
+      "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}}
+    },
     "schema": {"const": "pyramid-stage-context-v1"},
     "operation": {"enum": ["plan", "work", "replan", "expand", "audit", "advise", "review"]},
     "role": {"enum": ["plan", "execute", "check", "advise"]},

@@ -2,6 +2,11 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.1.0](docs/releases/5.1.0.md) — 2026-12-18
+
+- Check Boolean planning contracts with local Lean 4 by default for new routed intents. Choose Skip or pass `--lean off` to keep planning without Lean.
+- Generate contracts with the plan, check each layer and record witnesses in the model receipt. Allow one bounded repair. Existing intents keep their original policy.
+
 ## [5.0.0](docs/releases/5.0.0.md) — 2026-12-17
 
 - Inspect the current intent or one primary node with `inspect --status [NODE]`. Show audit blockers and validated evidence options while preserving independent review and closure checks.
