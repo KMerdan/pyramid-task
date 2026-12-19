@@ -128,11 +128,21 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
     role, operation, nid = binding["role"], binding["operation"], binding["node"]
     required = {"role": role, "operation": operation, "node": nid, "plan_id": plan["plan_id"],
                 "revision": plan["revision"], "guard": binding["guard"]}
+    if operation in ("expand", "replan") and plan["model_policy"].get("strategy"):
+        required["strategy"] = plan["model_policy"]["strategy"]
     if operation in ("expand", "replan") and plan["model_policy"].get("lean"):
         required["lean"] = True
+        if plan["model_policy"].get("lean_acceptance"):
+            required["lean_acceptance"] = plan["lean_acceptance"]
+            required["acceptance_mode"] = plan["model_policy"]["lean_acceptance"]
         if operation == "expand":
             from pyramid_lean import contract_text
             required["planning_contracts"] = contract_text(plan)
+    if operation in ("work", "audit") and plan["model_policy"].get("lean_acceptance"):
+        from pyramid_acceptance import applicability
+        if nid in applicability(plan)["formal"]:
+            required["observation_table"] = {"schema": "lean-observation-v1", "internal": "lean-internal-v1",
+                                             "inputs": plan["lean_acceptance"]["inputs"]}
     background = []
     nodes = node_map(plan)
     if packet:

@@ -39,25 +39,64 @@ class LeanTests(unittest.TestCase):
             ["models", *map(str, args), "--host", "codex", "--project", str(self.root)]))[0]
 
     @patch.object(setup, "executable", return_value="lean")
-    def test_terminal_asks_after_roles_and_default_is_on(self, probe):
-        with patch.object(models, "available_models", return_value=[{"label": "M", "value": "m"}]):
-            for answer, expected in (("y", True), ("", True), ("n", False)):
-                terminal = Mock()
-                terminal.readline.side_effect = ["\n", answer + "\n"]
-                with patch.object(sys, "stdin", terminal), patch.object(sys, "stderr", io.StringIO()) as log:
-                    policy = self.cli("select", "--output", self.root / ("answer-" + answer))
-                self.assertEqual(expected, policy.get("lean", False))
-                self.assertLess(log.getvalue().index("Advise"), log.getvalue().index("Enable Lean"))
-                self.assertIn("extra model calls", log.getvalue())
-            flags = [flag for role in ROLES for flag in ("--" + role, "m")]
-            with patch.object(sys, "stdin", io.StringIO("")):
-                default = self.cli("select", *flags, "--output", self.root / "default")
-                self.assertTrue(default["lean"])
-            for mode in ("on", "off"):
-                policy = self.cli("select", *flags, "--lean", mode, "--output", self.root / mode)
-                self.assertEqual(mode == "on", policy.get("lean", False))
-        self.assertEqual(4, probe.call_count)
+    @patch.object(models, "available_models", return_value=[{"label": "M", "value": "m"}])
+    def test_selection_requires_brief_or_explicit_choice(self, menu, probe):
+        flags = [flag for role in ROLES for flag in ("--" + role, "m")]
+        with self.assertRaisesRegex(PyramidError, "BRIEF"):
+            self.cli("select", *flags, "--output", self.root / "default")
+        for mode in ("on", "off"):
+            policy = self.cli("select", *flags, "--lean", mode, "--output", self.root / mode)
+            self.assertEqual(mode == "on", policy.get("lean", False))
+        probe.assert_called_once()
         self.assertTrue(policy_errors(dict(self.policy, lean="on")))
+
+    @patch.object(setup, "executable", return_value="lean")
+    @patch.object(models, "available_models", return_value=[{"label": "M", "value": "m"}])
+    def test_assess_then_confirm(self, menu, probe):
+        import pyramid_strategy as strategy
+        brief, review = self.root / "brief", self.root / "review"
+        brief.write_text("REQ-001 decision, REQ-002 design")
+        flags = [flag for role in ROLES for flag in ("--" + role, "m")]
+        advice = dict(areas=[dict(id=k, mode=m, scope=k, reason="why", alternative="test")
+                             for k, m in [("REQ-001", "both"), ("REQ-002", "off")]],
+                      pros=["coverage"], cons=["effort"])
+        obs = dict(session="s", turn="t", effective="m", requested="m")
+        with patch.object(models, "run_worker", return_value=(json.dumps(advice), obs)) as worker:
+            record = self.cli("select", *flags, "--input", brief, "--output", review)
+        self.assertEqual(worker.call_args.args[0]["role"], "plan")
+        jsonschema.validate(record, load_json(PLUGIN / "schemas/verification-assessment.schema.json"))
+        self.assertIn("effort", strategy.render(record))
+        self.assertTrue(policy_errors(record))
+        def confirm(choice, *args):
+            return self.cli("confirm", "--assessment", review, "--input", brief,
+                            "--choice", choice, "--output", self.root / choice, *args)
+        self.assertNotIn("lean", confirm("off"))
+        with self.assertRaises(PyramidError):
+            confirm("custom", "--scope", "REQ-001=both")
+        probe.assert_not_called()
+        selected = confirm("recommended")
+        self.assertEqual(selected["lean_acceptance"], "auto")
+        self.assertFalse(policy_errors(selected))
+        self.assertTrue(policy_errors(dict(selected, lean_acceptance=True)))
+        self.assertNotIn("lean_acceptance", confirm("planning"))
+        self.assertEqual(confirm("all")["strategy"]["areas"]["REQ-002"]["mode"], "both")
+        self.assertNotIn("lean", confirm("custom", "--scope", "REQ-001=off", "--scope", "REQ-002=off"))
+        self.plan["model_policy"] = selected
+        with self.assertRaisesRegex(PyramidError, "separate differently|criterion"):
+            strategy.validate_scope(self.plan)
+        self.assertEqual(set(lean.contract_text(self.plan)["requirements"]), {"REQ-001"})
+        for bad in (dict(advice, cons=[]), dict(advice, areas=advice["areas"][:1])):
+            with self.assertRaises(PyramidError):
+                strategy.validate_advice(bad, brief.read_text())
+        with self.assertRaisesRegex(PyramidError, "stale"):
+            strategy.confirm(record, "codex", self.root / "other", brief.read_text(), "off", [])
+        with self.assertRaisesRegex(PyramidError, "wrong model"):
+            strategy.confirm(record, "claude", self.root, brief.read_text(), "off", [])
+        with self.assertRaisesRegex(PyramidError, "stale"):
+            strategy.confirm(dict(record, choices=[]), "codex", self.root, brief.read_text(), "off", [])
+        brief.write_text("changed")
+        with self.assertRaisesRegex(PyramidError, "stale"):
+            strategy.confirm(record, "codex", self.root, "changed", "off", [])
 
     def test_unknown_is_not_a_proof(self):
         with patch.object(setup, "_candidates", return_value=[]), patch.object(setup, "_manager", return_value=None):

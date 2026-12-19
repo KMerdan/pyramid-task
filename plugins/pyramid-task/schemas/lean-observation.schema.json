@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "owner",
+    "inputs",
+    "rows"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "lean-observation-v1"
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9-]*/[A-Z][A-Z0-9-]*$"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,39}$"
+      }
+    },
+    "rows": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 512,
+      "propertyNames": {
+        "pattern": "^[01]{1,9}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

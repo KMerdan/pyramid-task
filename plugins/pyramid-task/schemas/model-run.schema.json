@@ -15,6 +15,18 @@
       "additionalProperties": false,
       "required": ["contracts", "checks"],
       "properties": {
+        "acceptance_blocks": {
+          "type": "object", "maxProperties": 64,
+          "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 64}
+        },
+        "acceptance_scope": {
+          "type": "object", "required": ["formal","standard"], "additionalProperties": false,
+          "properties": {
+            "formal": {"type":"array","uniqueItems":true,"items":{"type":"string"}},
+            "standard": {"type":"object","additionalProperties":{"type":"string"}}
+          }
+        },
+        "acceptance": {"anyOf":[{"$ref":"#/properties/lean/properties/checks"},{"const":[]}]},
         "base_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "repair": {
           "type": "object", "additionalProperties": false,
@@ -36,7 +48,7 @@
               "type": "array", "minItems": 2, "maxItems": 2,
               "prefixItems": [
                 {"type": "string", "minLength": 1},
-                {"type": "array", "minItems": 1, "maxItems": 12, "items": {
+                {"type": "array", "minItems": 1, "maxItems": 768, "items": {
                   "type": "array", "minItems": 1, "maxItems": 8,
                   "items": {"type": "string", "pattern": "^!?[a-z][a-z0-9_]{0,39}$"}
                 }}

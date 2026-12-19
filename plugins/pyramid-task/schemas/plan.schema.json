@@ -16,6 +16,58 @@
     "edges"
   ],
   "properties": {
+    "lean_acceptance": {
+      "type": "object",
+      "required": [
+        "inputs",
+        "gates",
+        "evidence",
+        "goals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          }
+        },
+        "gates": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "goals": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      }
+    },
     "schema_version": {
       "enum": [
         1,
@@ -30,7 +82,67 @@
         "roles"
       ],
       "properties": {
+        "strategy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "brief_sha256",
+            "assessment_sha256",
+            "areas",
+            "choice"
+          ],
+          "properties": {
+            "brief_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "assessment_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "choice": {
+              "enum": [
+                "recommended",
+                "planning",
+                "all",
+                "off",
+                "custom"
+              ]
+            },
+            "areas": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 16,
+              "additionalProperties": false,
+              "patternProperties": {
+                "^REQ-[A-Z0-9-]{1,48}$": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "mode",
+                    "scope"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "off",
+                        "planning",
+                        "both"
+                      ]
+                    },
+                    "scope": {
+                      "type": "string",
+                      "maxLength": 400,
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "lean": {"const": true},
+        "lean_acceptance": {"enum": [true, "auto"]},
         "host": {
           "enum": [
             "codex",

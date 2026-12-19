@@ -13,8 +13,12 @@ OPERATIONS = ("plan", "replan", "expand", "work", "audit", "advise", "review")
 
 
 def policy_errors(policy):
-    if not isinstance(policy, dict) or set(policy) - {"host", "roles", "resolved", "lean"}:
+    if not isinstance(policy, dict) or set(policy) - {"host", "roles", "resolved", "lean", "lean_acceptance", "strategy"}:
         return ["model_policy must contain host and roles"]
+    if "lean_acceptance" in policy:
+        mode = policy["lean_acceptance"]
+        if (mode is not True and mode != "auto") or policy.get("lean") is not True:
+            return ["lean_acceptance must be true or auto and requires Lean planning"]
     if "lean" in policy and policy["lean"] is not True:
         return ["model_policy.lean must be true when present"]
     if policy.get("host") not in HOSTS:
@@ -28,6 +32,9 @@ def policy_errors(policy):
             return [f"model_policy.{field} must specify Plan, Execute, Check and Advise"]
         if any(not isinstance(v, str) or not v.strip() or v.strip() != v for v in roles.values()):
             return ["Every selected model must be a nonempty host catalog value"]
+    if "strategy" in policy:
+        from pyramid_strategy import strategy_errors
+        return strategy_errors(policy)
     return []
 
 

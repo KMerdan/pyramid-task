@@ -21,9 +21,9 @@ Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务
 
 需要 Python 3.10 或更高版本，以及支持插件的客户端。按你使用的客户端选择一组命令，安装后在项目中打开新会话。
 
-新目标默认启用 [Lean 4 规划验证](docs/releases/5.1.1.md)。Pyramid 会检测本地环境并运行一个小型证明。如果没有可用的 Lean 4，可以选择让助手安装、手动安装后重试，或为本次目标跳过验证（`models select --lean off`）。下载和安装前会单独征得同意。
+新目标默认评估验证策略。所选 Plan 模型会逐项建议使用普通验收、仅做 [Lean 4 规划验证](docs/releases/5.2.0.md)，或同时验证规划和验收。了解收益、局限和成本后，由你决定范围。选择启用后才会检测本地环境，安装须另行同意。[操作说明](plugins/pyramid-task/references/model-routing.md)。
 
-**稳定版** [5.1.1](https://github.com/KMerdan/pyramid-task/releases/tag/v5.1.1) 来自 `main` · [发布说明](docs/releases/5.1.1.md) · [工作原理](#工作原理)
+**稳定版** [5.2.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0) 来自 `main` · [发布说明](docs/releases/5.2.0.md) · [工作原理](#工作原理)
 
 用 `inspect --status` 查看当前目标还缺哪些验收条件、哪些证据可以复用。默认最多同时使用两个子代理。[提交前范围检查和宿主临时输出隔离](docs/planning/v5.0/README.md#使用边界)均按需启用。
 

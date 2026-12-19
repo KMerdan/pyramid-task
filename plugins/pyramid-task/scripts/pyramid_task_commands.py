@@ -608,6 +608,13 @@ def audit_node(
         item = state["nodes"][nid]
         if item.get("execution") == "paused":
             raise PyramidError(f"{nid} is paused; resume it before recording an audit")
+        if result_value == "pass" and "lean_acceptance" in plan:
+            from pyramid_acceptance import applicability, verify
+            scope = applicability(plan)
+            if nid in scope["formal"]:
+                model_run["lean_acceptance"] = verify(plan, paths["root"], state, nid, evidence)
+            else:
+                model_run["standard_acceptance"] = scope["standard"][nid]
         pending = pending_reason(nodes[nid], item, evidence, submitted_checks)
         before = copy.deepcopy(item)
         invalidated: list[str] = []

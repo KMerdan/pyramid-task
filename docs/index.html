@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#fafbf9">
   <title>Pyramid Task — One plan across agent sessions</title>
   <link rel="icon" href="landing/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="landing/page.css?v=5.1.1">
+  <link rel="stylesheet" href="landing/page.css?v=5.2.0">
   <script type="application/json" id="recorded-run">
 {
   "check": {
@@ -93,8 +93,8 @@
   }
 }
   </script>
-  <script defer src="landing/pyramid.js?v=5.1.1"></script>
-  <script defer src="landing/page.js?v=5.1.1"></script>
+  <script defer src="landing/pyramid.js?v=5.2.0"></script>
+  <script defer src="landing/page.js?v=5.2.0"></script>
 </head>
 <body>
 <a class="skip" href="#main" data-zh="跳到正文">Skip to content</a>
@@ -126,9 +126,9 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="intro">
-        <a class="release" href="https://github.com/KMerdan/pyramid-task/releases/tag/v5.1.1"><b>v5.1.1</b><span data-zh="查看发布说明">Release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+        <a class="release" href="https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0"><b>v5.2.0</b><span data-zh="查看发布说明">Release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
         <h1 id="hero-title"><span data-zh="换个会话，">One plan across</span> <em data-zh="接着上次做。">agent sessions.</em></h1>
-        <p data-zh="Pyramid Task 把目标拆成任务，将进度和测试证据保存在项目里。下次打开会话，编程助手就知道哪些已经验过，哪些还要检查。">Pyramid Task breaks a goal into tasks and saves test evidence in your repo. Your next coding agent can see what passed and what still needs checking.</p>
+        <p data-zh="Pyramid Task 把目标拆成可验收的成果和任务，把每项结果与测试记录、评审意见一起保存在项目里。换个助手，也能看清哪些已经通过、哪些还缺证据。">Pyramid Task breaks a goal into outcomes and tasks, then links each result to tests and reviews in your repo. The next agent can see what passed and where evidence is missing.</p>
         <div class="actions">
           <a class="btn primary" href="#install"><svg aria-hidden="true"><use href="#terminal"/></svg><span data-zh="安装插件">Install plugin</span></a>
           <a class="btn" href="#walkthrough"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 13 8-13 8Z"/></svg><span data-zh="试用交互示例">Try the demo</span></a>
@@ -237,31 +237,31 @@ src/executor/recovery.py</pre></details>
 
   <section id="features" class="wrap pair features" aria-labelledby="features-title">
     <div>
-      <p class="kicker" data-zh="5.1.1 新功能">New in 5.1.1</p>
-      <h2 id="features-title"><span data-zh="用">Check plans with</span> <span class="lean-name">Lean 4</span><span data-zh=" 检查计划。">.</span></h2>
-      <p data-zh="动手前，先检查任务能否覆盖目标，找出矛盾和可能重复的工作。新目标默认开启验证，也可以跳过。">Before work starts, check whether the tasks cover your goal. Lean can flag contradictions and possible duplication in the rules you model.</p>
-      <a class="inline" href="https://github.com/KMerdan/pyramid-task/blob/main/docs/releases/5.1.1.md"><span data-zh="查看完整发布说明">Read the release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+      <p class="kicker" data-zh="5.2.0 新功能">New in 5.2.0</p>
+      <h2 id="features-title"><span data-zh="每个目标，">One goal.</span> <span class="lean-name" data-zh="怎么验收？">What proves it?</span></h2>
+      <p data-zh="比如，给编辑做一个发布预览页。发布规则有 8 种输入组合，可以逐一运行并用 Lean 4 验证。空白页能否让编辑看懂下一步，交给设计评审。Pyramid 把两份证据都连回最初的目标。">Take an editorial preview. A test can run all eight combinations of three publishing conditions. Lean 4 can check those results against the rule. A designer can judge whether the empty page makes the next step clear. Pyramid links both reviews to the same goal.</p>
+      <a class="inline" href="https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0"><span data-zh="查看完整发布说明">Read the release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
     </div>
     <div class="rows">
       <details open class="lean-feature">
-        <summary><small>01</small><span data-zh="自动检测 Lean 4，按需安装">Lean 4 detection and guided setup</span></summary>
-        <p data-zh="选好模型后，Pyramid 会运行一个小型证明。若环境不可用，你可以授权安装、手动配置后重试，或跳过本次验证。">After model selection, Pyramid runs a small proof. If Lean needs setup, approve installation, retry after setting it up yourself, or skip checks for this intent.</p>
+        <summary><small>01</small><span data-zh="默认评估验证策略，范围由你决定">Verification strategy assessment</span></summary>
+        <p data-zh="新建目标时，规划模型会自动逐项推荐普通验收、仅验证规划，或同时验证规划和交付。你可以先看理由、替代方案、额外耗时和 Token 成本，再采纳、调整或关闭 Lean。">For each new goal, the Plan model automatically recommends standard review, Lean planning checks, or checks at both planning and delivery. Review the reasons, alternatives and time and token costs. Accept the scope, adjust it or skip Lean.</p>
       </details>
       <details>
-        <summary><small>02</small><span data-zh="查看验收条件和可复用证据">See which checks still matter</span></summary>
-        <p data-zh="用 inspect --status 查看阻塞项。加上任务编号可以查到当前仍有效的测试记录。审核者还要判断这些记录是否覆盖了验收条件。">Run <code>inspect --status</code> to find blockers. Add a task ID to see which recorded runs still match the current inputs. A reviewer decides whether they cover the acceptance criteria.</p>
+        <summary><small>02</small><span data-zh="动手前，检查任务能否覆盖目标">Check task coverage before work starts</span></summary>
+        <p data-zh="如果计划只检查标题是否存在，却漏了编辑批准这一步，Lean 可以为已建模的发布规则找出反例。你也能发现冲突的要求和可能重复的任务。">If the plan checks for a title but forgets editor approval, Lean can find a counterexample to the modeled rule. It can also flag conflicting requirements and potentially redundant tasks.</p>
       </details>
       <details>
-        <summary><small>03</small><span data-zh="限制并发助手数量">Limit concurrent agents</span></summary>
-        <p data-zh="默认由一个协调者管理两名并发子代理，执行任务与只读协助共用名额。宿主决定能否并行，容量不足时可以串行。">The coordinator has two subagent slots by default, shared by task workers and read-only helpers. Your host decides whether to run them in parallel.</p>
+        <summary><small>03</small><span data-zh="从验收条件追到实际运行结果">Trace a decision to the test results</span></summary>
+        <p data-zh="对选定的布尔规则，Pyramid 先检查验收条件能否推出预期结果，交付时再核对每组输入的实际输出和内部报告。证明只覆盖已建模的规则，混合目标仍需整体评审。">For selected Boolean rules, Pyramid checks whether the acceptance criteria imply the intended outcome. At delivery it checks the observed outputs and matching internal reports. The proof covers only the modeled rules. Mixed goals still need an overall review.</p>
       </details>
       <details>
-        <summary><small>04</small><span data-zh="在提交前找出意外改动">Catch stray files before handoff</span></summary>
-        <p data-zh="当一个任务独占小型项目时，在接手和提交时都加上 --scope-check，就能发现越界或漏报的文件。Pyramid 会暂停提交并保留文件，供你核对。">In a small project with one writing task, use <code>--scope-check</code> on both take and update. Unexpected edits or unreported files pause submission for review. Your files stay in place.</p>
+        <summary><small>04</small><span data-zh="换个会话，接着审查未完成的部分">Carry evidence across sessions</span></summary>
+        <p data-zh="任务、依赖关系和证据都留在项目里。下一位助手可以用 inspect --status 查看哪些结果仍适用、哪些改动需要重新验证，以及什么还在阻碍交付。">Tasks, dependencies and evidence stay in your repo. The next agent can use <code>inspect --status</code> to find reusable results, checks that need repeating and blockers to delivery.</p>
       </details>
       <details>
-        <summary><small>05</small><span data-zh="隔离临时构建文件">Isolate temporary build files</span></summary>
-        <p data-zh="支持此功能的宿主可以把临时输出写在项目外。回收前必须确认授权、独占和文件身份。遇到陌生文件或共享占用时保留现场。">A trusted host can put disposable build outputs outside the project. Cleanup requires authorization, exclusive access and matching files. Unknown files and shared resources stay untouched.</p>
+        <summary><small>05</small><span data-zh="选择启用后，再检测 Lean 4">Set up Lean 4 after opting in</span></summary>
+        <p data-zh="Pyramid 先运行一个小型证明来检查环境。如果缺少 Lean 4，你可以授权安装、手动安装后重试，或跳过本次验证。">Pyramid runs a small local proof to check your setup. If Lean 4 is missing, approve installation, install it yourself and retry, or skip Lean for this goal.</p>
       </details>
     </div>
   </section>

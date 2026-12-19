@@ -6,7 +6,75 @@
   "additionalProperties": false,
   "required": ["schema", "role", "operation", "node", "plan_id", "revision", "guard", "background"],
   "properties": {
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brief_sha256",
+        "assessment_sha256",
+        "areas",
+        "choice"
+      ],
+      "properties": {
+        "brief_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "assessment_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "choice": {
+          "enum": [
+            "recommended",
+            "planning",
+            "all",
+            "off",
+            "custom"
+          ]
+        },
+        "areas": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 16,
+          "additionalProperties": false,
+          "patternProperties": {
+            "^REQ-[A-Z0-9-]{1,48}$": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "scope"
+              ],
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "off",
+                    "planning",
+                    "both"
+                  ]
+                },
+                "scope": {
+                  "type": "string",
+                  "maxLength": 400,
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "lean": {"const": true},
+    "lean_acceptance": {"type": "object", "required": ["inputs", "gates", "evidence", "goals"]},
+    "acceptance_mode": {"enum": [true, "auto"]},
+    "observation_table": {
+      "type": "object", "required": ["schema", "inputs"], "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "lean-observation-v1"}, "internal": {"const": "lean-internal-v1"},
+        "inputs": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "planning_contracts": {
       "type": "object",
       "required": ["requirements", "intent", "outcomes", "tasks"],

@@ -19,6 +19,16 @@ def contract_text(plan):
         group = {"intent": "intent", "outcome": "outcomes"}.get(node["kind"], "tasks")
         for ac in node["acceptance_criteria"]:
             groups[group][node["id"] + "/" + ac["id"]] = ac["description"]
+    from pyramid_strategy import areas
+    selection = areas(plan)
+    if selection:
+        chosen = {k for k, v in selection.items() if v["mode"] != "off"}
+        nodes = {n["id"] for n in plan["nodes"] if set(n["source_requirements"]) <= chosen}
+        groups["requirements"] = {k: v for k, v in groups["requirements"].items() if k in chosen}
+        groups["intent"] = {k: v for k, v in groups["intent"].items() if k.split("/")[1] in
+                            {"AC-I-" + req for req in chosen}}
+        for name in ("outcomes", "tasks"):
+            groups[name] = {k: v for k, v in groups[name].items() if k.split("/")[0] in nodes}
     return groups
 
 
@@ -35,9 +45,18 @@ def run_lean(lines):
             raise PyramidError("Lean unknown: check the Lean 4 toolchain or simplify contracts. " + result.stdout[:600])
 
 
+CLAUSES_PER_BLOCK = 12
+MAX_BLOCKS = 64
+
+
+def block_count(clauses):
+    return (len(clauses) + CLAUSES_PER_BLOCK - 1) // CLAUSES_PER_BLOCK
+
+
 def _validate(groups):
     atoms = set()
     seen = set()
+    blocks = 0
     for name, group in groups.items():
         if not isinstance(group, dict) or not group:
             raise PyramidError(f"Lean coverage: missing {name} claims")
@@ -47,8 +66,11 @@ def _validate(groups):
                 raise PyramidError(f"Lean unknown: expected unique claim IDs (64 maximum), got {key}")
             seen.add(key)
             if not (isinstance(value, list) and len(value) == 2 and isinstance(value[0], str)
-                    and value[0].strip() and isinstance(value[1], list) and 1 <= len(value[1]) <= 12):
-                raise PyramidError(f"Lean unknown: {key} needs [description, CNF] with 1–12 clauses")
+                    and value[0].strip() and isinstance(value[1], list) and value[1]):
+                raise PyramidError(f"Lean unknown: {key} needs [description, CNF] with nonempty clauses")
+            blocks += block_count(value[1])
+            if blocks > MAX_BLOCKS:
+                raise PyramidError(f"Lean unknown: {key} exceeds the {MAX_BLOCKS}-block budget ({blocks} needed so far)")
             for clause in value[1]:
                 if not (isinstance(clause, list) and 1 <= len(clause) <= 8 and
                         all(isinstance(x, str) and re.fullmatch(r"!?[a-z][a-z0-9_]{0,39}", x) for x in clause)):
@@ -82,9 +104,18 @@ class Checker:
         for group in groups.values():
             for key, (_, clauses) in group.items():
                 cnf = [[(self.names.index(x.lstrip("!")), x.startswith("!")) for x in c] for c in clauses]
-                expr = " && ".join("(" + " || ".join(("!" if neg else "") + self.variables[i]
-                                    for i, neg in clause) + ")" for clause in cnf)
+                terms = ["(" + " || ".join(("!" if neg else "") + self.variables[i]
+                         for i, neg in clause) + ")" for clause in cnf]
                 ref = f"c{len(self.refs)}"
+                if len(terms) > CLAUSES_PER_BLOCK:
+                    parts = []
+                    for offset in range(0, len(terms), CLAUSES_PER_BLOCK):
+                        part = f"{ref}p{len(parts)}"
+                        expr = " && ".join(terms[offset:offset + CLAUSES_PER_BLOCK])
+                        self.lines.append(f"def {part} ({self.args} : Bool) : Bool := {expr}")
+                        parts.append(f"({part} {self.args})")
+                    terms = parts
+                expr = " && ".join(terms)
                 self.refs[key] = ref
                 self.lines.append(f"def {ref} ({self.args} : Bool) : Bool := {expr}")
                 self.models[key] = {row for row in self.rows if all(
@@ -163,10 +194,10 @@ def verify(groups, plan=None):
 
 FORMAT = """Return {"candidate": <requested plan or expansion>, "formulas": {"REQ-001":"!a b; !b a","AC-101":"!a b", ...}}.
 Use a flat map keyed by success_evidence ID and acceptance criterion ID (no node prefix).
-Cover every primary non-audit criterion in the resulting plan, including retained nodes.
+Cover all in-scope primary non-audit criteria including retained nodes. Without a strategy all are in scope.
 Each value is CNF: semicolon separates AND clauses, spaces separate OR literals, ! negates.
 Use at most ten shared lowercase Boolean atoms (ASCII letters, digits, underscores),
-64 claims, 12 clauses per claim, 8 literals per clause. Encode actual rules in both
+64 blocks total, 8 literals per clause. Runtime splits long CNFs into 12-clause blocks per claim. Encode actual rules in both
 directions when required. Keep delivery-only constraints explicit in evidence.
 Do not assume goals, weaken requirements or invent guarantees. Return {"unknown":"reason"}
 if unsupported. Never return Lean source."""

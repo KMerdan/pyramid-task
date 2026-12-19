@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
+from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
@@ -15,19 +16,28 @@ from pyramid_state import canonical_sha256
 def add_commands(sub):
     parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
     actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("catalog", "select", "context", "run", "pending-checks"):
+    for action in ("catalog", "select", "confirm", "context", "run", "pending-checks"):
         cmd = actions.add_parser(action)
         cmd.add_argument("--host", required=True, choices=HOSTS, help="Current coordinating host")
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--json", action="store_true")
+        if action in ("select", "confirm"):
+            cmd.add_argument("--input", required=action == "confirm", help="Intent brief for assessment")
+        if action == "confirm":
+            cmd.add_argument("--assessment", required=True)
+            cmd.add_argument("--choice", required=True, choices=CHOICES)
+            cmd.add_argument("--scope", action="append", default=[])
+            cmd.add_argument("--install-lean", action="store_true")
         if action == "select":
-            cmd.add_argument("--lean", choices=("on", "off"), help="Check Boolean planning contracts with local Lean 4 (default: on)")
+            cmd.add_argument("--lean", choices=("on", "off"), help="Explicit choice bypasses strategy assessment")
+            cmd.add_argument("--lean-acceptance", nargs="?", const="strict", choices=("auto", "strict"),
+                             help="Require Boolean proofs or use auto for compatible outcome branches")
             cmd.add_argument("--install-lean", action="store_true",
                              help="With --lean on, explicitly authorize missing Lean 4 setup via elan")
             cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
             for role in ROLES:
                 cmd.add_argument("--" + role)
-        if action in ("select", "run"):
+        if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
         if action in ("run", "context"):
             cmd.add_argument("--operation", required=True, choices=OPERATIONS)
@@ -37,6 +47,7 @@ def add_commands(sub):
             cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
                              help="UTF-8 byte budget for automatic stage context (default 49152)")
         if action == "run":
+            cmd.add_argument("--brief", help="Original assessed brief for initial planning")
             cmd.add_argument("--input", required=True, help="UTF-8 instructions and scoped evidence for the worker")
 
 
@@ -101,6 +112,19 @@ def prepare_context(args, paths):
 def run(args):
     paths = project_paths(args.project)
     try:
+        if args.action == "confirm":
+            output = output_path(paths, args.output)
+            brief = Path(args.input).read_text(encoding="utf-8").strip()
+            record = load_json(Path(args.assessment))
+            policy = confirm(record, args.host, paths["root"], brief, args.choice, args.scope)
+            if policy.get("lean"):
+                from pyramid_lean_setup import choose
+                if not choose(approved=args.install_lean):
+                    policy = confirm(record, args.host, paths["root"], brief, "off", [])
+            elif args.install_lean:
+                raise PyramidError("Installation requires a confirmed Lean scope")
+            publish_output(output, policy)
+            return policy, 0
         if args.action in ("select", "catalog"):
             menu = model_menu(args.host, available_models(args.host, paths["root"]))
             menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])
@@ -113,18 +137,21 @@ def run(args):
             output = output_path(paths, args.output)
             policy = select_policy(menu, {r: getattr(args, r) for r in ROLES})
             lean = args.lean
-            if lean is None and sys.stdin.isatty():
-                print("Enable Lean 4 for this intent? Checks consistency, sufficiency, necessity and coverage "
-                      "before execution. Requires local Lean 4 and extra tokens. Repairs can add extra model calls. Only checks modeled "
-                      "Boolean claims, not real code or wording. [Y/n] ", end="", file=sys.stderr, flush=True)
-                answer = sys.stdin.readline()
-                if not answer or answer.strip().lower() not in ("y", "yes", "n", "no", ""):
-                    raise PyramidError("Choose yes or no for Lean verification")
-                lean = "off" if answer.strip().lower() in ("n", "no") else "on"
+            if lean is None and not args.lean_acceptance:
+                if not args.input:
+                    raise PyramidError("Provide --input BRIEF to assess before choosing, or specify --lean on|off")
+                brief = Path(args.input).read_text(encoding="utf-8").strip()
+                review = assess(policy, brief, paths["root"], run_worker)
+                publish_output(output, review)
+                return review, 0
             if lean != "off":
                 from pyramid_lean_setup import choose
                 if choose(approved=args.install_lean):
                     policy["lean"] = True
+            if args.lean_acceptance:
+                if not policy.get("lean"):
+                    raise PyramidError("--lean-acceptance requires Lean planning")
+                policy["lean_acceptance"] = True if args.lean_acceptance == "strict" else "auto"
             publish_output(output, policy)
             return policy, 0
         if args.action == "pending-checks":
@@ -135,6 +162,12 @@ def run(args):
         output = output_path(paths, args.output)
         selection, memory, policy = prepare_context(args, paths)
         instructions = Path(args.input).expanduser().read_text(encoding="utf-8").strip()
+        if policy and "strategy" in policy:
+            brief = Path(args.brief).read_text(encoding="utf-8").strip() if args.brief else instructions
+            if canonical_sha256(brief) != policy["strategy"]["brief_sha256"]:
+                raise PyramidError("Intent changed. Supply the assessed --brief or reassess")
+            if args.brief:
+                instructions = brief + "\n" + instructions
         return dispatch_stage(paths, args.operation, args.node, args.context_bytes, selection, memory,
                               instructions, output, worker=run_worker, policy=policy), 0
     except OSError as exc:

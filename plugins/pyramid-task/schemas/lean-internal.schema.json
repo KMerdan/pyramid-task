@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "owner",
+    "external_sha256",
+    "exit_code",
+    "checked",
+    "mismatches",
+    "checks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "lean-internal-v1"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "external_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "exit_code": {
+      "type": "integer",
+      "const": 0
+    },
+    "checked": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 512
+    },
+    "mismatches": {
+      "type": "integer",
+      "const": 0
+    },
+    "checks": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+      },
+      "additionalProperties": {
+        "const": "passed"
+      }
+    }
+  }
+}

@@ -115,10 +115,18 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         raise PyramidError("Supply the work instructions and evidence")
     report = None
     enabled = operation in ("plan", "replan", "expand") and ((policy or {}).get("lean") or memory.get("lean"))
+    acceptance = enabled and ((policy or {}).get("lean_acceptance") or memory.get("acceptance_mode"))
     if enabled:
         from pyramid_lean import FORMAT, check_plan, executable
         executable()
         instructions += "\n" + FORMAT
+        if acceptance:
+            from pyramid_acceptance import FORMAT as ACCEPTANCE_FORMAT, AUTO
+            instructions += "\n" + ACCEPTANCE_FORMAT + (AUTO if acceptance == "auto" else "")
+    strategy = (policy or {}).get("strategy") or memory.get("strategy")
+    if strategy and operation in ("plan", "replan", "expand"):
+        from pyramid_strategy import instructions as strategy_prompt
+        instructions += strategy_prompt(strategy)
     text, observed = worker(selection, worker_prompt(operation, selection, memory, instructions,
                                                      wrapped=bool(enabled)), project)
     artifact = read_artifact(text)
@@ -144,9 +152,16 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         if artifact.get("status") == "needs_context":
             raise PyramidError("One context retry is available per dispatch; no terminal output received")
     if enabled:
+        contract = artifact.pop("acceptance", None) if acceptance else None
         if set(artifact) != {"candidate", "formulas"} or not isinstance(artifact["candidate"], dict):
             raise PyramidError("Lean tasks unknown: " + str(artifact.get("unknown", "expected candidate and formulas")))
         formulas, artifact = artifact["formulas"], artifact["candidate"]
+        if "lean_acceptance" in artifact and not acceptance:
+            raise PyramidError("Unexpected Lean acceptance contract")
+        if acceptance:
+            if not isinstance(contract, dict) or set(contract) != {"inputs", "gates", "evidence"}:
+                raise PyramidError("Missing Lean acceptance inputs, gates or evidence")
+            artifact["lean_acceptance"] = {**contract, "goals": formulas}
         check_observation(selection, observed)
 
         def repair(prompt):
@@ -195,6 +210,15 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                     candidate, _ = prepare_replan(current, artifact, allow_intent_change=True)
 
         report = check_plan(candidate, formulas, repair, previous)
+        if acceptance:
+            from pyramid_acceptance import applicability, verify
+            goals = {k: "; ".join(" ".join(c) for c in clauses)
+                     for group in report["contracts"].values() for k, (_, clauses) in group.items()}
+            candidate["lean_acceptance"]["goals"] = goals
+            artifact["lean_acceptance"] = candidate["lean_acceptance"]
+            report["acceptance_scope"] = applicability(candidate)
+            report["acceptance_blocks"] = {}
+            report["acceptance"] = verify(candidate, budget=report["acceptance_blocks"])
         if operation == "expand":
             report["base_sha256"] = canonical_sha256(current)
     with project_lock(paths):

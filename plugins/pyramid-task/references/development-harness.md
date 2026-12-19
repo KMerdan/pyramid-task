@@ -145,3 +145,25 @@ with later history preserved, not a blind runtime downgrade.
 Existing schema-1 plans stay readable/executable in legacy-unbound mode. Adopting bound proof is an explicit complete candidate replan to schema 2; fill the contracts, preview affected claims, and use the usual guarded apply. Do not auto-migrate all projects on plugin install or silently claim old reports were candidate-bound. Downgrading an active schema-2 plan is rejected. Older runtimes reject schema 2 instead of ignoring its proof contract. Snapshot/Observer verification is recorded historical state; `--harness`, `--audit-readiness` and closure verify against the current working tree, which the graph event watcher does not monitor.
 
 Use deterministic assertions for measurable behavior and model inspection for visual/semantic claims. Use a separate reviewer for consequential joint claims when useful. Reserve human decisions for material acceptance ambiguity, required authority, irreversible/high-impact actions or unresolved consequential risk—not routine screenshots and test logs. Stop a repair loop when the same failure repeats without new evidence; diagnose or replan instead of retrying indefinitely or escalating every ordinary defect to the user.
+
+## Lean acceptance for Boolean rules
+
+Use the confirmed strategy when present. Only `both` areas receive acceptance proofs. Keep mixed root audits on ordinary evidence. Stop if a confirmed branch lacks a complete observation chain.
+
+When the policy enables `lean_acceptance`, review the input partition, gate criteria and producer guarantees against the original brief and actual procedure. Every outcome needs a primary audit gate via `validated-by`. Use one shared vocabulary of at most ten Boolean atoms. Budget 64 blocks including gates and producers. Each formula uses one block per started group of 12 clauses. The runtime splits long formulas and conjoins every block under the original ID. Review `model_run.lean.acceptance_blocks` for costs and keep every constraint. Every producer needs an external channel. Link each criterion only to evidence that tests it. Check the planning receipt at `model_run.lean.acceptance`.
+
+Collect one external JSON artifact per producer using `schemas/lean-observation.schema.json`. Use exactly one internal report per producer as specified below. Retain raw logs separately. For example, capture a function that copies a Boolean input like this.
+
+```json
+{"schema":"lean-observation-v1","owner":"GATE-190/EV-190","inputs":["x"],"rows":{"0":{"y":false},"1":{"y":true}}}
+```
+
+Use the plan's input order, most significant bit first. Record every input exactly once and capture actual outputs directly. Never fill rows from expected values. An omitted output remains unconstrained. Keep the same audited RUN when reusing evidence. Changed contracts or inputs require fresh proof.
+
+On audit pass the runtime checks the scoped dependency chain, proves observed rows imply producer guarantees and linked criteria, then checks gates against outcomes and outcomes against intent and success requirements. Inspect `payload.lean_acceptance` in the audit event. Fix counterexamples or submit a failed audit. Missing Lean or unsupported models block acceptance. Review provenance, actual execution, wording, environment and unmodeled constraints separately. Hashes bind submitted bytes but cannot establish honest collection.
+
+### Scope and internal consistency
+
+In auto mode mark exhaustive Boolean producers with evidence type `boolean-table`, method `command`, and exactly `external` and `internal` observations. Mark qualitative evidence with its actual type. Review `model_run.lean.acceptance_scope` before publishing. Every dependency of a formal outcome must qualify. An intent containing a standard outcome retains ordinary acceptance. A failed proof never changes the selected scope. Planning checks still apply to every primary non-audit criterion.
+
+For each formal RUN supply exactly one internal artifact following `schemas/lean-internal.schema.json`. Use `lean-internal-v1`, the same owner, SHA-256 of the exact external bytes in `external_sha256`, the actual command `exit_code`, exhaustive row count in `checked`, `mismatches` and a nonempty `checks` object mapping named checks to `passed`. Submit failures through the failed audit path. Never replace a failure with a passing summary. Recollect any legacy unstructured reports. Verify actual tool provenance independently.

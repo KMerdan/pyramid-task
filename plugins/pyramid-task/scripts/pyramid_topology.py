@@ -304,6 +304,8 @@ def prepare_expansion(
     if errors:
         raise PyramidError("Invalid expansion proposal:\n- " + "\n- ".join(errors))
     candidate = copy.deepcopy(plan)
+    if "lean_acceptance" in proposal:
+        candidate["lean_acceptance"] = copy.deepcopy(proposal["lean_acceptance"])
     target = proposal["target"]
     candidate_nodes = node_map(candidate)
     candidate_nodes[target]["kind"] = "work-package"

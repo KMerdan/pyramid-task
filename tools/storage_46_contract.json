@@ -29,7 +29,8 @@
     "visualize": "render|live",
     "models": {
       "catalog": "read",
-      "select": "output",
+      "select": "worker-output",
+      "confirm": "output",
       "context": "read",
       "run": "worker-output",
       "pending-checks": "check-dispatch"

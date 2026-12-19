@@ -347,6 +347,16 @@ def _validate_plan_joint_gates(edges, node_map, primary_ids, contributing_childr
 
 def validate_plan(plan: dict[str, Any]) -> list[str]:
     errors: list[str] = []
+    policy = plan.get("model_policy")
+    if isinstance(policy, dict) and policy.get("lean_acceptance"):
+        contract = plan.get("lean_acceptance")
+        if (plan.get("schema_version") != 2 or not isinstance(contract, dict)
+                or set(contract) != {"inputs", "goals", "gates", "evidence"}
+                or not isinstance(contract.get("inputs"), list)
+                or not all(isinstance(contract.get(k), dict) for k in ("goals", "gates", "evidence"))):
+            errors.append("Lean acceptance requires schema 2 and an acceptance contract")
+    elif "lean_acceptance" in plan:
+        errors.append("Unexpected Lean acceptance contract")
     if 'model_policy' in plan:
         errors.extend(policy_errors(plan['model_policy']))
     required_top = {
@@ -432,4 +442,11 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
         errors.append(f"Intent success evidence is not traced by nodes: {', '.join(uncovered)}")
     if not errors:
         errors.extend(validate_contracts(plan))
+    if not errors and policy and "strategy" in policy:
+        from pyramid_errors import PyramidError
+        from pyramid_strategy import validate_scope
+        try:
+            validate_scope(plan)
+        except PyramidError as exc:
+            errors.append(str(exc))
     return errors

@@ -211,10 +211,21 @@ def expand_project(
             target,
             f"{target} was expanded; dependent verification must follow the approved subtree.",
         )
+        # Every RUN binds the complete Boolean contract. Expanding it changes
+        # that digest even on sibling branches outside the ordinary closure.
+        affected = {target, *diff["added_nodes"]}
+        if current.get("lean_acceptance") != candidate.get("lean_acceptance"):
+            for nid, item in state["nodes"].items():
+                if item["verification"] == "passed" and candidate_by_id[nid]["selection"] == "primary":
+                    item.update(verification="pending" if item["execution"] == "implemented" else "unverified",
+                                health="at-risk", blocker="Acceptance contract changed. Refresh proof.",
+                                updated_at=timestamp)
+                    invalidated.append(nid)
+                    affected.add(nid)
         stale_inspections = _invalidate_assurance_for_change(
             paths,
             candidate,
-            {target, *diff["added_nodes"]},
+            affected,
             actor,
             f"Approved expansion of {target} changed assurance coverage and requires renewed impact review.",
         )

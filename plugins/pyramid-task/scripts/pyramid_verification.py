@@ -145,6 +145,8 @@ def contracts(plan: dict, nid: str) -> list[dict]:
         owner_key, owner, spec = _resolve(catalog, key)
         # Observation identity follows its producer; consumer acceptance is separate.
         producer = _claim_descriptor(plan, owner_key, owner, catalog[owner_key][1])
+        if 'lean_acceptance' in plan:
+            producer['acceptance'] = plan['lean_acceptance']
         result.append({'requirement': ev['id'], 'owner': owner_key,
                        'criteria': ev['verification']['criteria'], **{k: copy.deepcopy(v) for k, v in spec.items() if k != 'criteria'},
                        'contract_sha256': digest({'version': 2, 'plan': plan['plan_id'], 'owner': owner_key,
@@ -499,7 +501,7 @@ def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict |
                  and binding.get('owner') == spec['owner']
                  and binding.get('legacy_sha256') == run.get('contract_sha256')
                  and binding.get('producer_sha256') == spec['contract_sha256'])
-        if not bound and run.get('contract_sha256') != _legacy_contract_sha256(plan, spec['owner']):
+        if 'lean_acceptance' in plan or (not bound and run.get('contract_sha256') != _legacy_contract_sha256(plan, spec['owner'])):
             raise VerificationError(f"{spec['requirement']}: proof contract changed")
     if run.get('inputs_sha256') != input_snapshot(root, plan, spec)['sha256']:
         raise VerificationError(f"{spec['requirement']}: candidate inputs changed; collect fresh proof")
@@ -650,6 +652,10 @@ def render_guide(plan: dict, nid: str | None = None) -> str:
              'Keep result, evidence and limitations separate. A fresh guard is invocation authority, not reviewed source or host permission.', '']
     if plan.get('schema_version') != 2:
         return '\n'.join(lines + ['Legacy plan: source-bound harness contracts have not been adopted.', ''])
+    scope = None
+    if 'lean_acceptance' in plan:
+        from pyramid_acceptance import applicability
+        scope = applicability(plan)
     for node in plan['nodes']:
         if node['selection'] != 'primary' or (nid and node['id'] != nid):
             continue
@@ -657,6 +663,13 @@ def render_guide(plan: dict, nid: str | None = None) -> str:
         if not specs:
             continue
         lines += [f"## {node['id']}: {node['title']}", '']
+        if scope is not None:
+            if node['id'] in scope['formal']:
+                lines += ['Lean acceptance requires one external `lean-observation-v1` table and one '
+                          'internal `lean-internal-v1` report per RUN. Use the ordered inputs '
+                          + ', '.join(plan['lean_acceptance']['inputs']) + '.', '']
+            else:
+                lines += ['Standard acceptance applies. ' + scope['standard'][node['id']] + '.', '']
         for spec in specs:
             if nid is None and spec['owner'] != f"{node['id']}/{spec['requirement']}":
                 lines += [f"- `{spec['requirement']}` covers {', '.join(spec['criteria'])} by reusing `{spec['owner']}`; no duplicate execution.", '']

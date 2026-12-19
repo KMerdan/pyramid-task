@@ -2,6 +2,12 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.2.0](docs/releases/5.2.0.md) — 2026-12-19
+
+- Assess verification strategy by default for new intents. Review the Plan model’s recommendation, tradeoffs and alternatives for each requirement before choosing a scope.
+- Check selected acceptance gates against bounded Boolean outcomes during planning. At delivery, check the actual observation tables and their matching internal reports.
+- Keep mixed intents on ordinary final review. Existing intents and explicit Lean settings retain their behavior.
+
 ## [5.1.1](docs/releases/5.1.1.md) — 2026-12-18
 
 - Check Lean 4 during model selection with a local proof before spending a planning turn.

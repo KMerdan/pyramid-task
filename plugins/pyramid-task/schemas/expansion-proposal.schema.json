@@ -21,6 +21,58 @@
     "impact"
   ],
   "properties": {
+    "lean_acceptance": {
+      "type": "object",
+      "required": [
+        "inputs",
+        "gates",
+        "evidence",
+        "goals"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          }
+        },
+        "gates": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "minProperties": 0,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "goals": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      }
+    },
     "schema": {"const": "expansion-proposal-v1"},
     "target": {"$ref": "#/$defs/id"},
     "base_graph_version": {"type": "integer", "minimum": 1},

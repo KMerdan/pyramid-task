@@ -131,7 +131,7 @@ details[open] > summary::after { background-size: 100% 1.5px, 0 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .console details pre { padding-block-start: .8rem; }
 .inline { gap: .5rem; width: fit-content; color: var(--blue); min-height: 2.75rem; margin-block-start: 1.3rem; font-weight: 600; }
-.lean-name { color: var(--blue); white-space: nowrap; }
+.lean-name { color: var(--blue); display: block; text-wrap: balance; }
 .rows .lean-feature { background: var(--pale); border-inline-start: 3px solid var(--blue); padding-inline: 1rem; }
 .rows .lean-feature summary { color: var(--blue); }
 .rows { border-top: 1px solid var(--line); }

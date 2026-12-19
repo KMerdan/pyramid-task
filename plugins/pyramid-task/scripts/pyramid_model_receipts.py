@@ -110,6 +110,16 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
         report = record.get("lean")
         if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):
             raise PyramidError("Missing Lean planning checks. Dispatch the selected planner again.")
+        if plan["model_policy"].get("lean_acceptance"):
+            checks = report.get("acceptance")
+            scope = report.get("acceptance_scope")
+            if (not isinstance(scope, dict) or not isinstance(scope.get("formal"), list)
+                    or not isinstance(scope.get("standard"), dict) or not isinstance(checks, list)
+                    or "lean_acceptance" not in output or bool(checks) != bool(scope["formal"])
+                    or (not checks and not (plan["model_policy"]["lean_acceptance"] == "auto"
+                        and scope["standard"]))
+                    or any(not isinstance(c, dict) or c.get("passed") is not True for c in checks)):
+                raise PyramidError("Missing or failed Lean acceptance checks")
         if operation == "expand" and report.get("base_sha256") != canonical_sha256(plan):
             raise PyramidError("Plan changed since Lean verification. Dispatch expansion again.")
     check_observation(binding, record.get("observation"))

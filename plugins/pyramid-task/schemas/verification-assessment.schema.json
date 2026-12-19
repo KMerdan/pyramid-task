@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "status",
+    "models",
+    "brief_sha256",
+    "project_sha256",
+    "observation",
+    "advice",
+    "choices",
+    "sha256"
+  ],
+  "properties": {
+    "schema": {
+      "const": "verification-assessment-v1"
+    },
+    "status": {
+      "const": "awaiting_choice"
+    },
+    "models": {
+      "type": "object",
+      "required": [
+        "host",
+        "roles"
+      ]
+    },
+    "brief_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "project_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "observation": {
+      "type": "object",
+      "required": [
+        "session",
+        "turn",
+        "requested",
+        "effective"
+      ]
+    },
+    "advice": {
+      "type": "object",
+      "required": [
+        "areas",
+        "pros",
+        "cons"
+      ],
+      "properties": {
+        "areas": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "scope",
+              "mode",
+              "reason",
+              "alternative"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^REQ-[A-Z0-9-]{1,48}$"
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "pattern": "\\S"
+              },
+              "mode": {
+                "enum": [
+                  "off",
+                  "planning",
+                  "both"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "pattern": "\\S"
+              },
+              "alternative": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "pattern": "\\S"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "pros": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "pattern": "\\S"
+          }
+        },
+        "cons": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "pattern": "\\S"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "choices": {
+      "const": [
+        "recommended",
+        "planning",
+        "all",
+        "off",
+        "custom"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

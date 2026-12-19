@@ -74,7 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def emit(data: dict[str, Any], as_json: bool = False) -> int:
-    if not as_json and data.get("schema") in ("pyramid-status-v1", "pyramid-node-status-v1"):
+    if not as_json and data.get("schema") == "verification-assessment-v1":
+        from pyramid_strategy import render
+        rendered = render(data)
+    elif not as_json and data.get("schema") in ("pyramid-status-v1", "pyramid-node-status-v1"):
         from pyramid_status import render_status
         rendered = render_status(data)
     else:

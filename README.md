@@ -4,7 +4,7 @@
 
 Pyramid Task is a plugin for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
 
-[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.1](docs/releases/5.1.1.md) · [简体中文](README.zh-CN.md)
+[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.2](docs/releases/5.2.0.md) · [简体中文](README.zh-CN.md)
 
 > **“Yesterday we fixed the CSV importer. Can I safely retry a failed upload?”**
 
@@ -21,9 +21,9 @@ The patch stays **implemented**. Recovery stays **unverified** until an independ
 
 You need Python 3.10+ and a plugin-enabled host. Choose your host below and start a fresh session after installing.
 
-New intents default to [Lean 4 planning checks](docs/releases/5.1.1.md). Pyramid checks your local environment and runs a small proof. If needed, choose guided installation, set up Lean yourself and retry, or skip checks for this intent (`models select --lean off`). Installation requires separate consent.
+New intents default to verification assessment. Your selected Plan model recommends where [Lean 4](docs/releases/5.2.0.md) can check planning or both planning and acceptance. Review benefits, limits and costs, then choose the scope. Local setup is checked only after opting in. Installation requires separate approval. [Command guide](plugins/pyramid-task/references/model-routing.md).
 
-**Stable** [5.1.1](https://github.com/KMerdan/pyramid-task/releases/tag/v5.1.1) from `main` · [Release notes](docs/releases/5.1.1.md) · [System architecture](#system-architecture)
+**Stable** [5.2.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0) from `main` · [Release notes](docs/releases/5.2.0.md) · [System architecture](#system-architecture)
 
 Use `inspect --status` to see which checks still block delivery and which evidence you can reuse. The default budget allows two concurrent subagents. [Task scope checks and isolated build outputs](docs/releases/5.0.0.md#optional-safeguards) are opt-in.
 

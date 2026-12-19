@@ -23,6 +23,17 @@
     "payload": {
       "type": "object",
       "properties": {
+        "standard_acceptance": {"type":"string", "minLength":1},
+        "lean_acceptance": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["check", "passed"], "additionalProperties": false,
+            "properties": {
+              "check": {"type": "string"}, "passed": {"const": true},
+              "witness": {"type": "object", "additionalProperties": {"type": "boolean"}}
+            }
+          }
+        },
         "intent_change": {
           "type": "object",
           "additionalProperties": false,
