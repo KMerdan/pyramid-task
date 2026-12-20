@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/draft.schema.json",
+  "title": "Intermediate proposal without acceptance authority",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "profile",
+    "prompt_sha256",
+    "proposal"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-draft-v1"
+    },
+    "profile": {
+      "enum": [
+        "task",
+        "minimal",
+        "parallel-work"
+      ]
+    },
+    "prompt_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "proposal": {
+      "type": "object"
+    }
+  }
+}

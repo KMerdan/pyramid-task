@@ -1,5 +1,7 @@
 # Corrective planning and diagnosis
 
+When the same criterion produces new blockers in two successive rounds, [group and reproduce the cases](review-efficiency.md#after-repeated-findings) before another broad review. The task-wide triage signal prompts this check. It cannot identify a common cause or authorize a pass.
+
 Hold the original intent and limits fixed. Use this policy when an observation calls the remaining path into question. Stop at verified completion.
 
 ## Route the evidence

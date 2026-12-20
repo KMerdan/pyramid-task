@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "node", "advisory_only", "same_context", "same_prompt", "results"],
+  "properties": {
+    "schema": {"const": "pyramid-helper-results-v1"},
+    "node": {"type": "string"}, "advisory_only": {"const": true}, "same_context": {"type": "boolean"},
+    "same_prompt": {"type": "boolean"},
+    "results": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "additionalProperties": false, "required": ["result", "model_run", "prompt_sha256"],
+      "properties": {
+        "result": {"type": "object"},
+        "prompt_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "model_run": {"type": "object", "required": ["binding", "observation", "output_sha256", "stage_context_sha256"]}
+      }
+    }}
+  }
+}

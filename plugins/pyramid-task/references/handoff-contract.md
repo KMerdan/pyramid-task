@@ -4,6 +4,8 @@ Pyramid Task treats an interruption as a first-class task transition. It is neit
 
 ## Scope and state
 
+Use [working checkpoints](working-checkpoints.md) for private progress between transitions. An interrupted working task retains its existing lease rules. Only a formal pause creates an active handoff.
+
 - Pause and resume are task-level transitions. They never block independent ready nodes.
 - Only a `working` executable node owned by the requesting actor can be paused.
 - `paused` is an execution state. A paused node is not ready and cannot be claimed by `take`.

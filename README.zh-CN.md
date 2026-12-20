@@ -23,9 +23,15 @@ Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务
 
 新目标默认评估验证策略。所选 Plan 模型会逐项建议使用普通验收、仅做 [Lean 4 规划验证](docs/releases/5.2.0.md)，或同时验证规划和验收。了解收益、局限和成本后，由你决定范围。选择启用后才会检测本地环境，安装须另行同意。[操作说明](plugins/pyramid-task/references/model-routing.md)。
 
-**稳定版** [5.2.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0) 来自 `main` · [发布说明](docs/releases/5.2.0.md) · [工作原理](#工作原理)
+**稳定版** [5.3.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.3.0) 来自 `main` · [发布说明](docs/releases/5.3.0.md) · [工作原理](#工作原理)
 
 用 `inspect --status` 查看当前目标还缺哪些验收条件、哪些证据可以复用。默认最多同时使用两个子代理。[提交前范围检查和宿主临时输出隔离](docs/planning/v5.0/README.md#使用边界)均按需启用。
+
+长任务可用 `models pin` 在缓存外保留运行版本，用 `models collect` 汇总并行复核的原始意见。用 `models budget` 查最低上下文用量，用 `models diagnose` 在本地判断中断原因。详见[并行复核与中断恢复](plugins/pyramid-task/references/dispatch-recovery.md)。
+
+用 `models preflight` 在本地预检大请求，用 `inspect --status NODE` 查看重复复核和失效检查的范围。[变更复核](plugins/pyramid-task/references/review-efficiency.md)只用于中间排查，保留全部必需核查和独立验收。同时需要准备验收和采集证据时，用 `inspect --audit-readiness NODE --with-harness` 一次取回两份完整结果。
+
+独立合成用例可用 `--context-profile minimal`，开发草稿可用 `task` 保留当前任务要求。正式提交和独立验收继续使用完整上下文。详见[请求预览与本地授权记录](plugins/pyramid-task/references/model-disclosure.md)。
 
 ### Codex
 
@@ -43,6 +49,8 @@ claude plugin install pyramid-task@kmerdan-skills
 
 <details>
 <summary>更新已安装的插件</summary>
+
+升级可能清理旧版缓存。先完成正在使用旧版的批次，或把对应的完整运行版本固定在缓存外。新会话确认加载的版本后再使用新命令。
 
 **Codex**
 
@@ -79,6 +87,8 @@ Pyramid 把想要达成、可以实际验证的结果称为 **Intent（目标）
 项目已有计划时，先用 [inspect](plugins/pyramid-task/skills/inspect/SKILL.md) 查看现状。需要切换目标时再用 [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md)。
 
 ## 中断后继续
+
+5.3.0 可在关键进展后用 [checkpoint](plugins/pyramid-task/references/working-checkpoints.md) 保存 handoff 增量、明确选中的临时文件和决定记录的位置。它保留当前租约，不触发模型调用。新会话先用 `inspect --project ROOT --continuation --json` 查找工作，再用 `--continuation NODE` 核对任务。只有正式暂停的任务可以执行 `resume`。未保存的修改、运行进程和授权仍需现场核对。
 
 关机或换会话后，先检查现场。
 

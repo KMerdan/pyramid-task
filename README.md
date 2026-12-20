@@ -4,7 +4,7 @@
 
 Pyramid Task is a plugin for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
 
-[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.2](docs/releases/5.2.0.md) · [简体中文](README.zh-CN.md)
+[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.3](docs/releases/5.3.0.md) · [简体中文](README.zh-CN.md)
 
 > **“Yesterday we fixed the CSV importer. Can I safely retry a failed upload?”**
 
@@ -23,9 +23,15 @@ You need Python 3.10+ and a plugin-enabled host. Choose your host below and star
 
 New intents default to verification assessment. Your selected Plan model recommends where [Lean 4](docs/releases/5.2.0.md) can check planning or both planning and acceptance. Review benefits, limits and costs, then choose the scope. Local setup is checked only after opting in. Installation requires separate approval. [Command guide](plugins/pyramid-task/references/model-routing.md).
 
-**Stable** [5.2.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.2.0) from `main` · [Release notes](docs/releases/5.2.0.md) · [System architecture](#system-architecture)
+**Stable** [5.3.0](https://github.com/KMerdan/pyramid-task/releases/tag/v5.3.0) from `main` · [Release notes](docs/releases/5.3.0.md) · [System architecture](#system-architecture)
 
 Use `inspect --status` to see which checks still block delivery and which evidence you can reuse. The default budget allows two concurrent subagents. [Task scope checks and isolated build outputs](docs/releases/5.0.0.md#optional-safeguards) are opt-in.
+
+For long jobs, use `models pin` to keep a stable runtime outside the cache. Use `models collect` to join independent node reviews. [Recovery guidance](plugins/pyramid-task/references/dispatch-recovery.md) covers conflicting findings, context budgets and interrupted checks.
+
+Preview large requests locally with `models preflight`. Use `inspect --status NODE` to spot repeated review rounds and stale checks. [Optional change reviews](plugins/pyramid-task/references/review-efficiency.md) preserve all required checks. When both are needed, `inspect --audit-readiness NODE --with-harness` returns complete eligibility and capture information together.
+
+For self-contained drafts, `--context-profile minimal` leaves project records local. Use `task` for the current contract and keep full context for submission and audit. See [request previews and local decision records](plugins/pyramid-task/references/model-disclosure.md).
 
 ### Codex
 
@@ -43,6 +49,8 @@ claude plugin install pyramid-task@kmerdan-skills
 
 <details>
 <summary>Update an existing installation</summary>
+
+Before updating, finish any active batch or keep its exact runtime in a stable location outside the cache. An update can remove older cached versions. Start a new session and verify the loaded version before using new commands.
 
 **Codex**
 
@@ -79,6 +87,8 @@ Show me the first task and how we'll prove recovery works.
 Already have a plan? [Inspect it](plugins/pyramid-task/skills/inspect/SKILL.md) first. Use [new-intent](plugins/pyramid-task/skills/new-intent/SKILL.md) when you want to switch goals.
 
 ## Resume work with prior evidence
+
+Version 5.3.0 can [save a private working checkpoint](plugins/pyramid-task/references/working-checkpoints.md) with a handoff delta, selected temporary files and decision locators. It leaves the lease intact and calls no model. Use `inspect --project ROOT --continuation --json` to locate active work, then `--continuation NODE` to reconcile one task. Only paused tasks use `resume`. Recheck unsaved changes, processes and authorization.
 
 After a restart, ask the agent to inspect the current state before changing anything.
 

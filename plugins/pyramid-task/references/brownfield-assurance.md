@@ -10,6 +10,8 @@ Existing plans without a valid V3 `project.json` are rejected without migration.
 
 ## Baseline
 
+Separate immutable source provenance from changing behavior during planning. Include all dependencies that can change the claim. For existing contracts, use guarded replanning and renew affected proof before relying on a narrower scope. In `inspect --status NODE`, use `stale_inspections` to schedule local work first. Preserve checks elsewhere for their gates. Confirm current input, contract, environment, binding and artifact eligibility before reuse.
+
 `.pyramid/baseline.json` is the system's change baseline—the equivalent of a vehicle registration plus service history. It contains:
 
 - stable assets with kind, owner, criticality, include and optional exclude locators, confidence, and evidence;

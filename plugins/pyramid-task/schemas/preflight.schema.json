@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/preflight.schema.json",
+  "title": "Local model request preview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "host",
+    "model",
+    "operation",
+    "node",
+    "input_bytes",
+    "scope",
+    "prompt_chars",
+    "prompt_bytes",
+    "context_bytes",
+    "prompt_sha256",
+    "dispatched",
+    "runtime_version"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-preflight-v1"
+    },
+    "host": {
+      "enum": [
+        "codex",
+        "claude"
+      ]
+    },
+    "model": {
+      "type": "string"
+    },
+    "operation": {
+      "enum": [
+        "plan",
+        "work",
+        "review",
+        "audit",
+        "advise",
+        "expand",
+        "replan"
+      ]
+    },
+    "node": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "input_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "scope": {
+      "enum": [
+        "full",
+        "changes-only",
+        "draft"
+      ]
+    },
+    "prompt_chars": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "prompt_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "context_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "prompt_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dispatched": {
+      "const": false
+    },
+    "runtime_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "draft_prompt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "disclosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "scope_sha256",
+        "automatic_field_bytes",
+        "automatic_local_paths",
+        "input_local_paths",
+        "prompt_local_paths",
+        "sent_input_bytes",
+        "draft_input_changed",
+        "host_uses_project_cwd",
+        "consent"
+      ],
+      "properties": {
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "project_sha256",
+            "binding_sha256",
+            "host",
+            "model",
+            "resolved",
+            "role",
+            "operation",
+            "node",
+            "profile",
+            "recipient",
+            "declared_input",
+            "context_sha256"
+          ],
+          "properties": {
+            "project_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "binding_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "host": {
+              "enum": [
+                "codex",
+                "claude"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "resolved": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "enum": [
+                "check",
+                "advise",
+                "execute",
+                "plan"
+              ]
+            },
+            "operation": {
+              "enum": [
+                "plan",
+                "work",
+                "review",
+                "audit",
+                "advise",
+                "expand",
+                "replan"
+              ]
+            },
+            "node": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "profile": {
+              "enum": [
+                "full",
+                "task",
+                "minimal"
+              ]
+            },
+            "recipient": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "declared_input": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "synthetic",
+                  "interface",
+                  "source",
+                  "test-results",
+                  "evidence",
+                  "other"
+                ]
+              }
+            },
+            "context_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "scope_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "automatic_field_bytes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "automatic_local_paths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_local_paths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prompt_local_paths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sent_input_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "draft_input_changed": {
+          "type": "boolean"
+        },
+        "host_uses_project_cwd": {
+          "const": true
+        },
+        "consent": {
+          "enum": [
+            "untracked",
+            "missing",
+            "prompt-match",
+            "scope-match",
+            "denied",
+            "revoked",
+            "scope-changed",
+            "prompt-changed"
+          ]
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "pyramid-context-budget-v1"
+        },
+        "fits": {
+          "type": "boolean"
+        },
+        "requested": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minimum": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shortfall": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preview_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required_value_bytes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "fits",
+        "requested",
+        "minimum",
+        "shortfall",
+        "preview_bytes",
+        "required_value_bytes"
+      ]
+    }
+  }
+}

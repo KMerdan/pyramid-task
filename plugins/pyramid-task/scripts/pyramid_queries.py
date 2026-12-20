@@ -27,7 +27,7 @@ from pyramid_state import lifecycle_status
 from pyramid_state import task_mutation_guard
 from pyramid_storage import implementation_frontier
 from pyramid_storage import load_assurance_bundle
-from pyramid_verification import VerificationError
+from pyramid_verification import ProofInspection, VerificationError
 from pyramid_verification import query_harness
 from pyramid_output import readiness_summary as summarize_readiness
 from typing import Any
@@ -174,6 +174,7 @@ def inspect_project(
     parallel_ready: bool = False,
     max_agents: int = DEFAULT_MAX_AGENTS,
     audit_readiness: str | None = None,
+    with_harness: bool = False,
     harness: str | None = None,
     harness_explain: bool = False,
     harness_explain_page: int | None = None,
@@ -190,6 +191,8 @@ def inspect_project(
         raise PyramidError('harness explanation requires only --harness')
     if (harness_explain_page is not None or harness_explain_full) and not harness_explain:
         raise PyramidError('explanation detail requires --explain')
+    if with_harness and (not audit_readiness or readiness_summary or harness):
+        raise PyramidError('combined inspection requires full audit readiness')
     if readiness_summary and (not audit_readiness or harness):
         raise PyramidError('readiness summary requires only --audit-readiness')
     if not footprint and (footprint_detail or footprint_limit != 10000):
@@ -204,14 +207,14 @@ def inspect_project(
         except (ValueError, OSError) as exc:
             raise PyramidError(str(exc)) from exc
     frontier = implementation_frontier(paths)
-    snapshot = ports.snapshot(
-        plan, state, baseline, assurance, manifest, frontier
-    )
     context = context_identity(plan, state)
+    scan = ProofInspection()
+
     def harness_for(harness):
         try:
             return {**query_harness(paths["root"], plan, state, harness, explain=harness_explain,
-                                   explain_page=harness_explain_page, explain_full=harness_explain_full), "context": context}
+                                   explain_page=harness_explain_page, explain_full=harness_explain_full,
+                                   _scan=scan), "context": context}
         except (VerificationError, OSError) as exc:
             raise PyramidError(str(exc)) from exc
     if harness:
@@ -269,8 +272,8 @@ def inspect_project(
         node = nodes[audit_readiness]
         covered_tasks = _covered_assurance_tasks(plan, node)
         blockers = _audit_prerequisite_errors(plan, state, node)
-        blockers.extend(ports.audit_dependencies(paths, plan, state, node))
-        blockers.extend(ports.proof_errors(paths, plan, state, {audit_readiness}))
+        blockers.extend(ports.audit_dependencies(paths, plan, state, node, _scan=scan))
+        blockers.extend(ports.proof_errors(paths, plan, state, {audit_readiness}, _scan=scan))
         coverage = None
         if baseline is not None and assurance is not None:
             coverage = assurance_for_tasks(
@@ -319,7 +322,11 @@ def inspect_project(
     if parallel_ready:
         return parallel_batch()
     if audit_readiness:
-        return readiness(audit_readiness, readiness_summary)
+        result = readiness(audit_readiness, readiness_summary)
+        if with_harness:
+            return {"schema": "pyramid-audit-preparation-v1", "readiness": result,
+                    "harness": harness_for(audit_readiness)}
+        return result
     if nid:
         return task_packet(plan, state, nid, baseline, assurance, frontier)
     if ready:
@@ -379,16 +386,33 @@ def inspect_project(
         }
     active = lifecycle_status(state) == "active"
     target = status_view if isinstance(status_view, str) else None
+    diagnostics = {}
     if target is not None:
         node = node_map(plan).get(target)
         if not active or not node or node["selection"] != "primary":
             raise PyramidError("--status NODE requires a primary node of an active plan")
+        if "model_policy" in plan:
+            from pyramid_activity import activity_view
+            guard = task_mutation_guard(plan, state, target, baseline, assurance)
+            activity = activity_view(paths, plan, target, guard)
+            if activity:
+                diagnostics["model_activity"] = activity
+        if assurance and baseline:
+            stale = {i["id"] for i in assurance.get("inspections", []) if i["status"] == "stale"}
+            if stale:
+                local = assurance_for_tasks(baseline, assurance, _covered_assurance_tasks(plan, node),
+                                            implementation_frontier=frontier)
+                relevant = stale.intersection(local["inspection_ids"])
+                diagnostics["stale_inspections"] = {"in_scope": len(relevant), "elsewhere": len(stale - relevant)}
         if not status_full:
             from pyramid_status import node_status
-            return node_status(node, state["nodes"], readiness(target, True), harness_for(target))
+            return {**node_status(node, state["nodes"], readiness(target, True), harness_for(target)), **diagnostics}
+    snapshot = ports.snapshot(
+        plan, state, baseline, assurance, manifest, frontier
+    )
     closure_blockers = completion_errors(plan, state, baseline, assurance, frontier) if active else []
     if active and not closure_blockers:
-        closure_blockers = ports.proof_errors(paths, plan, state)
+        closure_blockers = ports.proof_errors(paths, plan, state, _scan=scan)
     overview = {
         "schema": "pyramid-summary-v1",
         "plan_id": plan["plan_id"],
@@ -420,6 +444,6 @@ def inspect_project(
     }
     if status_view:
         from pyramid_status import delivery_status
-        return delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,
-                               target, harness_for, closure_blockers)
+        return {**delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,
+                                  target, harness_for, closure_blockers), **diagnostics}
     return overview

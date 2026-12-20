@@ -1,9 +1,15 @@
 ---
 name: resume
-description: Resume a paused Pyramid Task V3 executable node from its canonical handoff and receive an enriched agent packet. Use when returning from a break, continuing a prior session, or accepting an explicit task handoff without bypassing ownership, graph, assurance, or worktree checks.
+description: Continue a Pyramid Task V3 project after an interruption or session restart. Locate working drafts and paused handoffs, check current ownership and evidence, and resume only paused tasks.
 ---
 
 # Resume a Pyramid Task
+
+For “continue previous work”, use `inspect --project ROOT --continuation --json` and then `--continuation NODE`. Follow `../../references/working-checkpoints.md` for saved drafts or interrupted work. Reconcile owner, lease, current files, decisions and late results. Choose the next action from current facts. For a working task stop this pause workflow here. Never take over or replay a request from a saved hint.
+
+Use the pinned entry from the handoff when available. Check the interruption and previous outcome before resuming through `../../references/dispatch-recovery.md`.
+
+For routed work, check the previous decision reference, current account and data scope with `../../references/model-disclosure.md`. Reuse applicable authorization. Preserve denials and never replay rejected requests.
 
 When the resumed packet includes `model_route`, dispatch through `../../references/model-routing.md`. The stage context carries the recorded handoff and any accepted stale drift. Supply fresh observations from the resumed worktree.
 

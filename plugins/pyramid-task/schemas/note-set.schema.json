@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "binding_sha256", "outputs"],
+  "properties": {
+    "schema": {"const": "pyramid-note-set-v1"},
+    "binding_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "outputs": {
+      "type": "object", "minProperties": 2,
+      "propertyNames": {"pattern": "^[a-f0-9]{64}$"},
+      "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    }
+  }
+}

@@ -2,6 +2,7 @@
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, write_json
 from pyramid_model_policy import route
+from pyramid_results import continuation_errors
 from pyramid_state import canonical_sha256
 
 
@@ -42,6 +43,55 @@ def notes_path(paths, binding):
     return paths["meta"] / "model-runs" / "notes" / (canonical_sha256(binding) + ".json")
 
 
+def save_notes(paths, receipt, peers):
+    """Keep siblings the worker could not see. Sequential updates still replace or clear."""
+    binding = receipt["binding"]
+    digests = {entry["output_sha256"] for entry in peers
+               if entry["operation"] == binding["operation"] and entry["notes"]}
+    if receipt["continuation_notes"]:
+        digests.add(receipt["output_sha256"])
+    path = notes_path(paths, binding)
+    if digests and not receipt["continuation_notes"]:
+        return
+    if len(digests) > 1:
+        snapshots = {entry["output_sha256"]: entry["notes"] for entry in peers}
+        snapshots[receipt["output_sha256"]] = receipt["continuation_notes"]
+        write_json(path, {"schema": "pyramid-note-set-v1", "binding_sha256": canonical_sha256(binding),
+                          "outputs": {d: canonical_sha256(snapshots[d]) for d in sorted(digests)}})
+    else:
+        write_json(path, receipt)
+
+
+def read_notes(paths, binding, saved):
+    grouped = saved.get("schema") == "pyramid-note-set-v1"
+    if grouped:
+        digests = saved.get("outputs")
+        if (saved.get("binding_sha256") != canonical_sha256(binding) or not isinstance(digests, dict)
+                or len(digests) < 2):
+            raise PyramidError("Invalid parallel notes index")
+    else:
+        digests = [saved.get("output_sha256")]
+        if saved.get("binding") != binding:
+            raise PyramidError("Stage notes do not match their verified model run")
+    for digest in digests:
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise PyramidError("Invalid notes digest")
+        record = load_json(receipt_path(paths, binding, digest))
+        if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
+                or record.get("output_sha256") != digest or not isinstance(record.get("continuation_notes"), list)
+                or continuation_errors(record)
+                or (grouped and canonical_sha256(record["continuation_notes"]) != digests[digest])
+                or (not grouped and record["continuation_notes"] != saved.get("continuation_notes"))):
+            raise PyramidError("Stage notes do not match their verified model run")
+        check_observation(binding, record.get("observation"))
+        yield {"operation": binding["operation"], "output_sha256": digest, "notes": record["continuation_notes"]}
+
+
+def helper_path(paths, output):
+    # Preserve distinct observations even when two reviewers return identical JSON.
+    return paths["meta"] / "model-runs" / "helpers" / (canonical_sha256(str(output)) + ".json")
+
+
 def current_worker_notes(paths, plan, nid, guard):
     """Only verified, same-scope intermediate findings can cross a worker boundary."""
     node = next((n for n in plan["nodes"] if n["id"] == nid), None)
@@ -51,17 +101,7 @@ def current_worker_notes(paths, plan, nid, guard):
         path = notes_path(paths, binding)
         if not path.exists():
             continue
-        saved = load_json(path)
-        digest = saved.get("output_sha256")
-        if saved.get("binding") != binding or not isinstance(digest, str):
-            raise PyramidError("Stage notes do not match their verified model run")
-        record = load_json(receipt_path(paths, binding, digest))
-        if (record.get("binding") != binding or record.get("output_sha256") != digest or
-                not isinstance(record.get("continuation_notes"), list) or
-                record["continuation_notes"] != saved.get("continuation_notes")):
-            raise PyramidError("Stage notes do not match their verified model run")
-        check_observation(binding, record.get("observation"))
-        notes.append({"operation": operation, "output_sha256": digest, "notes": record["continuation_notes"]})
+        notes.extend(read_notes(paths, binding, load_json(path)))
     return notes
 
 
@@ -91,6 +131,9 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
 
 
 def verified_run(paths, plan, operation, output, node=None, guard=None):
+    if (operation in ("plan", "work", "audit", "expand", "replan") and isinstance(output, dict)
+            and output.get("schema") == "pyramid-draft-v1"):
+        raise PyramidError("Draft output cannot be submitted. Obtain a full-context result.")
     if operation == "plan":
         marker = policy_marker(paths, plan["plan_id"])
         if marker.exists() and load_json(marker) != plan.get("model_policy"):

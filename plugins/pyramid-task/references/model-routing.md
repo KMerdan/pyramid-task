@@ -1,5 +1,11 @@
 # Intent model routing
 
+Choose [a disclosure profile](model-disclosure.md) before routing. Prefer `minimal` for self-contained examples and `task` for scoped drafts. Use full context for terminal work, required reviews and independent Check. Preserve explicit data boundaries across handoffs.
+
+Use [review preparation](review-efficiency.md) at role selection and before sending new categories of data. Honor prior authorization within scope. Never automatically retry a denied request. Use `models preflight` for large inputs and `--review-base` only for optional intermediate reviews.
+
+For parallel reviews, budget estimates, interrupted checks and long-lived runtime copies, follow [dispatch recovery](dispatch-recovery.md).
+
 The coordinator asks once per new intent. The host runs a selected worker for each stage. Keep canonical mutations, user approvals, integration, and proof collection in the coordinating session.
 
 ## Choose four models
@@ -36,7 +42,7 @@ Intent, outcome, capability, work-package and decision are Plan structures. Deri
 
 Submitting an accepted routed `update --status implemented` starts the selected Check worker as part of the same call, after the implementation commits and releases its project lock. Use `--context-bytes N` on the update to choose the Check packet budget. The response includes `stage_checks`. A ready entry contains the audit candidate path and verified model receipt. Review the candidate, then submit it using the normal guarded `audit` command. Provide fresh independent observations through a new audit dispatch when the recorded evidence is insufficient. A verdict advances verification only through ordinary audit submission.
 
-The runtime derives pending checks from primary implemented nodes awaiting verification. A successful audit also rechecks pending implementations for newly satisfied prerequisites. A per-node process lock prevents concurrent automatic workers. A verified candidate for the same binding and packet can be reused after a restart. A failed host leaves the implementation committed and returns a retryable reason. Resume pending work using `models pending-checks --host HOST --project ROOT [--node ID] [--context-bytes N] --json`. Waiting entries identify missing prerequisites. When a process exits before dispatch, its pending implementation is still discoverable through this command.
+The runtime derives pending checks from primary implemented nodes awaiting verification. A successful audit also rechecks pending implementations for newly satisfied prerequisites. A per-node process lock prevents concurrent automatic workers. A verified candidate for the same binding and packet can be reused after a restart. A failed host leaves the implementation committed. Inspect the interruption category and resolve waiting checks before resuming. Resume pending work using `models pending-checks --host HOST --project ROOT [--node ID] [--context-bytes N] --json`. Waiting entries identify missing prerequisites. When a process exits before dispatch, its pending implementation is still discoverable through this command.
 
 ## Stage memory
 
@@ -49,11 +55,13 @@ Preview the automatic handoff with `models context --project ROOT --host HOST --
 | Check | The target and covered nodes supply recorded changes, checks, acceptance evidence and proof run IDs. Audit also checks current proof readiness. Historical results retain their current execution and verification status. |
 | Advise | The node and its dependencies supply assumptions, prior findings and relevant supporting or contradictory evidence. An intent-wide question uses the primary nodes. |
 
-Work, Advise, review and audit workers can return `continuation_notes` with up to six short findings, unresolved questions or next steps (400 characters each). Include source identifiers. Pyramid carries the latest notes per intermediate operation within the task or intent scope. A plain claim can carry advice from immediately before the claim. A changed contract, completed task or failed audit starts a fresh scope. Notes in accepted work and audit records stay with those records and can reach dependent nodes. Worker notes are leads for investigation. The usual proof requirements apply.
+Work, Advise, review and audit workers can return `continuation_notes` with up to six short findings, unresolved questions or next steps (400 characters each). Include source identifiers. Pyramid carries the latest notes per intermediate operation within the task or intent scope, retaining concurrent sibling notes together. A plain claim can carry advice from immediately before the claim. A changed contract, completed task or failed audit starts a fresh scope. Notes in accepted work and audit records stay with those records and can reach dependent nodes. Worker notes are leads for investigation. The usual proof requirements apply.
 
-A resumed task includes the recorded handoff with its decisions, checks, remaining risks, next action and any stale drift accepted on resume. Pyramid takes stage memory from project records. Host transcripts stay in their original sessions.
+A resumed task includes the recorded handoff with its decisions, checks, remaining risks, next action and any stale drift accepted on resume. The coordinator retains absolute context locators and external session IDs. The stage receives project references, counts for withheld locators and a digest of the complete handoff. Check free text and commands separately with preflight. Consult the original locally if evidence is missing. [Private checkpoints](working-checkpoints.md) never enter automatic model context. Host transcripts stay in their original sessions.
 
 The default budget for automatic context is 48 KiB of compact UTF-8 JSON. Pyramid reserves space for the applicable contracts, status and evidence summaries, then includes whole background records while they fit. Each background entry has a project-relative source and a content hash. A worker that needs omitted detail returns `{"status":"needs_context","source":"…","sha256":"…","index":61}`. It may use a single object `key` instead of a zero-based array index. Pyramid checks the original host identity, current binding, advertised reference and digest against data already loaded by the canonical context builder. It places one excerpt of at most 4,096 serialized UTF-8 bytes in `resolved_context` and retries the same selected model in a fresh session. The entire enriched packet must still fit the original budget. Only the final worker output can be submitted. Its receipt links the first session, request, original packet digest, excerpt and final packet digest. A stale guard, invalid selector, budget overflow or second request stops the dispatch. If required information alone exceeds the budget, Pyramid reports the minimum size before launching the model. The explicit INPUT and output schema are additional to this budget.
+
+When two background values have the same canonical digest, `value_from` can refer to the zero-based index of an earlier complete value. Preserve both sources. Treat only entries with neither `value` nor `value_from` as omitted. Repeated evidence counts once.
 
 ## Verification boundary
 

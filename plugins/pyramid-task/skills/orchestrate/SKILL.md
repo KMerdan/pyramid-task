@@ -5,6 +5,14 @@ description: Coordinate multiple ready Pyramid Task nodes with sub-agents when t
 
 # Orchestrate Pyramid Tasks
 
+For long jobs, pin the runtime outside the cache. Collect every independent full review, compare inputs and resolve differences before integration. Follow `../../references/dispatch-recovery.md`.
+
+Before long waits or after material changes, preserve outstanding work, candidate identity and selected temporary outputs using `../../references/working-checkpoints.md`. Leave the timing to the coordinator. Reconcile late results before redispatch.
+
+Match material and destination against the existing user decision using `../../references/model-disclosure.md`. Carry the local decision reference through handoff. Keep required reviews complete.
+
+After two rounds with new blockers on the same criterion, group reproductions and batch related fixes before another broad review. Follow `../../references/review-efficiency.md`. Preserve required reviewers and all acceptance gates.
+
 Use `--scope-check` on take and implemented update only when one task writes to the project throughout. For overlapping claims in one integration root, reconcile each patch separately. See `../../references/submission-scope.md`.
 
 For managed resources, serialize host requests through `../../references/resource-claims.md`. Route disposable build outputs through host task scratch when available. Never sweep project files by suffix. Confirm every consumer before dispatch or transfer. Preserve holds across pauses, replans and failed checks. Report created, reused, held, released, verified-cleaned and unresolved counts separately.

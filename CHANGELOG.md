@@ -2,6 +2,13 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20
+
+- Save private working checkpoints and inspect continuations across sessions without changing ownership, graph versions or verification.
+- Reconcile concurrent review notes, collect independent results and diagnose interrupted checks. Keep full submissions and audits bound to current evidence.
+- Preview model requests, check context budgets and record scoped disclosure decisions. Keep proposals separate from accepted results.
+- Share identical evidence within stage context, keep machine-specific handoff locators local and restore assumptions and changed assets in resume packets.
+
 ## [5.2.0](docs/releases/5.2.0.md) — 2026-12-19
 
 - Assess verification strategy by default for new intents. Review the Plan model’s recommendation, tradeoffs and alternatives for each requirement before choosing a scope.

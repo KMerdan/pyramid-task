@@ -5,6 +5,12 @@ description: Claim one ready implementation or research task in Pyramid Task V3 
 
 # Take a Pyramid Task
 
+When material progress would be costly to reconstruct, save the unsent delta and selected temporary evidence at a natural break using `../../references/working-checkpoints.md`. Keep the lease and task guard. Skip duplicate saves.
+
+Choose `--context-profile minimal` for synthetic drafts or `task` for intermediate patches. Check `../../references/model-disclosure.md`. Preserve current constraints. Obtain the full routed work result before submitting.
+
+For tests touching user state, verify isolation for the launcher and children before running. Use `../../references/review-efficiency.md` for data scope and recovery after interruption.
+
 For optional scope checking, use `take --scope-check` before edits only in a bounded project with one task writing throughout. Require the same flag on implemented update. Check `../../references/submission-scope.md` first.
 
 Reserve managed resources through the coordinator before creation. Confirm native identity and your hold before use. Return opaque resource IDs and evidence with the handoff. Follow `../../references/resource-claims.md`.

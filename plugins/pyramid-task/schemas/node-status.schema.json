@@ -6,6 +6,27 @@
                "evidence", "diagnoses", "holds", "setup_blockers"],
   "$defs": {"strings": {"type": "array", "items": {"type": "string"}}},
   "properties": {
+    "stale_inspections": {
+      "type": "object", "additionalProperties": false,
+      "required": ["in_scope", "elsewhere"],
+      "properties": {
+        "in_scope": {"type": "integer", "minimum": 0},
+        "elsewhere": {"type": "integer", "minimum": 0}
+      }
+    },
+    "model_activity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["work", "review", "audit", "focused", "with_findings", "rounds", "triage"],
+      "properties": {
+        "work": {"type": "integer", "minimum": 0},
+        "review": {"type": "integer", "minimum": 0},
+        "audit": {"type": "integer", "minimum": 0},
+        "focused": {"type": "integer", "minimum": 0},
+        "with_findings": {"type": "integer", "minimum": 0},
+        "rounds": {"type": "integer", "minimum": 0},
+        "triage": {"type": "boolean"}
+      }
+    },
     "schema": {"const": "pyramid-node-status-v1"},
     "context": {"type": "object", "required": ["id", "plan_id", "plan_revision", "graph_version"]},
     "verification": {"type": "string"}, "execution": {"type": "string"},

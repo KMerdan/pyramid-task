@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "category",
+    "next_action",
+    "automatic_retry",
+    "authorizes_action"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-interruption-v1"
+    },
+    "category": {
+      "enum": [
+        "policy",
+        "approval-timeout",
+        "disclosure",
+        "proof",
+        "side-effect",
+        "denied",
+        "quota",
+        "capacity",
+        "connection",
+        "context",
+        "budget",
+        "runtime",
+        "unknown"
+      ]
+    },
+    "next_action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "automatic_retry": {
+      "const": false
+    },
+    "authorizes_action": {
+      "const": false
+    }
+  }
+}

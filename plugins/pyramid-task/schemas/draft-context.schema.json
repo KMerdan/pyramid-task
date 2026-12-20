@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/draft-context.schema.json",
+  "title": "Limited intermediate worker context",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "role",
+    "operation",
+    "profile"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-draft-context-v1"
+    },
+    "role": {
+      "enum": [
+        "check",
+        "advise",
+        "execute",
+        "plan"
+      ]
+    },
+    "operation": {
+      "enum": [
+        "review",
+        "work",
+        "advise"
+      ]
+    },
+    "profile": {
+      "enum": [
+        "task",
+        "minimal"
+      ]
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "purpose",
+        "non_goals",
+        "allowed_write_scope",
+        "acceptance_criteria",
+        "required_evidence"
+      ],
+      "properties": {
+        "title": {},
+        "purpose": {},
+        "non_goals": {},
+        "allowed_write_scope": {},
+        "acceptance_criteria": {},
+        "required_evidence": {}
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "profile": {
+        "const": "minimal"
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "required": [
+        "task"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "task"
+    ]
+  }
+}

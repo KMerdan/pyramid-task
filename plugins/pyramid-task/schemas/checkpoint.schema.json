@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/checkpoint.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "workspace", "node", "actor", "guard", "saved_at", "context", "previous", "draft", "fingerprint", "files", "decision_refs", "notes"],
+  "properties": {
+    "schema": {"const": "pyramid-checkpoint-v1"},
+    "workspace": {"$ref": "#/$defs/hash"},
+    "node": {"type": "string"},
+    "actor": {"type": "string"},
+    "guard": {"type": "string"},
+    "saved_at": {"type": "string", "format": "date-time"},
+    "context": {"type": "object", "required": ["id", "graph_version", "plan_id", "plan_revision"]},
+    "previous": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "draft": {
+      "description": "Per-field SHA-256 references reconstruct one validated pyramid-handoff-draft-v1.",
+      "type": "object",
+      "required": ["schema", "summary", "progress", "changed_files", "changed_assets", "checks", "decisions", "assumptions", "blockers", "risks", "next_steps", "recommended_first_action", "context_references", "external_session_refs", "running_resources"],
+      "maxProperties": 15,
+      "additionalProperties": {"$ref": "#/$defs/hash"}
+    },
+    "fingerprint": {"type": "object", "required": ["plan_sha256", "baseline_sha256", "assurance_sha256", "worktree"]},
+    "files": {"type": "object", "additionalProperties": {"$ref": "#/$defs/hash"}},
+    "decision_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "notes": {"$ref": "#/$defs/hash"}
+  },
+  "$defs": {"hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

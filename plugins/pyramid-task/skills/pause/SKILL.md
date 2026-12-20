@@ -5,6 +5,8 @@ description: Pause a currently claimed Pyramid Task V3 executable node with a co
 
 # Pause a Pyramid Task
 
+For a safety copy during work use `checkpoint` from `../../references/working-checkpoints.md` and leave execution unchanged. For a deliberate pause, reconcile any draft with current facts and complete the full handoff below.
+
 Read `../../references/handoff-contract.md`. Load `../../references/agent-contracts.md` only for ownership or transition edge cases, `../../references/brownfield-assurance.md` only when the task packet contains assurance context, and `../../references/lifecycle-contract.md` only if the runtime rejects the plan state.
 
 For a packet with `harness`, include probe/browser launch commands, fixture/build identity, partial artifact references and cleanup ownership in the existing handoff fields. Do not store secrets or represent a running process as durable proof; resume must re-establish its candidate.

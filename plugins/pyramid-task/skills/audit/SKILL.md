@@ -5,6 +5,10 @@ description: Verify a Pyramid Task V3 task, composition or increment gate, outco
 
 # Audit a Pyramid Task
 
+Check the minimum context budget for large reviews. Resolve blocked checks through `../../references/dispatch-recovery.md`. Reject draft-only work.
+
+Require complete current evidence for independent Check. Keep changes-only reviews advisory. Follow `../../references/review-efficiency.md` for large inputs and repeated findings.
+
 Hold managed evidence and environments through independent verification. Preserve failed reproductions. After acceptance, return the handoff for coordinator review using `../../references/resource-claims.md`. A verdict grants no cleanup authority.
 
 Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.
@@ -12,6 +16,8 @@ Use the ready candidate in `stage_checks` for a routed implementation. For anoth
 Route command usage audits to `pyramid-task:inspect`; they do not verify task evidence or change graph state.
 
 Read `../../references/agent-contracts.md` for audit-result rules. Load `../../references/demonstrable-increments.md` for an increment outcome or gate, `../../references/graph-contract.md` only for composition or parent claims, `../../references/brownfield-assurance.md` only when the packet has assurance context, and `../../references/lifecycle-contract.md` only when auditing closure or inactive work.
+
+When both views are needed at the same point, use `inspect --audit-readiness <target> --with-harness --json`. Read both `readiness` and `harness`. Refresh after any change.
 
 For a schema-2 plan, read `../../references/development-harness.md` and use `inspect --harness <target>` for fresh capture templates. View required captures and evaluate the visual claim; a screenshot filename is not review. Missing capability blocks acceptance. Reuse observations across parent/task/inspection claims without conflating their distinct obligations. Record failure through ordinary failed checks even when passing proofs are unavailable.
 

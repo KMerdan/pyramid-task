@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/activity.schema.json",
+  "title": "Local routed node counters",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "guard",
+    "work",
+    "review",
+    "audit",
+    "focused",
+    "with_findings",
+    "rounds",
+    "last_review_work"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-activity-v1"
+    },
+    "guard": {
+      "type": "string"
+    },
+    "work": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "review": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "audit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "focused": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "with_findings": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rounds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_review_work": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

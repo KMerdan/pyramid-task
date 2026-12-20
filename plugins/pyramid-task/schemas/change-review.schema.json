@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/change-review.schema.json",
+  "title": "Advisory changes-only review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "scope",
+    "base_sha256",
+    "input_sha256",
+    "review"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-change-review-v1"
+    },
+    "scope": {
+      "const": "changes-only"
+    },
+    "base_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "input_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "review": {
+      "type": "object"
+    }
+  }
+}

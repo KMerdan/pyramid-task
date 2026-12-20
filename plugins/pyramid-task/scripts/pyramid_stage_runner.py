@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from pyramid_errors import PyramidError
-from pyramid_files import load_json, project_lock, project_paths
+from pyramid_files import load_json, project_lock, project_paths, write_json
+from pyramid_interruptions import ACTIONS, diagnose
 from pyramid_model_hosts import run_worker
 from pyramid_model_receipts import verified_run
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
@@ -40,7 +41,7 @@ def pending_nodes(plan, state, nid):
             and state["nodes"][node["id"]]["verification"] == "pending"]
 
 
-def run_check(paths, plan_id, policy_hash, nid, budget):
+def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False):
     folder = paths["meta"] / "model-runs" / "checks"
     claim_key = canonical_sha256([plan_id, policy_hash, nid])
     with check_claim(folder / (claim_key + ".lock")) as claimed:
@@ -62,6 +63,20 @@ def run_check(paths, plan_id, policy_hash, nid, budget):
             binding, memory = active_binding(paths["root"], "audit", nid, budget)
             if memory["audit_blockers"]:
                 return {"status": "waiting", "blockers": memory["audit_blockers"]}
+            # Notes may move while the rejected operation and candidate remain the same.
+            # An unrelated commit or a broad scan is never a reason to re-send it.
+            hold = folder / (canonical_sha256(binding) + ".hold.json")
+            if hold.exists():
+                saved = load_json(hold)
+                category = saved.get("category")
+                if (saved.get("schema") != "pyramid-interruption-v1" or not isinstance(category, str)
+                        or category not in ACTIONS or saved.get("authorizes_action") is not False
+                        or saved.get("automatic_retry") is not False or saved.get("next_action") != ACTIONS[category]):
+                    return {"status": "waiting", "blockers": ["Inspect the damaged local Check interruption record"]}
+                # A targeted status sweep still cannot resolve an explicit denial
+                # or supply missing proof. A timeout can be resumed after review.
+                if not targeted or category != "approval-timeout":
+                    return {"status": "waiting", "blockers": [ACTIONS[category]], "interruption": saved}
             key = canonical_sha256([binding, memory])
             output = folder / (key + ".json")
             if output.exists():
@@ -83,9 +98,24 @@ def run_check(paths, plan_id, policy_hash, nid, budget):
         # Replace a stale candidate only after the replacement has a verified receipt.
         with tempfile.TemporaryDirectory(dir=folder) as temporary:
             candidate = Path(temporary) / "candidate.json"
-            result = dispatch_stage(paths, "audit", nid, budget, binding, memory, instruction, candidate, worker=run_worker)
+            try:
+                result = dispatch_stage(paths, "audit", nid, budget, binding, memory, instruction, candidate,
+                                        worker=run_worker)
+            except (PyramidError, OSError) as exc:
+                failure = interrupted(exc)
+                if failure["status"] == "waiting":
+                    write_json(hold, failure["interruption"])
+                return failure
             os.replace(candidate, output)
+            hold.unlink(missing_ok=True)
         return {"status": "ready", "output": str(output), "model_run": result["model_run"]}
+
+
+def interrupted(exc):
+    diagnostic = diagnose(str(exc))
+    if diagnostic["category"] in ("policy", "denied", "approval-timeout", "side-effect", "proof", "disclosure"):
+        return {"status": "waiting", "blockers": [str(exc)], "interruption": diagnostic}
+    return {"status": "retryable", "reason": str(exc), "interruption": diagnostic}
 
 
 def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None, expected_policy=None):
@@ -105,9 +135,10 @@ def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None
     checks = []
     for target in targets:
         try:
-            result = run_check(paths, plan["plan_id"], policy_hash, target, budget)
+            result = run_check(paths, plan["plan_id"], policy_hash, target, budget,
+                               targeted=expected_policy is None and nid is not None)
         except (PyramidError, OSError) as exc:
-            result = {"status": "retryable", "reason": str(exc)}
+            result = interrupted(exc)
         checks.append({"node": target, **result})
     return checks
 
@@ -118,4 +149,4 @@ def checks_after_commit(project, event, nid=None, budget=DEFAULT_CONTEXT_BYTES):
     try:
         return pending_checks(project, nid, budget, expected_policy=(binding["plan_id"], binding["policy_sha256"]))
     except (PyramidError, OSError) as exc:
-        return [{"node": nid, "status": "retryable", "reason": str(exc)}]
+        return [{"node": nid, **interrupted(exc)}]

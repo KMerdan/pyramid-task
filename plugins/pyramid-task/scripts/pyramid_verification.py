@@ -18,6 +18,7 @@ CHANNELS = {"external", "internal", "visual"}
 ARTIFACT_DIR = ".pyramid/reports/proof-artifacts"
 MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
 MAX_RUN_BYTES = 32 * 1024 * 1024
+MAX_OBSERVATION_ARTIFACTS = 16
 SHA = re.compile(r"^[a-f0-9]{64}$")
 
 
@@ -374,17 +375,38 @@ def _failure_context(state: dict, nid: str) -> dict:
             'warning': 'V3 may accept an older RUN after retake and implemented. Readiness does not establish failure resolution. Updates can replace last_result; a later audit replaces last_audit. Consult original failed results/events when relevant.'}
 
 
+class ProofInspection:
+    """One read-only project query. Never share a snapshot with an audit or a later query."""
+
+    def __init__(self):
+        self.inputs = {}
+        self.legacy = {}
+
+    def snapshot(self, root, plan, spec):
+        key = tuple(spec['inputs'])
+        if key not in self.inputs:
+            self.inputs[key] = input_snapshot(root, plan, spec)
+        return self.inputs[key]
+
+    def legacy_digest(self, plan, owner):
+        if owner not in self.legacy:
+            self.legacy[owner] = _legacy_contract_sha256(plan, owner)
+        return self.legacy[owner]
+
+
 def query_harness(root: Path, plan: dict, state: dict, nid: str, *, explain: bool = False,
-                  explain_page: int | None = None, explain_full: bool = False) -> dict:
+                  explain_page: int | None = None, explain_full: bool = False,
+                  _scan: ProofInspection | None = None) -> dict:
     if explain_page is not None and (not explain or isinstance(explain_page, bool) or not isinstance(explain_page, int) or explain_page < 1):
         raise VerificationError('explanation page requires --explain and a positive page number')
     if nid not in {n['id'] for n in plan['nodes']}:
         raise VerificationError(f'Unknown node: {nid}')
     specs = contracts(plan, nid)
+    scan = _scan or ProofInspection()
     templates, blockers = [], []
     for spec in specs:
         try:
-            snapshot = input_snapshot(root, plan, spec)
+            snapshot = scan.snapshot(root, plan, spec)
             templates.append({'requirement': spec['requirement'], 'run': {
                 'contract_sha256': spec['contract_sha256'], 'inputs_sha256': snapshot['sha256'],
                 'environment': spec['environment'], 'observations': [
@@ -401,7 +423,7 @@ def query_harness(root: Path, plan: dict, state: dict, nid: str, *, explain: boo
         for spec in (sorted(specs, key=lambda value: value['requirement']) if explain else specs):
             reason = None
             try:
-                validate_run(root, plan, spec, run, state.get('proof_contract_bindings', {}))
+                validate_run(root, plan, spec, run, state.get('proof_contract_bindings', {}), _scan=scan)
             except (VerificationError, OSError) as exc:
                 if explain:
                     reason = str(exc)
@@ -492,7 +514,8 @@ def _artifact(root: Path, artifact: dict) -> tuple[Path, bytes]:
     return path, data
 
 
-def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict | None = None) -> None:
+def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict | None = None,
+                 *, _scan: ProofInspection | None = None) -> None:
     if not isinstance(run, dict) or set(run) - {'id', 'contract_sha256', 'inputs_sha256', 'environment', 'observations'}:
         raise VerificationError('Malformed proof run')
     if run.get('contract_sha256') != spec['contract_sha256']:
@@ -501,9 +524,11 @@ def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict |
                  and binding.get('owner') == spec['owner']
                  and binding.get('legacy_sha256') == run.get('contract_sha256')
                  and binding.get('producer_sha256') == spec['contract_sha256'])
-        if 'lean_acceptance' in plan or (not bound and run.get('contract_sha256') != _legacy_contract_sha256(plan, spec['owner'])):
+        legacy = _scan.legacy_digest if _scan else _legacy_contract_sha256
+        if 'lean_acceptance' in plan or (not bound and run.get('contract_sha256') != legacy(plan, spec['owner'])):
             raise VerificationError(f"{spec['requirement']}: proof contract changed")
-    if run.get('inputs_sha256') != input_snapshot(root, plan, spec)['sha256']:
+    snapshot = _scan.snapshot if _scan else input_snapshot
+    if run.get('inputs_sha256') != snapshot(root, plan, spec)['sha256']:
         raise VerificationError(f"{spec['requirement']}: candidate inputs changed; collect fresh proof")
     if run.get('environment') != spec['environment']:
         raise VerificationError(f"{spec['requirement']}: environment contract mismatch")
@@ -522,7 +547,7 @@ def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict |
         if item['result'] != 'passed' or not _text(item['summary']) or not _text(item['reviewer']):
             raise VerificationError('Every required observation must be performed, explained and reviewed')
         artifacts = item['artifacts']
-        if not isinstance(artifacts, list) or not 1 <= len(artifacts) <= 16:
+        if not isinstance(artifacts, list) or not 1 <= len(artifacts) <= MAX_OBSERVATION_ARTIFACTS:
             raise VerificationError('An observation needs 1–16 bounded artifacts')
         visual = False
         for artifact in artifacts:
@@ -537,7 +562,11 @@ def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict |
 
 
 def normalize_proofs(root: Path, plan: dict, state: dict, nid: str, payload: dict) -> dict:
-    """Read/validate first; no canonical writes. Reuse carries no new execution."""
+    """Submissions always re-read inputs independently of any earlier inspection."""
+    return _checked_proofs(root, plan, state, nid, payload, None)
+
+
+def _checked_proofs(root, plan, state, nid, payload, scan):
     if plan.get('schema_version') != 2:
         if payload.get('proofs'):
             raise VerificationError('Adopt plan schema_version 2 before submitting bound proofs')
@@ -565,7 +594,7 @@ def normalize_proofs(root: Path, plan: dict, state: dict, nid: str, payload: dic
     for spec in specs:
         entry = by_id[spec['requirement']]
         run = copy.deepcopy(entry.get('run') if 'run' in entry else runs.get(entry['reuse_run']))
-        validate_run(root, plan, spec, run, state.get('proof_contract_bindings', {}))
+        validate_run(root, plan, spec, run, state.get('proof_contract_bindings', {}), _scan=scan)
         # Identity follows observed content; canonical storage paths are excluded.
         material = copy.deepcopy({k: v for k, v in run.items() if k != 'id'})
         for observation in material['observations']:
@@ -631,13 +660,13 @@ def publish_artifacts(root: Path, payload: dict) -> list[Path]:
         raise
 
 
-def proof_readiness(root: Path, plan: dict, state: dict, nid: str) -> dict:
+def proof_readiness(root: Path, plan: dict, state: dict, nid: str, *, _scan: ProofInspection | None = None) -> dict:
     if plan.get('schema_version') != 2:
         return {'mode': 'legacy-unbound', 'ready': True, 'blockers': []}
     item = state['nodes'][nid]
     payload = item.get('last_audit') if item.get('verification') == 'passed' else item.get('last_result')
     try:
-        normalize_proofs(root, plan, state, nid, payload or {})
+        _checked_proofs(root, plan, state, nid, payload or {}, _scan)
         return {'mode': 'candidate-bound', 'ready': True, 'blockers': []}
     except (VerificationError, OSError) as exc:
         return {'mode': 'candidate-bound', 'ready': False, 'blockers': [str(exc)]}

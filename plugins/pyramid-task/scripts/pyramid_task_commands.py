@@ -396,6 +396,8 @@ def resume_task(
         "summary": handoff["summary"],
         "progress": handoff["progress"],
         "changed_files": handoff["changed_files"],
+        "changed_assets": handoff["changed_assets"],
+        "assumptions": handoff["assumptions"],
         "checks": handoff["checks"],
         "decisions": handoff["decisions"],
         "blockers": handoff["blockers"],

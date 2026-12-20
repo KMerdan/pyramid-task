@@ -45,6 +45,37 @@ class ProofInspectionTests(unittest.TestCase):
     def cli(self, *args, code=0):
         return self.command('inspect', *args, code=code)
 
+    def test_combined_preparation_matches_both_unabridged_queries(self):
+        node = 'RESEARCH-101'
+        self.fixture.implement(node)
+        before = self.canonical_bytes()
+        for changed in (False, True):
+            if changed:
+                (self.root / 'inputs/RESEARCH-101.txt').write_text('changed during the work')
+            combined = self.cli('--audit-readiness', node, '--with-harness')
+            jsonschema.validate(combined, load_json(PLUGIN / 'schemas/audit-preparation.schema.json'))
+            self.assertEqual(self.cli('--audit-readiness', node, '--full'), combined['readiness'])
+            self.assertEqual(self.cli('--harness', node, '--full'), combined['harness'])
+            self.assertEqual(not changed, bool(combined['harness']['reusable_proofs']))
+        self.cli('--harness', node, '--with-harness', code=2)
+        self.cli('--audit-readiness', node, '--readiness-summary', '--with-harness', code=2)
+        self.assertEqual(before, self.canonical_bytes())
+
+    def test_snapshot_reuse_stops_at_query_boundary(self):
+        node = 'RESEARCH-101'
+        self.fixture.implement(node)
+        with mock.patch.object(pyramid_verification, 'input_snapshot',
+                               wraps=pyramid_verification.input_snapshot) as scan:
+            self.assertTrue(inspect_project(self.root, harness=node)['reusable_proofs'])
+            self.assertEqual(1, scan.call_count)
+            inspect_project(self.root, status_view=node)
+            self.assertEqual(2, scan.call_count)
+            (self.root / 'inputs/RESEARCH-101.txt').write_text('changed after inspection')
+            self.assertFalse(inspect_project(self.root, harness=node)['reusable_proofs'])
+            self.assertEqual(3, scan.call_count)
+            with self.assertRaisesRegex(PyramidError, 'candidate inputs changed'):
+                self.fixture.audit(node)
+
     def test_p2_legal_health_result_shapes_are_diagnosed_without_policy_changes(self):
         self.command('take', '--node', 'RESEARCH-101', '--actor', 'worker')
         cases = [
@@ -325,7 +356,7 @@ class ProofInspectionTests(unittest.TestCase):
     def test_explain_caps_distinct_reasons_and_page_text_with_full_detail_escape(self):
         _, plan, state = load_project(self.root)
         runs = {f'RUN-{i:04}': {'id': f'RUN-{i:04}'} for i in range(12)}
-        def rejected(root, plan, spec, run, bindings):
+        def rejected(root, plan, spec, run, bindings, *, _scan):
             raise pyramid_verification.VerificationError(run['id'] + ': ' + '长原因' * 1000)
         before = self.canonical_bytes()
         with mock.patch.object(pyramid_verification, 'known_runs', return_value=runs), \
@@ -381,6 +412,26 @@ class ProofInspectionTests(unittest.TestCase):
                                side_effect=PyramidError('required computation unavailable')):
             with self.assertRaisesRegex(PyramidError, 'computation unavailable'):
                 inspect_project(self.root, audit_readiness='RESEARCH-101', readiness_summary=True)
+
+    def test_scope_counts_never_remove_stale_blockers(self):
+        root = Path(self.fixture.temp.name) / 'scoped'
+        assurance = load_json(PLUGIN / 'assets/example-assurance.json')
+        local = assurance['inspections'][0]
+        local['status'] = 'stale'
+        other = dict(local, id='INSPECTION-002', task_ids=['TASK-201'])
+        assurance['inspections'].append(other)
+        assurance['status'] = 'incomplete'
+        create_project(root, PLUGIN / 'assets/example-plan.json', 'planner', mode='brownfield',
+                       baseline_path=PLUGIN / 'assets/example-baseline.json',
+                       assurance_path=self.fixture.write('scope.json', assurance))
+        full = inspect_project(root, audit_readiness='RESEARCH-101')
+        report = inspect_project(root, status_view='RESEARCH-101')
+        self.assertEqual({'in_scope': 1, 'elsewhere': 1}, report['stale_inspections'])
+        self.assertFalse(report['focus']['ready'])
+        self.assertEqual(full['refresh_inspection_ids'], report['focus']['refresh_inspection_ids'])
+        self.assertIn(local['id'], full['refresh_inspection_ids'])
+        self.assertIn(other['id'], inspect_project(root, audit_readiness='TASK-201')['refresh_inspection_ids'])
+        self.assertEqual(full, inspect_project(root, audit_readiness='RESEARCH-101'))
 
     def test_global_stale_count_uses_structured_reasons_not_joined_error_text(self):
         root = Path(self.fixture.temp.name) / 'brownfield'

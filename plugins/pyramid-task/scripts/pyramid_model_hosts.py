@@ -9,6 +9,7 @@ import time
 from contextlib import contextmanager
 
 from pyramid_errors import PyramidError
+from pyramid_review import check_size
 
 
 class HostStream:
@@ -228,6 +229,7 @@ def available_models(host, cwd):
 
 def run_worker(selection, prompt, cwd):
     host, model = selection["host"], selection["model"]
+    check_size(host, prompt)
     with connection(host, cwd, model) as stream:
         entry = next((m for m in catalog(stream, host) if m["value"] == model), None)
         if entry is None:

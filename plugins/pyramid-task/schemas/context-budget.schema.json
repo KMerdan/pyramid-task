@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "pyramid-context-budget-v1"
+    },
+    "fits": {
+      "type": "boolean"
+    },
+    "requested": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "minimum": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "shortfall": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "preview_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "required_value_bytes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "fits",
+    "requested",
+    "minimum",
+    "shortfall",
+    "preview_bytes",
+    "required_value_bytes"
+  ]
+}

@@ -103,7 +103,19 @@
       }
     },
     "audit_blockers": {"type": "array", "items": {"type": "string"}},
-    "last_handoff": {"type": "object", "required": ["source", "recommended_first_action", "accepted_stale_drift"]},
+    "last_handoff": {
+      "type": "object", "required": ["source", "recommended_first_action", "accepted_stale_drift"],
+      "properties": {
+        "local_only": {
+          "type": "object", "additionalProperties": false,
+          "required": ["references", "sessions", "handoff_sha256"],
+          "properties": {
+            "references": {"type": "integer", "minimum": 0}, "sessions": {"type": "integer", "minimum": 0},
+            "handoff_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        }
+      }
+    },
     "worker_notes": {
       "type": "array",
       "items": {
@@ -133,7 +145,9 @@
       "items": {
         "type": "object", "additionalProperties": false,
         "required": ["source", "sha256"],
+        "not": {"required": ["value", "value_from"]},
         "properties": {
+          "value_from": {"type": "integer", "minimum": 0, "description": "Index of an earlier complete background entry with identical bytes."},
           "source": {"type": "string", "minLength": 1},
           "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "value": {}

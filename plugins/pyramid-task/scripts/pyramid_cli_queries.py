@@ -40,6 +40,9 @@ def add_initial_commands(sub):
     group.add_argument("--blocked", action="store_true")
     group.add_argument("--pending-audits", action="store_true")
     group.add_argument("--paused", action="store_true")
+    group.add_argument("--continuation", nargs="?", const="*", metavar="NODE",
+                       help="List active work or inspect one local recovery point without resuming")
+    inspect.add_argument("--checkpoint-id", help="Read a historical checkpoint with --continuation NODE")
     group.add_argument("--assurance", action="store_true")
     group.add_argument("--assurance-summary", action="store_true")
     group.add_argument("--assurance-detail", action="store_true")
@@ -49,6 +52,8 @@ def add_initial_commands(sub):
             help="Derive conflict-safe same-wave task batches for sub-agent orchestration",
         )
     group.add_argument("--audit-readiness")
+    inspect.add_argument("--with-harness", action="store_true",
+                         help="With --audit-readiness, return complete readiness and capture templates together")
     group.add_argument("--harness", help="Show scoped proof contracts, pre-run candidate templates, and reusable runs")
     inspect.add_argument("--explain", action="store_true", help="With --harness, explain current-state run validation without changing acceptance")
     inspect.add_argument("--explain-page", type=int, help="With --harness --explain, show one page of 10 validated pairs; --full preserves complete page text")
@@ -139,10 +144,17 @@ def run_queries(args):
                 "compiled": compile_project(args.project),
             }, 0
     if args.command == "inspect":
+            if args.checkpoint_id and args.continuation in (None, "*"):
+                raise PyramidError("--checkpoint-id requires --continuation NODE")
+            if args.continuation is not None:
+                from pyramid_checkpoint import inspect_continuation
+                return inspect_continuation(args.project, args.continuation, not args.compact, args.checkpoint_id), 0
             if args.explain and not args.harness:
                 raise PyramidError("--explain requires --harness")
             if args.explain_page is not None and (not args.explain or args.explain_page < 1):
                 raise PyramidError("--explain-page requires --explain and a positive page number")
+            if args.with_harness and (not args.audit_readiness or args.readiness_summary):
+                raise PyramidError("--with-harness requires --audit-readiness without --readiness-summary")
             if args.readiness_summary and not args.audit_readiness:
                 raise PyramidError("--readiness-summary requires --audit-readiness")
             if args.readiness_summary and not args.compact:
@@ -185,6 +197,7 @@ def run_queries(args):
                 parallel_ready=args.parallel_ready,
                 max_agents=args.max_agents,
                 audit_readiness=args.audit_readiness,
+                with_harness=args.with_harness,
                 harness=args.harness,
                 harness_explain=args.explain,
                 harness_explain_page=args.explain_page,

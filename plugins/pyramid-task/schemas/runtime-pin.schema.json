@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "runtime_version", "project_format", "project_sha256", "content_sha256"],
+  "properties": {
+    "schema": {"const": "pyramid-runtime-pin-v1"},
+    "runtime_version": {"type": "string", "minLength": 1}, "project_format": {"const": 3},
+    "project_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "content_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "entry": {"type": "string", "minLength": 1}
+  }
+}

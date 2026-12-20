@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/audit-preparation.schema.json",
+  "title": "Combined read-only audit readiness and harness",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "readiness", "harness"],
+  "properties": {
+    "schema": {"const": "pyramid-audit-preparation-v1"},
+    "readiness": {
+      "type": "object",
+      "required": ["schema", "target", "context", "ready", "blockers", "audit_guard", "refresh_inspection_ids"],
+      "properties": {
+        "schema": {"const": "pyramid-audit-readiness-v1"},
+        "target": {"type": "string"},
+        "context": {"type": "object"},
+        "ready": {"type": "boolean"},
+        "blockers": {"type": "array", "items": {"type": "string"}},
+        "audit_guard": {"type": "string"},
+        "refresh_inspection_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "harness": {
+      "type": "object",
+      "required": ["schema", "target", "context", "contracts", "proof_templates", "reusable_proofs", "setup_blockers"],
+      "properties": {
+        "schema": {"const": "pyramid-harness-v1"},
+        "target": {"type": "string"},
+        "context": {"type": "object"},
+        "contracts": {"type": "array"},
+        "proof_templates": {"type": "array"},
+        "reusable_proofs": {"type": "array"},
+        "setup_blockers": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

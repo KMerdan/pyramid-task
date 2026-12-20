@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "prompt_sha256", "model_run"],
+  "properties": {
+    "schema": {"const": "pyramid-helper-output-v1"},
+    "prompt_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "model_run": {"type": "object", "required": ["binding", "observation", "output_sha256", "stage_context_sha256"]}
+  }
+}

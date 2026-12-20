@@ -1,5 +1,6 @@
 """Select bounded, reproducible context for one routed worker."""
 import json
+from pathlib import PureWindowsPath
 
 from pyramid_assurance_rules import assurance_summary
 from pyramid_errors import PyramidError
@@ -48,27 +49,69 @@ def recovery_excerpt(background, entries, request):
     raise PyramidError("Context reference or digest no longer matches its canonical value")
 
 
-def pack_context(required, background, budget, recovery=None):
+def budget_report(packet, requested):
+    """Exact minimum, including JSON delimiters, selectors and every source digest."""
+    core = dict(packet)
+    if "background" in core:
+        core["background"] = [fields(e, ("source", "sha256")) for e in packet["background"]]
+    minimum = len(encode_context(core).encode())
+    return {"schema": "pyramid-context-budget-v1", "requested": requested, "minimum": minimum,
+            "fits": minimum <= requested, "shortfall": max(0, minimum - requested),
+            "preview_bytes": len(encode_context(packet).encode()),
+            "required_value_bytes": {k: len(encode_context(v).encode()) for k, v in sorted(core.items())}}
+
+
+def omitted(entry):
+    return "value" not in entry and "value_from" not in entry
+
+
+def pack_context(required, background, budget, recovery=None, *, preview=False, reclaimed=0):
     """Reserve exact source references first, then inline whole records in priority order."""
     entries = [{"source": source, "sha256": canonical_sha256(value)} for source, value in background]
     packet = {"schema": "pyramid-stage-context-v1", **required, "background": entries}
     retained = None
     if recovery is not None:
-        base = pack_context(required, background, budget)
-        retained = {entry["source"] for entry in base["background"] if "value" in entry}
+        base = pack_context(required, background, budget, reclaimed=reclaimed)
+        retained = {entry["source"] for entry in base["background"] if not omitted(entry)}
         if recovery.get("source") in retained:
             raise PyramidError("Requested context is already present in the stage packet")
         packet["resolved_context"] = recovery_excerpt(background, entries, recovery)
     used = len(encode_context(packet).encode())
     if used > budget:
+        if preview and recovery is None:
+            return packet
         raise PyramidError(f"Stage context requires at least {used} UTF-8 bytes to preserve its contract "
                            f"and sources. Increase --context-bytes (currently {budget}).")
-    for entry, (_, value) in zip(entries, background):
+    costs = [len(encode_context(value).encode()) + len(',"value":') for _, value in background]
+    # Reserve the same whole records that fit before eliminating repetitions.
+    # Otherwise one newly affordable large item can evict several later facts.
+    reserved = [0] * len(costs)
+    room = budget - used - reclaimed
+    if retained is None and sum(costs) > room:
+        for index, cost in enumerate(costs):
+            if cost <= room:
+                reserved[index] = cost
+                room -= cost
+    remaining = sum(reserved)
+    included = {}
+    for index, (entry, (_, value)) in enumerate(zip(entries, background)):
         if retained is not None and entry["source"] not in retained:
             continue
-        cost = len(encode_context(value).encode()) + len(',"value":')
-        if used + cost <= budget:
+        remaining -= reserved[index]
+        available = budget - used - remaining
+        cost = costs[index]
+        # Only point directly to an earlier complete value. Keep every original
+        # source and digest, even when several checks observed identical bytes.
+        earlier = included.get(entry["sha256"])
+        if earlier is not None:
+            ref_cost = len(',"value_from":') + len(str(earlier))
+            if ref_cost < cost and ref_cost <= available:
+                entry["value_from"] = earlier
+                used += ref_cost
+                continue
+        if cost <= available:
             entry["value"] = value
+            included.setdefault(entry["sha256"], index)
             used += cost
     return packet
 
@@ -124,7 +167,34 @@ def notes_before_claim(paths, plan, state, nid, baseline, assurance):
     return []
 
 
-def stage_context(paths, plan, state, binding, packet, budget, baseline, assurance, frontier, recovery=None):
+def visible_notes(paths, plan, state, nid, guard, baseline, assurance):
+    """One selection rule for the local restart view and routed stage memory."""
+    if "model_policy" not in plan:
+        return []
+    inherited = notes_before_claim(paths, plan, state, nid, baseline, assurance) if nid else []
+    recent = current_worker_notes(paths, plan, nid, guard)
+    replaced = {entry["operation"] for entry in recent}
+    notes = [entry for entry in inherited if entry["operation"] not in replaced] + recent
+    return sorted((e for e in notes if e["notes"]), key=lambda e: (e["operation"], e["output_sha256"]))
+
+
+def stage_handoff(handoff, source, previous):
+    """Keep evidence, constraints and failures. Leave machine and session locators with the coordinator."""
+    result = fields(handoff, ("summary", "decisions", "assumptions", "blockers", "risks", "next_steps",
+                              "recommended_first_action", "changed_files", "changed_assets", "checks",
+                              "running_resources"))
+    refs = handoff["context_references"]
+    result["context_references"] = [r for r in refs if not r.startswith(("~", "file:"))
+                                    and not PureWindowsPath(r).anchor]
+    hidden = len(refs) - len(result["context_references"])
+    sessions = len(handoff["external_session_refs"])
+    if hidden or sessions:
+        result["local_only"] = {"references": hidden, "sessions": sessions, "handoff_sha256": canonical_sha256(handoff)}
+    return dict(result, source=source, accepted_stale_drift=previous.get("accepted_stale_drift", []))
+
+
+def stage_context(paths, plan, state, binding, packet, budget, baseline, assurance, frontier, recovery=None,
+                  *, compare_notes=None, preview=False):
     role, operation, nid = binding["role"], binding["operation"], binding["node"]
     required = {"role": role, "operation": operation, "node": nid, "plan_id": plan["plan_id"],
                 "revision": plan["revision"], "guard": binding["guard"]}
@@ -144,6 +214,7 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
             required["observation_table"] = {"schema": "lean-observation-v1", "internal": "lean-internal-v1",
                                              "inputs": plan["lean_acceptance"]["inputs"]}
     background = []
+    reclaimed = 0
     nodes = node_map(plan)
     if packet:
         scope = {nid, *(dep["id"] for dep in packet["dependencies"])}
@@ -209,10 +280,10 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
                 raise PyramidError("Stage handoff must be a canonical project file")
             handoff = load_json(handoff_path)
             source = f".pyramid/handoffs/{previous['id']}.json"
-            required["last_handoff"] = {**fields(handoff, ("summary", "decisions", "assumptions", "blockers",
-                "risks", "next_steps", "recommended_first_action", "context_references", "changed_files",
-                "changed_assets", "checks", "running_resources", "external_session_refs")),
-                "source": source, "accepted_stale_drift": previous.get("accepted_stale_drift", [])}
+            required["last_handoff"] = stage_handoff(handoff, source, previous)
+            locators = fields(handoff, ("context_references", "external_session_refs"))
+            projected = fields(required["last_handoff"], ("context_references", "local_only"))
+            reclaimed = max(0, len(encode_context(locators).encode()) - len(encode_context(projected).encode()))
             background.insert(0, (source + "#/progress", handoff["progress"]))
         if operation == "audit":
             blockers = (_audit_prerequisite_errors(plan, state, nodes[nid]) +
@@ -220,8 +291,8 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
                         _proof_errors(paths, plan, state, {nid}) + packet.get("assurance", {}).get("blockers", []))
             required["audit_blockers"] = sorted(set(blockers))
     notes_guard = packet["mutation_guards"]["task"] if packet else binding["guard"]
-    inherited = notes_before_claim(paths, plan, state, nid, baseline, assurance) if nid else []
-    recent = current_worker_notes(paths, plan, nid, notes_guard)
-    notes = {entry["operation"]: entry for entry in inherited + recent}
-    required["worker_notes"] = [notes[key] for key in sorted(notes) if notes[key]["notes"]]
-    return pack_context(required, background, budget, recovery)
+    visible = visible_notes(paths, plan, state, nid, notes_guard, baseline, assurance)
+    # Rebuild with exactly the delivered notes before packing. A larger peer note
+    # can otherwise evict a background value or exceed an exact byte budget.
+    required["worker_notes"] = compare_notes(visible) if compare_notes else visible
+    return pack_context(required, background, budget, recovery, preview=preview, reclaimed=reclaimed)

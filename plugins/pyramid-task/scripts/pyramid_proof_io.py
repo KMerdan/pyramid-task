@@ -15,17 +15,17 @@ def _normalize_proofs(paths, plan, state, nid, payload):
         raise PyramidError(f"Invalid harness proof: {exc}") from exc
 
 
-def _proof_errors(paths, plan, state, targets=None):
+def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
     if plan.get("schema_version") != 2:
         return []
     selected = set(targets) if targets is not None else {
         node["id"] for node in plan["nodes"] if node["selection"] == "primary"
     }
     return [f"{nid}: {blocker}" for nid in sorted(selected)
-            for blocker in proof_readiness(paths["root"], plan, state, nid)["blockers"]]
+            for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"]]
 
 
-def _audit_proof_dependencies(paths, plan, state, node):
+def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):
     if plan.get("schema_version") != 2:
         return []
     nodes = node_map(plan)
@@ -40,4 +40,4 @@ def _audit_proof_dependencies(paths, plan, state, node):
                 pending.append(target)
     return _proof_errors(paths, plan, state, {
         target for target in seen - {node["id"]} if state["nodes"][target]["verification"] == "passed"
-    })
+    }, _scan=_scan)

@@ -13,7 +13,7 @@ SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}
 NO_MAINTENANCE = {"inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
-                  "doctor", "visualize", "models"}
+                  "doctor", "visualize", "models", "checkpoint"}
 
 
 def schedules(args):

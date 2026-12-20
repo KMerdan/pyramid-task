@@ -157,30 +157,30 @@ src/executor/recovery.py</pre></details>
   <section id="features" class="wrap pair features" aria-labelledby="features-title">
     <div>
       <p class="kicker" data-zh="{{version}} 新功能">New in {{version}}</p>
-      <h2 id="features-title"><span data-zh="每个目标，">One goal.</span> <span class="lean-name" data-zh="怎么验收？">What proves it?</span></h2>
-      <p data-zh="比如，给编辑做一个发布预览页。发布规则有 8 种输入组合，可以逐一运行并用 Lean 4 验证。空白页能否让编辑看懂下一步，交给设计评审。Pyramid 把两份证据都连回最初的目标。">Take an editorial preview. A test can run all eight combinations of three publishing conditions. Lean 4 can check those results against the rule. A designer can judge whether the empty page makes the next step clear. Pyramid links both reviews to the same goal.</p>
+      <h2 id="features-title"><span data-zh="换个会话，">New session.</span> <span class="lean-name" data-zh="从哪儿继续？">Where were we?</span></h2>
+      <p data-zh="测试跑到一半，会话突然中断。重新打开项目，先看最后保存的改动、未解决的意见和当前负责人。再核对哪些检查已经返回，哪些仍需要独立验收。">A session ends halfway through a test run. Reopen the project to find the last saved changes, unresolved findings and current owner. Check which results came back and what still needs independent verification.</p>
       <a class="inline" href="https://github.com/KMerdan/pyramid-task/releases/tag/v{{version}}"><span data-zh="查看完整发布说明">Read the release notes</span><svg aria-hidden="true"><use href="#out"/></svg></a>
     </div>
     <div class="rows">
       <details open class="lean-feature">
-        <summary><small>01</small><span data-zh="默认评估验证策略，范围由你决定">Verification strategy assessment</span></summary>
-        <p data-zh="新建目标时，规划模型会自动逐项推荐普通验收、仅验证规划，或同时验证规划和交付。你可以先看理由、替代方案、额外耗时和 Token 成本，再采纳、调整或关闭 Lean。">For each new goal, the Plan model automatically recommends standard review, Lean planning checks, or checks at both planning and delivery. Review the reasons, alternatives and time and token costs. Accept the scope, adjust it or skip Lean.</p>
+        <summary><small>01</small><span data-zh="保存进度，保留当前租约">Save progress while work continues</span></summary>
+        <p data-zh="在关键改动后保存交接增量和选定的临时文件。相同内容只保存一次，正在执行的任务保留原有归属。">Save a handoff update and selected temporary files after a significant change. Identical files share storage and the task keeps its lease.</p>
       </details>
       <details>
-        <summary><small>02</small><span data-zh="动手前，检查任务能否覆盖目标">Check task coverage before work starts</span></summary>
-        <p data-zh="如果计划只检查标题是否存在，却漏了编辑批准这一步，Lean 可以为已建模的发布规则找出反例。你也能发现冲突的要求和可能重复的任务。">If the plan checks for a title but forgets editor approval, Lean can find a counterexample to the modeled rule. It can also flag conflicting requirements and potentially redundant tasks.</p>
+        <summary><small>02</small><span data-zh="重开时先核对现场">Reconcile work after a restart</span></summary>
+        <p data-zh="查看正式交接、工作草稿和新返回的复核意见。核对文件和租约后再决定下一步。">Inspect the formal handoff, private draft and late review notes. Check actual files and ownership before deciding what to do next.</p>
       </details>
       <details>
-        <summary><small>03</small><span data-zh="从验收条件追到实际运行结果">Trace a decision to the test results</span></summary>
-        <p data-zh="对选定的布尔规则，Pyramid 先检查验收条件能否推出预期结果，交付时再核对每组输入的实际输出和内部报告。证明只覆盖已建模的规则，混合目标仍需整体评审。">For selected Boolean rules, Pyramid checks whether the acceptance criteria imply the intended outcome. At delivery it checks the observed outputs and matching internal reports. The proof covers only the modeled rules. Mixed goals still need an overall review.</p>
+        <summary><small>03</small><span data-zh="保留并行复核的不同意见">Keep independent findings visible</span></summary>
+        <p data-zh="合并同一范围内并行返回的意见，保留冲突和来源。候选发生变化时，重新检查受影响的证据。">Collect concurrent findings for the same scope with their sources and disagreements. Recheck affected evidence when the candidate changes.</p>
       </details>
       <details>
-        <summary><small>04</small><span data-zh="换个会话，接着审查未完成的部分">Carry evidence across sessions</span></summary>
-        <p data-zh="任务、依赖关系和证据都留在项目里。下一位助手可以用 inspect --status 查看哪些结果仍适用、哪些改动需要重新验证，以及什么还在阻碍交付。">Tasks, dependencies and evidence stay in your repo. The next agent can use <code>inspect --status</code> to find reusable results, checks that need repeating and blockers to delivery.</p>
+        <summary><small>04</small><span data-zh="发送前核对范围和用量">Preview model requests locally</span></summary>
+        <p data-zh="先看接收方、材料范围和上下文预算。重开后核对原授权是否仍然适用，保留拒绝和撤回决定。">Check the recipient, data scope and context budget before dispatch. Recheck existing consent after a restart and honor denials and withdrawals.</p>
       </details>
       <details>
-        <summary><small>05</small><span data-zh="选择启用后，再检测 Lean 4">Set up Lean 4 after opting in</span></summary>
-        <p data-zh="Pyramid 先运行一个小型证明来检查环境。如果缺少 Lean 4，你可以授权安装、手动安装后重试，或跳过本次验证。">Pyramid runs a small local proof to check your setup. If Lean 4 is missing, approve installation, install it yourself and retry, or skip Lean for this goal.</p>
+        <summary><small>05</small><span data-zh="保留独立验收">Keep independent acceptance</span></summary>
+        <p data-zh="中间草稿可以使用精简上下文。正式提交仍需完整任务要求、当前证据和独立验收。">Use a smaller context for intermediate proposals. Final work still requires the full task contract, current evidence and an independent check.</p>
       </details>
     </div>
   </section>

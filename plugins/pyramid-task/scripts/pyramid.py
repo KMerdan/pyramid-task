@@ -102,7 +102,7 @@ def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         return _cli_models.run(args)
     if args.command in ('create', 'new-intent', 'assess', 'impact', 'replan', 'expand', 'close', 'archive', 'reset', 'restore', 'clean'):
         return _cli_plan.run_plan(args)
-    if args.command in ('take', 'pause', 'resume', 'update', 'audit', 'amend', 'reopen'):
+    if args.command in ('take', 'checkpoint', 'pause', 'resume', 'update', 'audit', 'amend', 'reopen'):
         return _cli_task.run_task(args)
     if args.command in ('validate', 'compile', 'doctor', 'inspect', 'diff', 'lifecycle', 'history', 'visualize'):
         return _cli_queries.run_queries(args)
@@ -149,7 +149,11 @@ def main() -> int:
         exit_code = code
         return code
     except PyramidError as exc:
-        stdout_bytes = emit({"ok": False, "error": str(exc)}, getattr(args, "json", False))
+        data = {"ok": False, "error": str(exc)}
+        if args.command == "models":
+            from pyramid_interruptions import diagnose
+            data["interruption"] = diagnose(str(exc))
+        stdout_bytes = emit(data, getattr(args, "json", False))
         exit_code = 2
         return 2
     except KeyboardInterrupt:

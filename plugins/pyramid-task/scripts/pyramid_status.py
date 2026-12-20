@@ -156,6 +156,14 @@ def render_status(data):
         lines = [f'Execution: {data["execution"]} · recorded verification: {data["verification"]}']
     else:
         lines = overview_lines(data)
+    if activity := data.get("model_activity"):
+        lines.append(f'Published stages · work {activity["work"]} · reviews {activity["review"]} '
+                     f'({activity["focused"]} changes-only) · audit candidates {activity["audit"]}')
+        if activity["triage"]:
+            lines.append("Repeated findings across work rounds. Group by criterion and reproduce before more review.")
+    if stale := data.get("stale_inspections"):
+        lines.append(f'Stale inspections · {stale["in_scope"]} in scope · {stale["elsewhere"]} elsewhere. '
+                     'Retain remaining checks for their own gates.')
     lines.extend(f'Hold {row["node"]}: {row["reason"]}' for row in data["holds"])
     focus = data["focus"]
     if focus:

@@ -27,6 +27,18 @@ def add_initial_commands(sub):
     add_version(take)
     add_scoped_guard(take)
     add_json(take)
+    checkpoint = sub.add_parser("checkpoint", help="Save private recovery material without pausing the task")
+    add_project(checkpoint)
+    checkpoint.add_argument("--node", required=True)
+    checkpoint.add_argument("--actor", required=True)
+    checkpoint.add_argument("--expected-guard", required=True)
+    checkpoint.add_argument("--previous", help="Current local checkpoint digest when superseding a save")
+    source = checkpoint.add_mutually_exclusive_group(required=True)
+    source.add_argument("--handoff", help="Complete pyramid-handoff-draft-v1 JSON")
+    source.add_argument("--delta", help="Replace only named handoff fields, preserving the other fields")
+    checkpoint.add_argument("--keep", action="append", default=[], metavar="FILE", help="Retain one explicit file")
+    checkpoint.add_argument("--consent-file", action="append", default=[], help="Remember a decision locator only")
+    add_json(checkpoint)
     pause = sub.add_parser("pause", help="Pause an owned task with an immutable handoff record")
     add_project(pause)
     pause.add_argument("--node", required=True)
@@ -97,6 +109,9 @@ def add_reopen_commands(sub):
 
 
 def run_task(args):
+    if args.command == "checkpoint":
+        from pyramid_checkpoint import save
+        return save(args), 0
     if args.command == "take":
             if args.lease_minutes < 1:
                 raise PyramidError("lease-minutes must be positive")

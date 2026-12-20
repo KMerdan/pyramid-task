@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/continuation.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "authority", "context", "nodes"],
+  "properties": {
+    "schema": {"const": "pyramid-continuation-v1"},
+    "authority": {"const": "reference_only"},
+    "context": {"type": "object", "required": ["plan_id", "plan_revision", "graph_version", "id"]},
+    "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}}
+  },
+  "$defs": {
+    "node": {
+      "type": "object", "additionalProperties": false,
+      "required": ["node", "execution", "verification", "health", "owner", "lease_expires_at", "lease_active", "handoff_id", "checkpoint_id"],
+      "properties": {
+        "node": {"type": "string"}, "execution": {"type": "string"}, "verification": {"type": "string"},
+        "health": {"type": "string"}, "owner": {"type": ["string", "null"]},
+        "lease_expires_at": {"type": ["string", "null"]}, "lease_active": {"type": "boolean"},
+        "handoff_id": {"type": ["string", "null"]}, "checkpoint_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "guard": {"type": "string"}, "blocker": {},
+        "formal": {"type": "object", "required": ["id", "sha256", "recommended_first_action", "accepted_stale_drift"]},
+        "memory": {"type": "object", "required": ["knowledge", "omitted", "note_sets"]},
+        "saved": {"$ref": "#/$defs/saved"}
+      }
+    },
+    "saved": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "previous", "saved_at", "summary", "recommended_first_action", "drift", "notes_changed", "retained", "unavailable", "decision_count", "checks", "blockers"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "previous": {"type": ["string", "null"]},
+        "saved_at": {"type": "string"}, "summary": {"type": "string"}, "recommended_first_action": {"type": "string"},
+        "drift": {"type": "array", "items": {"type": "string"}}, "notes_changed": {"type": "boolean"},
+        "retained": {"type": "integer"}, "unavailable": {"type": "array", "items": {"type": "string"}},
+        "decision_count": {"type": "integer"}, "checks": {"type": "integer"}, "blockers": {"type": "integer"},
+        "draft": {"type": "object", "properties": {"schema": {"const": "pyramid-handoff-draft-v1"}}},
+        "decision_refs": {"type": "array", "items": {"type": "string"}}, "context": {"type": "object"},
+        "files": {"type": "array", "items": {
+          "type": "object", "required": ["source", "copy", "sha256", "source_status"],
+          "properties": {"source_status": {"enum": ["outside-project", "matches", "changed", "unavailable"]}}
+        }},
+        "historical_notes": {"type": "array"}
+      }
+    }
+  }
+}

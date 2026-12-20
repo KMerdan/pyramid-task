@@ -3,12 +3,13 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
+from pyramid_disclosure import DATA_CLASSES, DECISIONS, PROFILES, save_decision
 from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
 from pyramid_stage_runner import pending_checks
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, pack_context
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, pack_context
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256
 
@@ -16,11 +17,26 @@ from pyramid_state import canonical_sha256
 def add_commands(sub):
     parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
     actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("catalog", "select", "confirm", "context", "run", "pending-checks"):
+    for action in ("catalog", "select", "confirm", "context", "preflight", "consent", "run", "pending-checks",
+                   "collect", "budget", "diagnose", "pin"):
         cmd = actions.add_parser(action)
         cmd.add_argument("--host", required=True, choices=HOSTS, help="Current coordinating host")
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--json", action="store_true")
+        if action == "diagnose":
+            cmd.add_argument("--input", required=True, help="Local error text or host error JSON")
+        if action == "pin":
+            cmd.add_argument("--directory", required=True, help="New private runtime directory outside the project")
+        if action == "collect":
+            cmd.add_argument("--node", required=True)
+            cmd.add_argument("--artifact", action="append", required=True, help="Original full helper output, repeatable")
+        if action == "consent":
+            cmd.add_argument("--preview", required=True, help="Local models preflight JSON")
+            cmd.add_argument("--decision", choices=DECISIONS, required=True)
+            cmd.add_argument("--reference", required=True, help="Opaque reference to an explicit user decision")
+        if action in ("consent", "preflight", "run"):
+            cmd.add_argument("--consent-file", required=action == "consent",
+                             help="Local decision record outside the project, never sent to a worker")
         if action in ("select", "confirm"):
             cmd.add_argument("--input", required=action == "confirm", help="Intent brief for assessment")
         if action == "confirm":
@@ -39,14 +55,26 @@ def add_commands(sub):
                 cmd.add_argument("--" + role)
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
-        if action in ("run", "context"):
+        if action in ("run", "preflight", "context", "budget"):
+            cmd.add_argument("--context-profile", choices=PROFILES, default="full",
+                             help="Task and minimal contexts are only for non-submittable drafts")
             cmd.add_argument("--operation", required=True, choices=OPERATIONS)
             cmd.add_argument("--policy", help="Four selected models, for initial planning only")
-        if action in ("run", "context", "pending-checks"):
+        if action in ("run", "preflight", "context", "budget", "pending-checks"):
             cmd.add_argument("--node")
             cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
                              help="UTF-8 byte budget for automatic stage context (default 49152)")
-        if action == "run":
+        if action in ("run", "preflight"):
+            cmd.add_argument("--recipient", help="Non-secret provider/account label for local scope comparison")
+            cmd.add_argument("--data-class", action="append", choices=DATA_CLASSES, default=[],
+                             help="Declare each category in the explicit input")
+            if action == "preflight":
+                cmd.add_argument("--show-prompt", action="store_true", help="Include the draft text in local preview JSON")
+            if action == "run":
+                cmd.add_argument("--expected-prompt-sha256", help="Require an exact local preview match")
+            cmd.add_argument("--review-base", help="Prior sanitized input for a changes-only node review")
+            cmd.add_argument("--review-keep", action="append", default=[], metavar="SYMBOL",
+                             help="Retain all occurrences of this case or symbol and surrounding lines (repeatable)")
             cmd.add_argument("--brief", help="Original assessed brief for initial planning")
             cmd.add_argument("--input", required=True, help="UTF-8 instructions and scoped evidence for the worker")
 
@@ -91,19 +119,25 @@ def output_path(paths, name):
 
 def prepare_context(args, paths):
     initial = args.operation == "plan"
+    preview = args.action in ("preflight", "budget")
+    if args.context_bytes < 0:
+        raise PyramidError("Context budget must be nonnegative")
     policy = None
+    if args.context_profile != "full" and (not args.node or args.operation not in ("work", "review", "advise")):
+        raise PyramidError("Drafts require a node and work, review or advise")
     if initial != bool(args.policy) or (initial and args.node):
         raise PyramidError("Only initial planning takes --policy and requires it; omit --node")
     if initial:
         policy = load_json(Path(args.policy))
         selection = route(policy, "plan")
         memory = pack_context({"role": selection["role"], "operation": "plan", "node": None,
-                               "plan_id": None, "revision": None, "guard": None}, [], args.context_bytes)
+                               "plan_id": None, "revision": None, "guard": None}, [], args.context_bytes, preview=preview)
     else:
         if not paths["plan"].is_file():
             raise PyramidError("A published Pyramid plan is required for this stage")
         with project_lock(paths):
-            selection, memory = active_binding(paths["root"], args.operation, args.node, args.context_bytes)
+            selection, memory = active_binding(paths["root"], args.operation, args.node, args.context_bytes,
+                                               profile=args.context_profile, preview=preview)
     if selection["host"] != args.host:
         raise PyramidError(f"This intent selected {selection['host']}; current host is {args.host}")
     return selection, memory, policy
@@ -112,6 +146,20 @@ def prepare_context(args, paths):
 def run(args):
     paths = project_paths(args.project)
     try:
+        if args.action == "pin":
+            from pyramid_runtime_pin import pin_runtime
+            return pin_runtime(paths["root"], args.directory), 0
+        if args.action == "diagnose":
+            from pyramid_interruptions import diagnose
+            return diagnose(Path(args.input).expanduser().read_text(encoding="utf-8")), 0
+        if args.action == "budget":
+            return budget_report(prepare_context(args, paths)[1], args.context_bytes), 0
+        if args.action == "collect":
+            from pyramid_helper_results import collect
+            return collect(paths, args.host, args.node, args.artifact), 0
+        if args.action == "consent":
+            return save_decision(paths["root"], args.host, load_json(Path(args.preview)),
+                                 args.consent_file, args.decision, args.reference), 0
         if args.action == "confirm":
             output = output_path(paths, args.output)
             brief = Path(args.input).read_text(encoding="utf-8").strip()
@@ -156,12 +204,22 @@ def run(args):
             return policy, 0
         if args.action == "pending-checks":
             checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host)
-            return {"stage_checks": checks}, int(any(c["status"] == "retryable" for c in checks))
+            return {"stage_checks": checks}, int(any("interruption" in c or c["status"] == "retryable" for c in checks))
         if args.action == "context":
             return prepare_context(args, paths)[1], 0
-        output = output_path(paths, args.output)
+        preview = args.action == "preflight"
+        if preview and args.show_prompt and args.context_profile == "full":
+            raise PyramidError("--show-prompt is limited to drafts")
+        output = None if preview else output_path(paths, args.output)
+        if args.review_base is not None and args.context_profile != "full":
+            raise PyramidError("Use a separate review for --review-base and a limited draft")
+        if args.review_base is not None and (args.operation != "review" or not args.node):
+            raise PyramidError("--review-base requires --operation review and --node")
+        if (args.review_base is not None) != bool(args.review_keep):
+            raise PyramidError("Supply --review-base and --review-keep together for a known case")
         selection, memory, policy = prepare_context(args, paths)
         instructions = Path(args.input).expanduser().read_text(encoding="utf-8").strip()
+        base = Path(args.review_base).expanduser().read_text(encoding="utf-8").strip() if args.review_base is not None else None
         if policy and "strategy" in policy:
             brief = Path(args.brief).read_text(encoding="utf-8").strip() if args.brief else instructions
             if canonical_sha256(brief) != policy["strategy"]["brief_sha256"]:
@@ -169,6 +227,10 @@ def run(args):
             if args.brief:
                 instructions = brief + "\n" + instructions
         return dispatch_stage(paths, args.operation, args.node, args.context_bytes, selection, memory,
-                              instructions, output, worker=run_worker, policy=policy), 0
+                              instructions, output, worker=run_worker, policy=policy,
+                              preflight=preview, review_base=base, review_keep=args.review_keep,
+                              recipient=args.recipient, classes=args.data_class, consent_file=args.consent_file,
+                              show_prompt=getattr(args, "show_prompt", False),
+                              expected_prompt=getattr(args, "expected_prompt_sha256", None)), 0
     except OSError as exc:
         raise PyramidError(str(exc)) from exc

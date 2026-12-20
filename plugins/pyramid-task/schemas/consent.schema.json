@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/consent.schema.json",
+  "title": "Local reference to an explicit user decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "scope",
+    "scope_sha256",
+    "prompt_sha256",
+    "decision",
+    "reference"
+  ],
+  "properties": {
+    "schema": {
+      "const": "pyramid-consent-v1"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_sha256",
+        "binding_sha256",
+        "host",
+        "model",
+        "resolved",
+        "role",
+        "operation",
+        "node",
+        "profile",
+        "recipient",
+        "declared_input",
+        "context_sha256"
+      ],
+      "properties": {
+        "project_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "binding_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "host": {
+          "enum": [
+            "codex",
+            "claude"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resolved": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "enum": [
+            "check",
+            "advise",
+            "execute",
+            "plan"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "plan",
+            "work",
+            "review",
+            "audit",
+            "advise",
+            "expand",
+            "replan"
+          ]
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "enum": [
+            "full",
+            "task",
+            "minimal"
+          ]
+        },
+        "recipient": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "declared_input": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "synthetic",
+              "interface",
+              "source",
+              "test-results",
+              "evidence",
+              "other"
+            ]
+          }
+        },
+        "context_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "scope_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "prompt_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "decision": {
+      "enum": [
+        "allow-scope",
+        "allow-prompt",
+        "denied",
+        "revoked"
+      ]
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+    }
+  }
+}
