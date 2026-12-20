@@ -30,7 +30,7 @@
     "visualize": "render|live",
     "models": {
       "catalog": "read",
-      "select": "worker-output",
+      "select": "worker-output", "reselect": "preview|route",
       "confirm": "output",
       "context": "read",
       "preflight": "read",

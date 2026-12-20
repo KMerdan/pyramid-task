@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
+from pyramid_cli_options import add_version, expected_guard
 from pyramid_disclosure import DATA_CLASSES, DECISIONS, PROFILES, save_decision
 from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
@@ -17,8 +18,8 @@ from pyramid_state import canonical_sha256
 def add_commands(sub):
     parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
     actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("catalog", "select", "confirm", "context", "preflight", "consent", "run", "pending-checks",
-                   "collect", "budget", "diagnose", "pin"):
+    for action in ("catalog", "select", "reselect", "confirm", "context", "preflight", "consent", "run",
+                   "pending-checks", "collect", "budget", "diagnose", "pin"):
         cmd = actions.add_parser(action)
         cmd.add_argument("--host", required=True, choices=HOSTS, help="Current coordinating host")
         cmd.add_argument("--project", required=True)
@@ -53,6 +54,17 @@ def add_commands(sub):
             cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
             for role in ROLES:
                 cmd.add_argument("--" + role)
+        if action == "reselect":
+            # --host names the new coordinating host. All four roles are restated.
+            cmd.add_argument("--expected-catalog", required=True, help="Catalog fingerprint shown to the owner")
+            for role in ROLES:
+                cmd.add_argument("--" + role, required=True)
+            cmd.add_argument("--actor", required=True)
+            cmd.add_argument("--reason", required=True, help="Cite the owner's approval of the new selections")
+            mode = cmd.add_mutually_exclusive_group(required=True)
+            mode.add_argument("--preview", action="store_true")
+            mode.add_argument("--apply", action="store_true")
+            add_version(cmd)
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
         if action in ("run", "preflight", "context", "budget"):
@@ -173,13 +185,18 @@ def run(args):
                 raise PyramidError("Installation requires a confirmed Lean scope")
             publish_output(output, policy)
             return policy, 0
-        if args.action in ("select", "catalog"):
+        if args.action in ("select", "catalog", "reselect"):
             menu = model_menu(args.host, available_models(args.host, paths["root"]))
             menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])
             if args.action == "catalog":
                 return menu, 0
             if args.expected_catalog and args.expected_catalog != menu["catalog_sha256"]:
                 raise PyramidError("The displayed model catalog changed; refresh the four-role selection")
+            if args.action == "reselect":
+                from pyramid_model_reselect import reselect_models
+                chosen = select_policy(menu, {r: getattr(args, r) for r in ROLES})
+                return reselect_models(paths["root"], chosen, menu["catalog_sha256"], args.actor, args.reason,
+                                       args.apply, expected_guard(args)), 0
             if args.install_lean and args.lean != "on":
                 raise PyramidError("--install-lean requires --lean on and explicit installation consent")
             output = output_path(paths, args.output)

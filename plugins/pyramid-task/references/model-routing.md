@@ -63,6 +63,23 @@ The default budget for automatic context is 48 KiB of compact UTF-8 JSON. Pyrami
 
 When two background values have the same canonical digest, `value_from` can refer to the zero-based index of an earlier complete value. Preserve both sources. Treat only entries with neither `value` nor `value_from` as omitted. Repeated evidence counts once.
 
+## Change the selections of an active intent
+
+A replan preserves the four selections. Use `models reselect` only when the owner moves an active intent to another host or model, for example to continue a Codex intent in Claude.
+
+1. Work from the new host. Run `models catalog --host HOST --project ROOT` and present the four roles together, as for a new intent. Wait for the owner's choice.
+2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Show the owner `before`, `after` and `orphaned`.
+3. Apply the same command with `--apply`, the previewed `--expected-version` and `--expected-context`, and the owner's approval cited in `--reason`.
+
+| `orphaned` | Effect of the change |
+|---|---|
+| `working` | A claimed task keeps its lease. An output produced under the old selections and not yet submitted needs a new run. |
+| `paused` | The handoff reports plan drift. Review it, then use `resume --accept-stale`. |
+| `awaiting_check` | The next automatic Check runs on the new Check model. |
+| `held_checks` | Recorded Check interruptions stay with the old selections. |
+
+The change is one `plan.models-reselected` event. The revision, contracts, claims, verification, mutation guards and confirmed Lean scope stay as they are. Later receipts bind to the new selections, and the old host can no longer dispatch for this intent. A recorded disclosure decision names the old recipient and model, so ask again before the first send. Earlier events keep their original receipts.
+
 ## Verification boundary
 
 The dispatcher starts a fresh worker on the selected host for each invocation. Codex confirms the effective thread model before the turn; the dispatcher explicitly pins the turn and rejects a reported model reroute. For Claude, selection pins the picker value and its resolved model ID. The fresh catalog, initialized worker and assistant messages must agree with that pin. An unavailable selection, mismatched host, fallback, interrupted turn, or stale guard produces no accepted artifact. A selection alone cannot switch the model generating the open coordinator chat.

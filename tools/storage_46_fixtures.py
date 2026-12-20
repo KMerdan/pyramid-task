@@ -34,7 +34,7 @@ def inventory(*, stock=False):
         expected.pop("checkpoint", None)
         expected.pop("resources", None)
         expected.pop("storage", None)
-        expected["models"] = {k: v for k, v in expected["models"].items() if k not in {"confirm", "preflight", "consent", "collect", "budget", "diagnose", "pin"}}
+        expected["models"] = {k: v for k, v in expected["models"].items() if k not in {"confirm", "preflight", "consent", "collect", "budget", "diagnose", "pin", "reselect"}}
     if set(commands) != set(expected):
         raise ValueError(f"Unmapped or removed commands: {set(commands) ^ set(expected)}")
     for name, effects in expected.items():

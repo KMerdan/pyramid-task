@@ -2,6 +2,10 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.4.0](docs/releases/5.4.0.md) — 2026-12-20
+
+- Move an active intent to another host or to other models with `models reselect`. The owner-approved change is one recorded event and keeps contracts, claims and verification.
+
 ## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20
 
 - Save private working checkpoints and inspect continuations across sessions without changing ownership, graph versions or verification.
