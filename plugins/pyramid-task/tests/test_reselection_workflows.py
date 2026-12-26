@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import jsonschema
@@ -202,6 +203,59 @@ class Workflows(unittest.TestCase):
             self.cli(*self.args(preview=p))
         self.assertEqual(before, self.ledger())
 
+    def direct_audit(self, host="codex"):
+        return self.cli("models", "run", "--host", host, "--operation", "audit", "--node", NODE,
+                        "--input", self.t.input, "--output", self.t.files / "direct.json")
+
+    def test_direct_denial_blocks_pending_checks_and_direct_audits_on_new_host(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
+            self.submit(self.work())
+        preview = self.cli(*self.args())
+        with patch.object(routing.models, "run_worker", side_effect=PyramidError("approval denied")) as host:
+            with self.assertRaisesRegex(PyramidError, "approval denied"):
+                self.direct_audit()
+            host.assert_called_once()
+            self.assertEqual("codex", host.call_args.args[0]["host"])
+        with self.assertRaisesRegex(PyramidError, "expected-preview"):
+            self.cli(*self.args(preview=preview))
+        self.move()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as scan, \
+                patch.object(routing.models, "run_worker", side_effect=answer) as direct:
+            held = self.pending(host="claude")
+            self.assertEqual("waiting", held["status"])
+            with self.assertRaisesRegex(PyramidError, "Check denied"):
+                self.direct_audit("claude")
+            direct.assert_not_called()
+            scan.assert_not_called()
+            ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
+                                 "--approval-reference", "new decision", host="claude")
+            self.assertEqual("ready", ready["status"])
+            scan.assert_called_once()
+            self.assertEqual("claude", scan.call_args.args[0]["host"])
+
+    def test_failed_denial_write_keeps_dispatch_blocked(self):
+        replace = os.replace
+        def fail_hold(src, dst):
+            if str(dst).endswith(".hold.json"):
+                raise PermissionError("cannot save denial")
+            replace(src, dst)
+
+        with patch("os.replace", side_effect=fail_hold), \
+                patch.object(routing.runner, "run_worker", side_effect=PyramidError("approval denied")) as host:
+            first = self.submit(self.work())["stage_checks"][0]
+            host.assert_called_once()
+        self.move()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as host:
+            held = self.pending(host="claude")
+            host.assert_not_called()
+            self.assertEqual(("waiting", "waiting"), (first["status"], held["status"]))
+            ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
+                                 "--approval-reference", "new decision", host="claude")
+            self.assertEqual("ready", ready["status"])
+            host.assert_called_once()
+            self.assertEqual(ready, self.pending(host="claude"))
+            host.assert_called_once()
+
     def test_historical_holds_are_excluded(self):
         folder = self.paths["meta"] / "model-runs/checks"
         write_json(folder / ("0" * 64 + ".hold.json"), routing.runner.interrupted(PyramidError("approval denied"))["interruption"])
@@ -314,11 +368,42 @@ class Workflows(unittest.TestCase):
         r.act("register", dict(RESERVE, task=SIBLING), rid="r2")
         self.assertEqual("current", r.inspect()["status"])
 
+    def restore_same_archive_twice(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
+            self.submit(self.work())
+        archive = self.cli("archive", "--actor", "owner", "--reason", "save route A")["archive_id"]
+        restore = ("restore", "--archive", archive, "--actor", "owner", "--reason", "resume A")
+        self.cli(*restore)
+        with patch.object(routing.runner, "run_worker", side_effect=answer):
+            original = self.pending()
+            self.move()
+            self.assertEqual("ready", self.pending(host="claude")["status"])
+        restored = self.cli(*restore)
+        self.assertTrue(self.cli("validate")["valid"])
+        return original, restored["event"]
+
+    def test_restore_does_not_reactivate_a_cached_check(self):
+        original, restored = self.restore_same_archive_twice()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            fresh = self.pending()
+            provider.assert_called_once()
+            self.assertNotEqual(original["output"], fresh["output"])
+            self.assertEqual(restored["id"], fresh["model_run"]["binding"]["selection_generation"])
+            self.assertEqual(fresh, self.pending())
+            provider.assert_called_once()
+
+    def test_restore_does_not_reactivate_a_verified_receipt(self):
+        original, _ = self.restore_same_archive_twice()
+        with self.assertRaisesRegex(PyramidError, "Missing verified"):
+            self.cli("audit", "--node", NODE, "--actor", "checker", "--result", "pass",
+                     "--evidence", original["output"], "--expected-guard", original["model_run"]["binding"]["guard"])
+
     def test_interrupted_publication_recovers_on_reopen(self):
         args = self.args(preview=self.cli(*self.args()))
         original = self.ledger()
         source = self.t.root
-        for name in ("plan", "marker", "event", "state", "head"):
+        for name in ("before-plan", "before-marker", "before-event", "before-state", "before-head",
+                     "plan", "marker", "event", "state", "head"):
             with self.subTest(boundary=name):
                 self.t.root = shutil.copytree(source, self.t.files / name)
                 self.t.paths = self.paths = project_paths(self.t.root)
@@ -331,6 +416,8 @@ class Workflows(unittest.TestCase):
                 self.assertTrue(self.cli("validate")["valid"])
                 if name != "head":
                     self.assertEqual(original, self.ledger())
+                    self.assertEqual("applied", self.cli(*args)["status"])
+                    self.assertEqual("taken", self.cli("take", "--node", NODE, "--actor", "worker")["status"])
         with self.assertRaises(PyramidError):
             self.cli(*args)
         events = [load_json(path) for path in self.paths["events"].glob("*.json")]
@@ -399,6 +486,32 @@ class Workflows(unittest.TestCase):
         self.assertEqual("pending", result["projection_status"])
         self.assertTrue(self.cli("validate")["valid"])
 
+    def test_event_unreadable_after_head_still_reports_applied(self):
+        args = self.args(preview=self.cli(*self.args()))
+        old = set(self.paths["events"].glob("*.json"))
+        replace, open_file = os.replace, Path.open
+        committed = False
+
+        def publish(src, dst):
+            nonlocal committed
+            replace(src, dst)
+            if dst == self.paths["head"]:
+                committed = True
+
+        def fail_read(path, *a, **kw):
+            if committed and path.parent == self.paths["events"] and path not in old:
+                raise PermissionError("cannot re-read new event")
+            return open_file(path, *a, **kw)
+
+        with patch("os.replace", side_effect=publish), patch.object(Path, "open", fail_read):
+            result = self.cli(*args)
+        self.assertEqual("applied", result["status"])
+        self.assertEqual(load_json(self.paths["head"])["event"]["id"], result["event"]["id"])
+        self.assertTrue(self.cli("validate")["valid"])
+        with self.assertRaisesRegex(PyramidError, "Stale"):
+            self.cli(*args)
+        self.assertEqual(1, len(set(self.paths["events"].glob("*.json")) - old))
+
 
 CRASH = """
 import os, sys
@@ -408,9 +521,11 @@ import pyramid, pyramid_cli_models
 pyramid_cli_models.available_models = lambda host, root: [dict(label=v, value=v) for v in 'abcde']
 replace = os.replace
 def interrupt(src, dst):
-    replace(src, dst)
     path = Path(dst)
     name = 'marker' if path.name.startswith('intent-') else 'event' if path.parent.name == 'events' else path.stem
+    if "before-" + name == sys.argv[2]:
+        os._exit(73)
+    replace(src, dst)
     if name == sys.argv[2]:
         os._exit(73)
 os.replace = interrupt
