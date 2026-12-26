@@ -1,0 +1,329 @@
+"""Model changes across the CLI, automatic Checks, resource registry and publication."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from contextlib import nullcontext
+from unittest.mock import Mock, patch
+
+import test_model_routing as routing
+from test_resources import ResourceCase, RESERVE
+from pyramid_errors import PyramidError
+from pyramid_files import load_json, project_paths, write_json
+from pyramid_state import canonical_sha256
+from pyramid_model_policy import ROLES
+from pyramid_model_receipts import policy_marker
+
+NODE = "RESEARCH-101"
+SIBLING = "CONTRACT-102"
+CODEX = [dict(label=v, value=v) for v in "abcde"]
+CLAUDE = routing.RoutingTests.CLAUDE
+
+
+def answer(binding, prompt, project):
+    artifact = {"schema": "audit-result-v1", "target": binding["node"], "result": "pass",
+                "checks": [{"id": "check", "result": "passed", "evidence": ["fixture"]}],
+                "affected_claims": [binding["node"]], "recommended_action": "advance"}
+    return json.dumps(artifact), {"requested": binding["model"], "effective": binding.get("resolved", binding["model"]),
+                                  "session": "isolated", "turn": "1"}
+
+
+class Workflows(unittest.TestCase):
+    def setUp(self):
+        t = self.t = routing.RoutingTests()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        for edge in t.plan["edges"]:
+            if edge["from"] == SIBLING and edge["to"] == NODE:
+                edge.update({"from": "GATE-290", "type": "validation-requires"})
+        t.create()
+        self.cli = t.cli
+        self.paths = t.paths
+        self.ledger = t.ledger_files
+        self.catalog = patch.object(routing.models, "available_models",
+                                    side_effect=lambda host, root: CLAUDE if host == "claude" else CODEX)
+        self.catalog.start()
+        self.addCleanup(self.catalog.stop)
+
+    def args(self, roles="ebcd", host="codex", actor="owner", reason="approved", preview=None):
+        args = ["models", "reselect", "--host", host, "--actor", actor, "--reason", reason,
+                "--expected-catalog", self.cli("models", "catalog", "--host", host)["catalog_sha256"]]
+        for role, value in zip(ROLES, roles):
+            args.extend(["--" + role, value])
+        if preview is None:
+            return [*args, "--preview"]
+        args.extend(["--apply", "--expected-version", str(preview["graph_version"]),
+                     "--expected-context", preview["context"]["id"]])
+        if "preview_sha256" in preview:
+            args.extend(["--expected-preview", preview["preview_sha256"]])
+        return args
+
+    def change(self, roles="ebcd", host="codex"):
+        preview = self.cli(*self.args(roles, host))
+        return self.cli(*self.args(roles, host, preview=preview))
+
+    def move(self):
+        return self.change(("fable", "opus", "fable", "opus"), "claude")
+
+    def work(self, node=NODE):
+        packet = self.cli("take", "--node", node, "--actor", "worker")["packet"]
+        return self.t.worker(self.t.result(node, packet), "work", node)[0]
+
+    def submit(self, out, node=NODE):
+        return self.cli("update", "--node", node, "--actor", "worker", "--status", "implemented", "--result", out)
+
+    def pending(self, *args, host="codex"):
+        return self.cli("models", "pending-checks", "--host", host, *args)["stage_checks"][0]
+
+    def denied(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("approval denied")) as provider:
+            check = self.submit(self.work())["stage_checks"][0]
+            self.assertEqual("denied", check["interruption"]["category"])
+            self.assertEqual("waiting", self.pending()["status"])
+            provider.assert_called_once()
+            binding, prompt, project = provider.call_args.args
+            self.assertEqual(("codex", "c", NODE, self.t.root), (binding["host"], binding["model"], binding["node"], project))
+            self.assertIn(NODE, prompt)
+
+    def test_denial_survives_unrelated_changes_and_provider_switch(self):
+        self.denied()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            for roles in ("ebcd", "aecd", "abce"):
+                self.change(roles)
+                self.assertEqual("waiting", self.pending()["status"])
+            self.move()
+            held = self.pending("--node", NODE, host="claude")
+            self.assertEqual("waiting", held["status"])
+            provider.assert_not_called()
+            ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
+                                 "--approval-reference", "owner-approval-2", host="claude")
+            self.assertEqual("ready", ready["status"])
+            provider.assert_called_once()
+            binding, prompt, project = provider.call_args.args
+            self.assertEqual(("claude", "claude-fable-5", NODE, self.t.root),
+                             (binding["host"], binding["resolved"], binding["node"], project))
+            self.assertIn(NODE, prompt)
+            self.assertNotIn("owner-approval-2", prompt)
+            self.assertEqual(0, self.cli(*self.args())["orphaned"]["held_checks"])
+
+    def test_legacy_hold_follows_the_same_implementation(self):
+        self.denied()
+        folder = self.paths["meta"] / "model-runs/checks"
+        binding, _ = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
+        hold, = folder.glob("*.hold.json")
+        hold.unlink()
+        write_json(folder / (canonical_sha256(binding) + ".hold.json"),
+                   routing.runner.interrupted(PyramidError("approval denied"))["interruption"])
+        self.change()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            self.assertEqual("waiting", self.pending()["status"])
+            provider.assert_not_called()
+
+    def test_sibling_audit_never_dispatches_denied_check(self):
+        self.denied()
+        self.change()
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            check = self.submit(self.work(SIBLING), SIBLING)["stage_checks"][0]
+            result = self.cli("audit", "--node", SIBLING, "--actor", "checker", "--result", "pass",
+                              "--evidence", check["output"], "--expected-guard", check["model_run"]["binding"]["guard"])
+            self.assertEqual([SIBLING], [call.args[0]["node"] for call in provider.call_args_list])
+            self.assertEqual("waiting", result["stage_checks"][0]["status"])
+
+    def test_preview_is_exact_single_use_and_read_only(self):
+        before = self.ledger()
+        p = self.cli(*self.args())
+        self.assertEqual(p, self.cli(*self.args()))
+        for kwargs in ({"roles": "aecd"}, {"actor": "someone"}, {"reason": "another approval"}):
+            with self.assertRaises(PyramidError):
+                self.cli(*self.args(preview=p, **kwargs))
+            self.assertEqual(before, self.ledger())
+        args = self.args(preview=p)
+        self.assertEqual("applied", self.cli(*args)["status"])
+        after = self.ledger()
+        with self.assertRaises(PyramidError):
+            self.cli(*args)
+        self.assertEqual(after, self.ledger())
+
+    def test_denial_after_preview_invalidates_approval(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
+            self.submit(self.work())
+        p = self.cli(*self.args())
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("approval denied")):
+            self.assertEqual("waiting", self.pending()["status"])
+        before = self.ledger()
+        with self.assertRaises(PyramidError):
+            self.cli(*self.args(preview=p))
+        self.assertEqual(before, self.ledger())
+
+    def test_historical_holds_are_excluded(self):
+        folder = self.paths["meta"] / "model-runs/checks"
+        write_json(folder / ("0" * 64 + ".hold.json"), routing.runner.interrupted(PyramidError("approval denied"))["interruption"])
+        self.assertEqual(0, self.cli(*self.args())["orphaned"]["held_checks"])
+
+    def test_old_receipt_rejected_but_identical_fresh_output_accepted(self):
+        old = self.work()
+        prior = {p: p.read_bytes() for p in self.paths["events"].glob("*.json")}
+        self.move()
+        self.change("abcd")
+        with patch.object(routing.runner, "run_worker", side_effect=answer):
+            with self.assertRaisesRegex(PyramidError, "Missing verified"):
+                self.submit(old)
+            fresh, _ = self.t.worker(load_json(old), "work", NODE)
+            self.assertEqual(old.read_bytes(), fresh.read_bytes())
+            self.assertEqual("task.implemented", self.submit(fresh)["event"]["type"])
+        for path, data in prior.items():
+            self.assertEqual(data, path.read_bytes())
+
+    def test_check_cache_only_reused_within_generation(self):
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            first = self.submit(self.work())["stage_checks"][0]
+            self.assertEqual(first, self.pending())
+            provider.assert_called_once()
+            self.move()
+            self.change("abcd")
+            second = self.pending()
+            self.assertEqual(2, provider.call_count)
+            self.assertNotEqual(first["output"], second["output"])
+            self.assertEqual(second, self.pending())
+            self.assertEqual(2, provider.call_count)
+
+    def test_adapters_receive_fresh_checks_after_round_trip(self):
+        raw, _ = answer(dict(node=NODE, model="c"), "", self.t.root)
+        prompts = []
+        def rpc(method, params, observe=None):
+            if method == "model/list":
+                return {"data": [dict(model="c", displayName="c", hidden=False, isDefault=True)]}
+            if method == "config/read":
+                return {"config": {}}
+            if method == "thread/start":
+                return {"thread": {"id": "s"}, "model": params["model"]}
+            self.assertEqual("turn/start", method)
+            prompts.append(params["input"][0]["text"])
+            observe(dict(method="item/completed", params=dict(threadId="s", turnId="t",
+                         item=dict(type="agentMessage", text=raw))))
+            observe(dict(method="turn/completed", params=dict(threadId="s", turn=dict(id="t", status="completed"))))
+            return {"turn": {"id": "t"}}
+        claude = Mock()
+        model = "claude-fable-5"
+        claude.receive.side_effect = [
+            dict(type="control_response", response=dict(request_id="model-menu", subtype="success",
+                 response=dict(models=[dict(displayName="Fable", value="fable", resolvedModel=model)]))),
+            dict(type="system", subtype="init", session_id="s", model=model),
+            dict(type="assistant", session_id="s", message=dict(model=model, content=[])),
+            dict(type="result", subtype="success", result=raw, session_id="s", uuid="t")]
+        codex = Mock()
+        codex.rpc.side_effect = rpc
+        with patch.object(routing.hosts, "connection", side_effect=lambda host, cwd, model:
+                          nullcontext(codex if host == "codex" else claude)) as conn:
+            self.submit(self.work())
+            self.move()
+            self.assertEqual("ready", self.pending(host="claude")["status"])
+            self.change("abcd")
+            self.assertEqual("ready", self.pending()["status"])
+            self.assertEqual([("codex", self.t.root, "c"), ("claude", self.t.root, "fable"),
+                              ("codex", self.t.root, "c")], [c.args for c in conn.call_args_list])
+            prompts.append(claude.send.call_args.args[0]["message"]["content"])
+            self.assertEqual(3, len(prompts))
+            for prompt in prompts:
+                self.assertIn(NODE, prompt)
+                self.assertIn("Stage context:", prompt)
+
+    def test_inflight_worker_cannot_publish_after_round_trip(self):
+        packet = self.cli("take", "--node", NODE, "--actor", "worker")["packet"]
+        def change_twice():
+            self.move()
+            self.change("abcd")
+        with self.assertRaisesRegex(PyramidError, "context changed"):
+            self.t.worker(self.t.result(NODE, packet), "work", NODE, changed=change_twice)
+
+    def test_consent_scope_expires_after_round_trip(self):
+        self.work()
+        args = ["--host", "codex", "--operation", "work", "--node", NODE, "--input", self.t.input,
+                "--recipient", "host.one", "--data-class", "synthetic", "--context-profile", "minimal"]
+        preview = self.t.files / "preview.json"
+        consent = self.t.files / "consent.json"
+        write_json(preview, self.cli("models", "preflight", *args))
+        self.cli("models", "consent", "--host", "codex", "--preview", preview, "--decision", "allow-scope",
+                 "--reference", "owner", "--consent-file", consent)
+        self.move()
+        self.change("abcd")
+        again = self.cli("models", "preflight", *args, "--consent-file", consent)
+        self.assertEqual("scope-changed", again["disclosure"]["consent"])
+
+    def test_registered_resources_follow_successful_apply_only(self):
+        r = ResourceCase()
+        r.root, r.seq = self.t.root, 0
+        r.held()
+        before = r.inspect()
+        p = self.cli(*self.args())
+        self.assertEqual(before, r.inspect())
+        with self.assertRaises(PyramidError):
+            self.cli(*self.args(preview=dict(p, graph_version=0)))
+        self.assertEqual(before, r.inspect())
+        self.cli(*self.args(preview=p))
+        self.assertEqual("current", r.inspect()["status"])
+        self.assertEqual("held", r.record()["claim"])
+        self.assertEqual("taken", self.cli("take", "--node", NODE, "--actor", "worker")["status"])
+        r.act("register", dict(RESERVE, task=SIBLING), rid="r2")
+        self.assertEqual("current", r.inspect()["status"])
+
+    def test_interrupted_publication_recovers_on_reopen(self):
+        args = self.args(preview=self.cli(*self.args()))
+        original = self.ledger()
+        source = self.t.root
+        for name in ("plan", "marker", "event", "state", "head"):
+            with self.subTest(boundary=name):
+                self.t.root = shutil.copytree(source, self.t.files / name)
+                self.t.paths = self.paths = project_paths(self.t.root)
+                result = subprocess.run([sys.executable, "-B", "-c", CRASH, str(routing.PLUGIN / "scripts"),
+                                         name, *args, "--project", str(self.t.root)], capture_output=True,
+                                        text=True, timeout=15, env=dict(os.environ, PYRAMID_USAGE="off"))
+                self.assertEqual(73, result.returncode, result.stderr)
+                self.assertTrue(self.cli("validate")["valid"])
+                if name != "head":
+                    self.assertEqual(original, self.ledger())
+        with self.assertRaises(PyramidError):
+            self.cli(*args)
+        events = [load_json(path) for path in self.paths["events"].glob("*.json")]
+        self.assertEqual(1, sum(e["type"] == "plan.models-reselected" for e in events))
+
+    def test_permission_failure_rolls_back_without_an_event(self):
+        p = self.cli(*self.args())
+        before = self.ledger()
+        replace = os.replace
+        marker = policy_marker(self.paths, self.t.plan["plan_id"])
+        def fail_marker(src, dst):
+            if dst == marker:
+                raise PermissionError("marker unavailable")
+            replace(src, dst)
+        with patch("os.replace", side_effect=fail_marker), self.assertRaises(PyramidError):
+            self.cli(*self.args(preview=p))
+        self.assertEqual(before, self.ledger())
+        self.assertTrue(self.cli("validate")["valid"])
+
+    def test_projection_failure_reports_already_committed(self):
+        with patch("pyramid_plan_bundle.compile_project", side_effect=OSError("disk full")):
+            result = self.change()
+        self.assertEqual("applied", result["status"])
+        self.assertEqual("pending", result["projection_status"])
+        self.assertTrue(self.cli("validate")["valid"])
+
+
+CRASH = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import pyramid, pyramid_cli_models
+pyramid_cli_models.available_models = lambda host, root: [dict(label=v, value=v) for v in 'abcde']
+replace = os.replace
+def interrupt(src, dst):
+    replace(src, dst)
+    path = Path(dst)
+    name = 'marker' if path.name.startswith('intent-') else 'event' if path.parent.name == 'events' else path.stem
+    if name == sys.argv[2]:
+        os._exit(73)
+os.replace = interrupt
+pyramid.run(pyramid.build_parser().parse_args(sys.argv[3:]))
+"""
