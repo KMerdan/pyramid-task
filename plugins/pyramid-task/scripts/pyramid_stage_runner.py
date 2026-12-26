@@ -4,21 +4,23 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from pyramid_check_holds import describe_holds, hold_path, legacy_routes, matching_holds, record_hold
+from pyramid_check_holds import (WAITING, UnconfirmedCheck, audit_attempt, authorize_retry,
+                                 current_holds, describe_holds)
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
-from pyramid_interruptions import ACTIONS, diagnose
+from pyramid_interruptions import ACTIONS, diagnose, interruption
 from pyramid_model_hosts import run_worker
 from pyramid_model_receipts import verified_run
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_stage_dispatch import active_binding, dispatch_stage
 from pyramid_state import canonical_sha256, require_active
-from pyramid_storage import implementation_frontier, load_project
+from pyramid_storage import load_project
 
 
 @contextmanager
-def check_claim(path):
+def check_claim(paths, plan_id, nid):
     """A process exit releases this claim, including after an interrupted host call."""
+    path = paths["meta"] / "model-runs" / "checks" / (canonical_sha256([plan_id, nid]) + ".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
         try:
@@ -35,6 +37,27 @@ def check_claim(path):
         yield True
 
 
+def direct_check(paths, operation, nid, budget, binding, memory, instructions, output, *,
+                 retry_denied=None, approval_reference=None, **kwargs):
+    """Serialize explicit audits with scans, including the publication of a late refusal."""
+    with check_claim(paths, binding["plan_id"], nid) as claimed:
+        if not claimed:
+            raise PyramidError("A Check is already running for this task")
+        with project_lock(paths):
+            hold, holds = current_holds(paths, binding)
+            info = describe_holds(binding, holds)
+            approval = None
+            if retry_denied is not None or approval_reference is not None:
+                approval = authorize_retry(info, retry_denied, approval_reference)
+            elif set(info["categories"]) & {"denied", "unconfirmed"}:
+                raise PyramidError("Check denied or unconfirmed. Review before authorizing a retry. "
+                                   f"hold_sha256={info['hold_sha256']}")
+        with audit_attempt(paths, hold, binding, memory, budget, retry=bool(approval),
+                           clear=holds if approval else ()):
+            return dispatch_stage(paths, operation, nid, budget, binding, memory, instructions, output,
+                                  retry_approval=approval, **kwargs)
+
+
 def pending_nodes(plan, state, nid):
     return [node["id"] for node in plan["nodes"]
             if (nid is None or node["id"] == nid) and node["selection"] == "primary"
@@ -42,11 +65,25 @@ def pending_nodes(plan, state, nid):
             and state["nodes"][node["id"]]["verification"] == "pending"]
 
 
+def publish_check(paths, binding, candidate, output):
+    """Keep the pending marker until the verified candidate has been published."""
+    try:
+        with project_lock(paths):
+            _, plan, state = load_project(paths["root"])
+            if (plan["plan_id"] != binding["plan_id"]
+                    or state.get("selection_generation") != binding.get("selection_generation")
+                    or not pending_nodes(plan, state, binding["node"])):
+                return False
+            os.replace(candidate, output)
+            return True
+    except (PyramidError, OSError) as exc:
+        raise UnconfirmedCheck(f"Check ran but its candidate could not be saved: {exc}") from exc
+
+
 def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, generation=None,
               retry_denied=None, approval_reference=None):
     folder = paths["meta"] / "model-runs" / "checks"
-    claim_key = canonical_sha256([plan_id, nid])
-    with check_claim(folder / (claim_key + ".lock")) as claimed:
+    with check_claim(paths, plan_id, nid) as claimed:
         if not claimed:
             return {"status": "running"}
         with project_lock(paths):
@@ -65,8 +102,8 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             binding, memory = active_binding(paths["root"], "audit", nid, budget)
             if memory["audit_blockers"]:
                 return {"status": "waiting", "blockers": memory["audit_blockers"]}
-            hold = hold_path(paths, binding, implementation_frontier(paths))
-            holds = matching_holds(hold, binding, legacy_routes(paths, plan_id))
+            hold, holds = current_holds(paths, binding)
+            approval = None
             if retry_denied and not holds:
                 raise PyramidError("No matching denied Check to retry")
             if holds:
@@ -76,16 +113,9 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                     return {"status": "waiting", "blockers": [str(exc)]}
                 categories = set(info["categories"])
                 if retry_denied:
-                    # A targeted retry of a legacy timeout can itself have been denied.
-                    # Require approval for the full set and never override a policy hold.
-                    if not (targeted and categories - {"approval-timeout"} == {"denied"}
-                            and retry_denied == info["hold_sha256"]
-                            and approval_reference and approval_reference.strip()):
-                        raise PyramidError("Retry requires the current denied Check and explicit approval")
-                    # Consume the authorization before sending. Keep a denial on disk
-                    # until success, including on timeout, worker failure or process exit.
-                    record_hold(hold, next(iter(holds.values())))
-                    holds[hold] = load_json(hold)
+                    if not targeted:
+                        raise PyramidError("Retry requires one explicit target")
+                    approval = authorize_retry(info, retry_denied, approval_reference)
                 elif not targeted or categories != {"approval-timeout"}:
                     return {"status": "waiting", "blockers": [ACTIONS[c] for c in sorted(categories)],
                             "interruption": next(iter(holds.values())), "hold_sha256": info["hold_sha256"]}
@@ -111,32 +141,19 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
         with tempfile.TemporaryDirectory(dir=folder) as temporary:
             candidate = Path(temporary) / "candidate.json"
             try:
-                result = dispatch_stage(paths, "audit", nid, budget, binding, memory, instruction, candidate,
-                                        worker=run_worker, retry_approval=(
-                                            {"hold_sha256": retry_denied,
-                                             "reference_sha256": canonical_sha256(approval_reference)}
-                                            if retry_denied else None))
+                with audit_attempt(paths, hold, binding, memory, budget, retry=bool(approval), clear=holds):
+                    result = dispatch_stage(paths, "audit", nid, budget, binding, memory, instruction, candidate,
+                                            worker=run_worker, retry_approval=approval)
+                    if not publish_check(paths, binding, candidate, output):
+                        return {"status": "superseded"}
             except (PyramidError, OSError) as exc:
-                failure = interrupted(exc)
-                if failure["status"] == "waiting" and not retry_denied:
-                    with project_lock(paths):
-                        # A late denial must still protect the same implementation on its new host.
-                        record_hold(hold, failure["interruption"])
-                return failure
-            with project_lock(paths):
-                _, current, state = load_project(paths["root"])
-                if (current["plan_id"] != plan_id or state.get("selection_generation") != generation
-                        or not pending_nodes(current, state, nid)):
-                    return {"status": "superseded"}
-                os.replace(candidate, output)
-                for path in holds:
-                    path.unlink(missing_ok=True)
+                return interrupted(exc)
         return {"status": "ready", "output": str(output), "model_run": result["model_run"]}
 
 
 def interrupted(exc):
-    diagnostic = diagnose(str(exc))
-    if diagnostic["category"] in ("policy", "denied", "approval-timeout", "side-effect", "proof", "disclosure"):
+    diagnostic = interruption("unconfirmed") if isinstance(exc, UnconfirmedCheck) else diagnose(str(exc))
+    if diagnostic["category"] in WAITING:
         return {"status": "waiting", "blockers": [str(exc)], "interruption": diagnostic}
     return {"status": "retryable", "reason": str(exc), "interruption": diagnostic}
 

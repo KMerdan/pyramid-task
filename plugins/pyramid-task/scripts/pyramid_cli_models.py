@@ -3,14 +3,13 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
-from pyramid_check_holds import require_audit_allowed
 from pyramid_cli_options import add_version, expected_guard
 from pyramid_disclosure import DATA_CLASSES, DECISIONS, PROFILES, save_decision
 from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
-from pyramid_stage_runner import pending_checks
+from pyramid_stage_runner import direct_check, pending_checks
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, pack_context
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256
@@ -68,7 +67,7 @@ def add_commands(sub):
                               help="Require --expected-version, --expected-context and --expected-preview")
             cmd.add_argument("--expected-preview", help="Exact preview_sha256 approved by the owner")
             add_version(cmd)
-        if action == "pending-checks":
+        if action in ("pending-checks", "run"):
             cmd.add_argument("--retry-denied", help="Retry one denied --node using its current hold_sha256")
             cmd.add_argument("--approval-reference", help="Owner authorization for this specific retry")
         if action in ("select", "confirm", "run"):
@@ -156,8 +155,6 @@ def prepare_context(args, paths):
         with project_lock(paths):
             selection, memory = active_binding(paths["root"], args.operation, args.node, args.context_bytes,
                                                profile=args.context_profile, preview=preview)
-            if args.action == "run" and args.operation == "audit":
-                require_audit_allowed(paths, selection)
     if selection["host"] != args.host:
         raise PyramidError(f"This intent selected {selection['host']}; current host is {args.host}")
     return selection, memory, policy
@@ -260,11 +257,18 @@ def run(args):
                 raise PyramidError("Intent changed. Supply the assessed --brief or reassess")
             if args.brief:
                 instructions = brief + "\n" + instructions
-        return dispatch_stage(paths, args.operation, args.node, args.context_bytes, selection, memory,
-                              instructions, output, worker=run_worker, policy=policy,
-                              preflight=preview, review_base=base, review_keep=args.review_keep,
-                              recipient=args.recipient, classes=args.data_class, consent_file=args.consent_file,
-                              show_prompt=getattr(args, "show_prompt", False),
-                              expected_prompt=getattr(args, "expected_prompt_sha256", None)), 0
+        dispatch = dispatch_stage
+        retry = {}
+        if not preview and args.operation == "audit":
+            dispatch = direct_check
+            retry = dict(retry_denied=args.retry_denied, approval_reference=args.approval_reference)
+        elif not preview and (args.retry_denied is not None or args.approval_reference is not None):
+            raise PyramidError("Only an audit can retry a denied Check")
+        return dispatch(paths, args.operation, args.node, args.context_bytes, selection, memory,
+                        instructions, output, worker=run_worker, policy=policy,
+                        preflight=preview, review_base=base, review_keep=args.review_keep,
+                        recipient=args.recipient, classes=args.data_class, consent_file=args.consent_file,
+                        show_prompt=getattr(args, "show_prompt", False),
+                        expected_prompt=getattr(args, "expected_prompt_sha256", None), **retry), 0
     except OSError as exc:
         raise PyramidError(str(exc)) from exc

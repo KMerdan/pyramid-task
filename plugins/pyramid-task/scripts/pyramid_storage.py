@@ -163,6 +163,8 @@ def _publish_head(
     state: dict[str, Any],
     event: dict[str, Any],
     event_sha256: str,
+    *,
+    writer=write_json,
 ) -> dict[str, Any]:
     context = context_identity(plan, state)
     head = {
@@ -176,7 +178,7 @@ def _publish_head(
             "previous_sha256": event.get("previous_event_sha256"),
         },
     }
-    write_json(paths["head"], head)
+    writer(paths["head"], head)
     return head
 
 
@@ -185,6 +187,8 @@ def _persist_event(
     plan: dict[str, Any],
     state: dict[str, Any],
     event: dict[str, Any],
+    *,
+    writer=write_json,
 ) -> dict[str, Any]:
     previous_id, previous_sha256 = _previous_event(paths)
     # Proof blobs share the existing event/head publication and archive boundary.
@@ -199,6 +203,9 @@ def _persist_event(
             raise PyramidError(f"Could not publish proof artifacts: {exc}") from exc
         event["after"][field] = copy.deepcopy(record)
         event["payload"]["result" if field == "last_result" else "audit"] = copy.deepcopy(record)
+    # A restored snapshot owns its accepted history, never an earlier live dispatch.
+    if "model_policy" in plan and event["type"] in ("plan.restored", "plan.models-reselected"):
+        state["selection_generation"] = event["id"]
     state["context_id"] = canonical_context_id(plan, state)
     context = context_identity(plan, state)
     event.update(
@@ -212,9 +219,9 @@ def _persist_event(
     )
     paths["events"].mkdir(parents=True, exist_ok=True)
     event_path = paths["events"] / f"{event['id']}.json"
-    write_json(event_path, event)
-    write_json(paths["state"], state)
-    _publish_head(paths, plan, state, event, _file_sha256(event_path))
+    writer(event_path, event)
+    writer(paths["state"], state)
+    _publish_head(paths, plan, state, event, _file_sha256(event_path), writer=writer)
     return event
 
 
@@ -342,6 +349,7 @@ def commit_event(
     payload: dict[str, Any] | None = None,
     clock=utc_now,
     event_id=_event_id,
+    writer=write_json,
 ) -> dict[str, Any]:
     state["graph_version"] += 1
     state["updated_at"] = clock()
@@ -358,4 +366,4 @@ def commit_event(
         "after": after,
         "payload": payload or {},
     }
-    return _persist_event(paths, plan, state, event)
+    return _persist_event(paths, plan, state, event, writer=writer)

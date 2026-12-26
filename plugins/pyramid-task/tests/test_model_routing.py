@@ -634,9 +634,10 @@ class RoutingTests(unittest.TestCase):
         chronicle, = self.cli("history")["chronicles"]
         self.assertEqual(1, sum(point.startswith("plan.models-reselected at graph version")
                                 for point in chronicle["turning_points"]))
-        self.cli("restore", "--archive", archived["archive_id"], "--actor", "owner", "--reason", "restore")
+        restored = self.cli("restore", "--archive", archived["archive_id"], "--actor", "owner", "--reason", "restore")
         self.assertEqual(self.CHOSEN, load_json(self.paths["plan"])["model_policy"])
-        self.assertEqual(applied["event"]["id"], load_json(self.paths["state"])["selection_generation"])
+        self.assertEqual(restored["event"]["id"], load_json(self.paths["state"])["selection_generation"])
+        self.assertNotEqual(applied["event"]["id"], restored["event"]["id"])
         self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
         self.assertEqual("healthy", self.cli("doctor")["status"])
 

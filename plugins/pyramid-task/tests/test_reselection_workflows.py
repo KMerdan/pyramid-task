@@ -149,6 +149,28 @@ class Workflows(unittest.TestCase):
             self.assertEqual("waiting", self.pending()["status"])
             provider.assert_not_called()
 
+    def test_restore_preserves_legacy_hold_under_the_pre_archive_guard(self):
+        self.denied()
+        folder = self.paths["meta"] / "model-runs/checks"
+        binding, _ = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
+        hold, = folder.glob("*.hold.json")
+        hold.unlink()
+        legacy = folder / (canonical_sha256(binding) + ".hold.json")
+        write_json(legacy, routing.runner.interrupted(PyramidError("approval denied"))["interruption"])
+        self.move()
+        archive = self.cli("archive", "--actor", "owner", "--reason", "save")["archive_id"]
+        self.cli("restore", "--archive", archive, "--actor", "owner", "--reason", "restore")
+        self.assertEqual(1, self.cli(*self.args())["orphaned"]["held_checks"])
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            held = self.pending(host="claude")
+            self.assertEqual("waiting", held["status"])
+            provider.assert_not_called()
+            ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
+                                 "--approval-reference", "owner", host="claude")
+            self.assertEqual("ready", ready["status"])
+            self.assertFalse(legacy.exists())
+            provider.assert_called_once()
+
     def test_legacy_timeout_replaced_by_denial_can_be_authorized(self):
         with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
             self.submit(self.work())
@@ -203,9 +225,99 @@ class Workflows(unittest.TestCase):
             self.cli(*self.args(preview=p))
         self.assertEqual(before, self.ledger())
 
-    def direct_audit(self, host="codex"):
+    def direct_audit(self, host="codex", *extra):
         return self.cli("models", "run", "--host", host, "--operation", "audit", "--node", NODE,
-                        "--input", self.t.input, "--output", self.t.files / "direct.json")
+                        "--input", self.t.input, "--output", self.t.files / "direct.json", *extra)
+
+    def test_direct_retry_requires_current_authorization_and_excludes_other_workers(self):
+        self.denied()
+        token = self.pending()["hold_sha256"]
+
+        def attempt(binding, prompt, project):
+            self.assertEqual("running", self.pending()["status"])
+            self.assertNotIn("private-approval", prompt)
+            return answer(binding, prompt, project)
+
+        with patch.object(routing.runner, "run_worker") as scan, \
+                patch.object(routing.models, "run_worker", side_effect=attempt) as direct:
+            for flags in (("--retry-denied", token), ("--approval-reference", "ref"),
+                          ("--retry-denied", "0" * 64, "--approval-reference", "ref")):
+                with self.assertRaisesRegex(PyramidError, "explicit approval"):
+                    self.direct_audit("codex", *flags)
+            direct.assert_not_called()
+            result = self.direct_audit("codex", "--retry-denied", token, "--approval-reference", "private-approval")
+            self.assertEqual(token, result["model_run"]["retry_approval"]["hold_sha256"])
+            self.assertEqual([], self.cli(*self.args())["holds"])
+            direct.assert_called_once()
+            scan.assert_not_called()
+
+    def test_direct_worker_exit_requires_new_approval(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
+            self.submit(self.work())
+        crash = """
+import sys, os
+sys.path.insert(0, sys.argv[1])
+import pyramid, pyramid_cli_models
+pyramid_cli_models.run_worker = lambda *args: os._exit(74)
+pyramid.run(pyramid.build_parser().parse_args(sys.argv[2:]))
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", crash, str(routing.PLUGIN / "scripts"),
+                                 "models", "run", "--host", "codex", "--operation", "audit", "--node", NODE,
+                                 "--input", self.t.input, "--output", self.t.files / "direct.json",
+                                 "--project", self.t.root], capture_output=True, text=True, timeout=15,
+                                env=dict(os.environ, PYRAMID_USAGE="off"))
+        self.assertEqual(74, result.returncode, result.stderr)
+        self.assertEqual(["unconfirmed"], self.cli(*self.args())["holds"][0]["categories"])
+        self.move()
+        with patch.object(routing.runner, "run_worker") as scan:
+            held = self.pending("--node", NODE, host="claude")
+            self.assertEqual("unconfirmed", held["interruption"]["category"])
+            jsonschema.validate(held["interruption"], load_json(routing.PLUGIN / "schemas/interruption.schema.json"))
+            scan.assert_not_called()
+
+    def test_unwritable_pending_record_prevents_both_dispatches(self):
+        out = self.work()
+        with patch("pyramid_check_holds.record_hold", side_effect=PermissionError("read only")), \
+                patch.object(routing.models, "run_worker") as direct, patch.object(routing.runner, "run_worker") as scan:
+            self.assertEqual("waiting", self.submit(out)["stage_checks"][0]["status"])
+            with self.assertRaisesRegex(PyramidError, "Check not sent"):
+                self.direct_audit()
+            direct.assert_not_called()
+            scan.assert_not_called()
+
+    def test_interrupted_cleanup_cannot_restore_spent_retry_token(self):
+        self.denied()
+        flags = ("--node", NODE, "--retry-denied", self.pending()["hold_sha256"], "--approval-reference", "ref")
+        unlink = Path.unlink
+        def fail_previous(path, *args, **kwargs):
+            if path.name.endswith(".hold.json"):
+                raise PermissionError("hold still locked")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as host:
+            with patch.object(Path, "unlink", fail_previous):
+                self.assertEqual("waiting", self.pending(*flags)["status"])
+            with self.assertRaisesRegex(PyramidError, "explicit approval"):
+                self.pending(*flags)
+            self.assertEqual("waiting", self.pending()["status"])
+            host.assert_called_once()
+
+    def test_failed_candidate_publication_does_not_trigger_another_send(self):
+        self.denied()
+        token = self.pending()["hold_sha256"]
+        replace = os.replace
+
+        def fail_candidate(src, dst):
+            if Path(src).name == "candidate.json":
+                raise PermissionError("cannot publish Check")
+            replace(src, dst)
+
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as host:
+            with patch("os.replace", side_effect=fail_candidate):
+                result = self.pending("--node", NODE, "--retry-denied", token, "--approval-reference", "ref")
+            self.assertEqual("waiting", result["status"])
+            self.assertEqual("waiting", self.pending()["status"])
+            host.assert_called_once()
 
     def test_direct_denial_blocks_pending_checks_and_direct_audits_on_new_host(self):
         with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
@@ -397,6 +509,29 @@ class Workflows(unittest.TestCase):
         with self.assertRaisesRegex(PyramidError, "Missing verified"):
             self.cli("audit", "--node", NODE, "--actor", "checker", "--result", "pass",
                      "--evidence", original["output"], "--expected-guard", original["model_run"]["binding"]["guard"])
+
+    def test_restore_preserves_denial_and_invalidates_retry_and_consent(self):
+        self.denied()
+        archive = self.cli("archive", "--actor", "owner", "--reason", "save hold")["archive_id"]
+        restore = ("restore", "--archive", archive, "--actor", "owner", "--reason", "resume")
+        self.cli(*restore)
+        consent = self.t.files / "consent.json"
+        preview = self.t.files / "preview.json"
+        args = ("--host", "codex", "--operation", "audit", "--node", NODE, "--input", self.t.input,
+                "--recipient", "fixture", "--data-class", "synthetic")
+        write_json(preview, self.cli("models", "preflight", *args))
+        self.cli("models", "consent", "--host", "codex", "--preview", preview, "--decision", "allow-prompt",
+                 "--reference", "owner", "--consent-file", consent)
+        with patch.object(routing.runner, "run_worker") as host:
+            token = self.pending()["hold_sha256"]
+            self.move()
+            self.cli(*restore)
+            self.assertEqual("denied", self.pending()["interruption"]["category"])
+            with self.assertRaisesRegex(PyramidError, "explicit approval"):
+                self.pending("--node", NODE, "--retry-denied", token, "--approval-reference", "expired")
+            host.assert_not_called()
+        again = self.cli("models", "preflight", *args, "--consent-file", consent)
+        self.assertEqual("scope-changed", again["disclosure"]["consent"])
 
     def test_interrupted_publication_recovers_on_reopen(self):
         args = self.args(preview=self.cli(*self.args()))
