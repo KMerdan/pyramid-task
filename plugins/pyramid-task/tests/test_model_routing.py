@@ -466,9 +466,10 @@ class RoutingTests(unittest.TestCase):
     def reselect(self, *extra, roles=("fable", "opus", "fable", "opus"), reason="The owner approved the move",
                  catalog=None):
         with patch.object(models, "available_models", return_value=copy.deepcopy(self.CLAUDE)):
-            shown = catalog or self.cli("models", "catalog", "--host", "claude")["catalog_sha256"]
+            if catalog is None:
+                catalog = self.cli("models", "catalog", "--host", "claude")["catalog_sha256"]
             chosen = [flag for role, value in zip(ROLES, roles) for flag in ("--" + role, value)]
-            return self.cli("models", "reselect", "--host", "claude", "--expected-catalog", shown, *chosen,
+            return self.cli("models", "reselect", "--host", "claude", "--expected-catalog", catalog, *chosen,
                             "--actor", "owner", "--reason", reason, *extra)
 
     def result(self, nid, packet):
@@ -477,26 +478,57 @@ class RoutingTests(unittest.TestCase):
                 "acceptance_evidence": [{"criterion": c["id"], "result": "passed", "reference": "case log"}
                                         for c in packet["acceptance_criteria"]]}
 
+    def ledger_files(self):
+        meta = self.paths["meta"]
+        return {p.relative_to(meta): p.read_bytes() for p in meta.rglob("*") if p.is_file()}
+
+    def test_reselection_requires_both_preview_guards_on_apply(self):
+        self.create()
+        before = self.ledger_files()
+        preview = self.reselect("--preview")
+        version = ("--expected-version", preview["graph_version"])
+        context = ("--expected-context", preview["context"]["id"])
+        for guards in ((), version, context, (*version, "--expected-context", ""),
+                       (*version, "--expected-context", "  ")):
+            with self.subTest(guards=guards):
+                with self.assertRaisesRegex(PyramidError, "--expected-version.*--expected-context"):
+                    self.reselect("--apply", *guards, catalog=preview["catalog_sha256"])
+                self.assertEqual(before, self.ledger_files())
+
+    def test_reselection_rejects_blank_catalog_on_preview_and_apply(self):
+        self.create()
+        before = self.ledger_files()
+        preview = self.reselect("--preview")
+        apply = ("--apply", "--expected-version", preview["graph_version"],
+                 "--expected-context", preview["context"]["id"])
+        for mode in (("--preview",), apply):
+            for catalog in ("", "  "):
+                with self.subTest(mode=mode, catalog=catalog):
+                    with self.assertRaisesRegex(PyramidError, "--expected-catalog"):
+                        self.reselect(*mode, catalog=catalog)
+                    self.assertEqual(before, self.ledger_files())
+
     def test_reselection_is_one_guarded_owner_transaction(self):
         self.create()
-        canonical = ("plan", "state", "head")
-        untouched = {name: self.paths[name].read_bytes() for name in canonical}
+        untouched = self.ledger_files()
         preview = self.reselect("--preview")
         self.assertEqual(("preview", self.policy, self.CHOSEN, []),
                          (preview["status"], preview["before"], preview["after"], preview["carried"]))
         self.assertEqual({"working": [], "paused": [], "awaiting_check": [], "held_checks": 0}, preview["orphaned"])
-        for pattern, extra, options in (
-                ("catalog changed", ["--apply"], {"catalog": "0" * 64}),
-                ("Stale graph version", ["--apply", "--expected-version", preview["graph_version"] + 1], {}),
-                ("Stale context", ["--apply", "--expected-context", "CTX-" + "0" * 32], {}),
-                ("owner's approval", ["--apply"], {"reason": " "}),
-                ("current host catalog", ["--apply"], {"roles": ("fable", "opus", "fable", "sonnet")})):
+        version, context = preview["graph_version"], preview["context"]["id"]
+        for pattern, expected_version, expected_context, options in (
+                ("catalog changed", version, context, {"catalog": "0" * 64}),
+                ("Stale graph version", version + 1, context, {}),
+                ("Stale context", version, "CTX-" + "0" * 32, {}),
+                ("owner's approval", version, context, {"reason": " "}),
+                ("current host catalog", version, context, {"roles": ("fable", "opus", "fable", "sonnet")})):
             with self.assertRaisesRegex(PyramidError, pattern):
-                self.reselect(*extra, **options)
-        self.assertEqual(untouched, {name: self.paths[name].read_bytes() for name in canonical})
+                self.reselect("--apply", "--expected-version", expected_version,
+                              "--expected-context", expected_context, **options)
+            self.assertEqual(untouched, self.ledger_files())
         earlier = load_json(self.paths["state"])
-        applied = self.reselect("--apply", "--expected-version", preview["graph_version"],
-                                "--expected-context", preview["context"]["id"])
+        applied = self.reselect("--apply", "--expected-version", version, "--expected-context", context,
+                                catalog=preview["catalog_sha256"])
         plan, state, event = load_json(self.paths["plan"]), load_json(self.paths["state"]), applied["event"]
         self.assertEqual(self.CHOSEN, plan["model_policy"])
         self.assertEqual(dict(self.plan, model_policy=self.CHOSEN), plan)
@@ -511,7 +543,8 @@ class RoutingTests(unittest.TestCase):
             jsonschema.validate(value, load_json(PLUGIN / "schemas" / (name + ".schema.json")))
         self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
         with self.assertRaisesRegex(PyramidError, "already uses"):
-            self.reselect("--apply")
+            self.reselect("--apply", "--expected-version", state["graph_version"],
+                          "--expected-context", state["context_id"])
         # A replan still preserves the selections, now the new ones.
         self.assertEqual(self.CHOSEN, prepare_replan(plan, self.plan)[0]["model_policy"])
         with self.assertRaisesRegex(PyramidError, "preserve"):
@@ -547,7 +580,9 @@ class RoutingTests(unittest.TestCase):
         old = load_json(self.paths["state"])["model_policy_sha256"]
         preview = self.reselect("--preview")
         self.assertEqual(([second], [first]), (preview["orphaned"]["working"], preview["orphaned"]["awaiting_check"]))
-        self.assertEqual(preview["orphaned"], self.reselect("--apply")["orphaned"])
+        applied = self.reselect("--apply", "--expected-version", preview["graph_version"],
+                                "--expected-context", preview["context"]["id"], catalog=preview["catalog_sha256"])
+        self.assertEqual(preview["orphaned"], applied["orphaned"])
 
         with patch.object(models, "run_worker") as host, self.assertRaisesRegex(PyramidError, "current host"):
             self.worker(unsent, "work", second)

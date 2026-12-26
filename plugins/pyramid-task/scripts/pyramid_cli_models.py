@@ -63,7 +63,8 @@ def add_commands(sub):
             cmd.add_argument("--reason", required=True, help="Cite the owner's approval of the new selections")
             mode = cmd.add_mutually_exclusive_group(required=True)
             mode.add_argument("--preview", action="store_true")
-            mode.add_argument("--apply", action="store_true")
+            mode.add_argument("--apply", action="store_true",
+                              help="Require --expected-version and --expected-context from the preview")
             add_version(cmd)
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
@@ -185,6 +186,12 @@ def run(args):
                 raise PyramidError("Installation requires a confirmed Lean scope")
             publish_output(output, policy)
             return policy, 0
+        if args.action == "reselect":
+            if not args.expected_catalog.strip():
+                raise PyramidError("models reselect requires a nonempty --expected-catalog from models catalog")
+            if args.apply and (args.expected_version is None or not (args.expected_context or "").strip()):
+                raise PyramidError("models reselect --apply requires --expected-version and --expected-context "
+                                   "from the preview")
         if args.action in ("select", "catalog", "reselect"):
             menu = model_menu(args.host, available_models(args.host, paths["root"]))
             menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])

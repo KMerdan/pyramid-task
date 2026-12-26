@@ -69,7 +69,7 @@ A replan preserves the four selections. Use `models reselect` only when the owne
 
 1. Work from the new host. Run `models catalog --host HOST --project ROOT` and present the four roles together, as for a new intent. Wait for the owner's choice.
 2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Show the owner `before`, `after` and `orphaned`.
-3. Apply the same command with `--apply`, the previewed `--expected-version` and `--expected-context`, and the owner's approval cited in `--reason`.
+3. Replace `--preview` with `--apply`. Pass the preview's `graph_version` as `--expected-version` and `context.id` as `--expected-context`. Both are required. Keep the same nonempty `--expected-catalog` and cite the owner's approval in `--reason`. If the catalog or project changed, refresh the catalog and review a new preview.
 
 | `orphaned` | Effect of the change |
 |---|---|
