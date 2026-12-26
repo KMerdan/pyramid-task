@@ -8,6 +8,7 @@ import copy
 from pathlib import Path
 from typing import Any
 from pyramid_errors import PyramidError
+from pyramid_files import recover_reselection
 from pyramid_files import (UNSUPPORTED_LEGACY_PROJECT, _event_id, _file_sha256,
     load_json, write_json, project_paths, utc_now)
 from pyramid_assurance_contracts import validate_project_manifest, validate_baseline, validate_assurance
@@ -310,6 +311,7 @@ def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
 
 def load_project(project: str | Path, check: bool = True) -> tuple[dict[str, Path], dict[str, Any], dict[str, Any]]:
     paths = project_paths(project)
+    recover_reselection(paths)
     if (paths["meta"] / "local-v1/switch.json").exists():
         raise PyramidError("Interrupted storage transaction. Run storage recover first")
     plan = load_json(paths["plan"])

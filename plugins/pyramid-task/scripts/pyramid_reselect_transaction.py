@@ -1,0 +1,120 @@
+"""Recover a single route publication. The atomic head replacement commits it."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+from contextlib import contextmanager
+
+from pyramid_errors import PyramidError
+from pyramid_files import _file_sha256, load_json
+from pyramid_local import durable, sync_dir
+from pyramid_model_receipts import policy_marker
+from pyramid_resources import finish_reselection, prepare_reselection
+
+SCHEMA = "pyramid-reselection-undo-v1"
+
+
+def _require(condition):
+    if not condition:
+        raise PyramidError("Inconsistent model reselection journal. Preserve the project for recovery.")
+
+
+def _read(path):
+    _require(path.resolve() == path)
+    return path.read_bytes().decode("utf-8") if path.exists() else None
+
+
+def _restore(path, original):
+    if _read(path) == original:
+        return
+    if original is None:
+        path.unlink()
+    else:
+        fd, name = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(original.encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name, path)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+    sync_dir(path.parent)
+
+
+def _discard(path):
+    path.unlink()
+    sync_dir(path.parent)
+
+
+def recover_locked(paths):
+    """Never replay a journal over an unrelated head or remove a historical event."""
+    journal = paths["reselection"]
+    _require(journal.resolve() == journal)
+    undo = load_json(journal)
+    digest = undo.pop("sha256", None)
+    _require(undo.get("schema") == SCHEMA and digest == _digest(undo))
+    eid = undo["event_id"]
+    _require(re.fullmatch(r"EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}", eid))
+    event = paths["events"] / (eid + ".json")
+    _require(event.resolve() == event)
+    head = load_json(paths["head"])
+    if head["event"]["id"] == eid:
+        _require(head["event"]["sha256"] == _file_sha256(event))
+        result = finish_reselection(paths, undo["resources"])
+        _discard(journal)
+        return result
+
+    _require(_file_sha256(paths["head"]) == undo["head_sha256"])
+    for name in ("plan", "state"):
+        _require(hashlib.sha256(undo[name].encode()).hexdigest() == head["files"][name])
+    plan = json.loads(undo["plan"])
+    marker = policy_marker(paths, plan["plan_id"])
+    if event.exists():
+        record = load_json(event)
+        _require(record["id"] == eid and record["type"] == "plan.models-reselected"
+                 and record["previous_event_id"] == head["event"]["id"]
+                 and record["graph_version"] == head["context"]["graph_version"] + 1)
+        event.unlink()
+        sync_dir(event.parent)
+    _restore(paths["state"], undo["state"])
+    _restore(marker, undo["marker"])
+    _restore(paths["plan"], undo["plan"])
+    _discard(journal)
+    return None
+
+
+def _digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+@contextmanager
+def publication(paths, plan_id, event_id):
+    """Caller holds the project lock. Recovery is idempotent even if interrupted."""
+    marker = policy_marker(paths, plan_id)
+    journal = paths["reselection"]
+    _require(journal.resolve() == journal and not journal.exists())
+    _require(not (paths["events"] / (event_id + ".json")).exists())
+    undo = dict(schema=SCHEMA, event_id=event_id, head_sha256=_file_sha256(paths["head"]),
+                plan=_read(paths["plan"]), state=_read(paths["state"]), marker=_read(marker))
+    undo["resources"] = prepare_reselection(paths)
+    durable(journal, {**undo, "sha256": _digest(undo)})
+    status = {}
+    try:
+        yield status
+    except Exception:
+        result = recover_locked(paths)
+        if result is None:
+            raise
+        status.update(result)
+    else:
+        try:
+            status.update(finish_reselection(paths, undo["resources"]))
+            _discard(journal)
+        except (OSError, PyramidError) as exc:
+            # Keep the journal until the next reader completes the same release.
+            status.update(recovery_status="pending", recovery_error=str(exc))

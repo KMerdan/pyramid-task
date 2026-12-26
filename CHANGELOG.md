@@ -4,7 +4,7 @@ All notable changes follow semantic versioning. Serialized task graph and state 
 
 ## [5.4.0](docs/releases/5.4.0.md) — 2026-12-20
 
-- Move an active intent to another host or to other models with `models reselect`. The owner-approved change is one recorded event and keeps contracts, claims and verification.
+- Move an active intent to another host or to other models with `models reselect`. Approval covers the exact preview. The switch preserves denied Checks and resource claims, retires old receipts and recovers interrupted writes.
 
 ## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20
 

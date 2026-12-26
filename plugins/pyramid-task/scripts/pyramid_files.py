@@ -90,6 +90,7 @@ def project_paths(project: str | Path) -> dict[str, Path]:
         "history": meta / "history",
         "history_index": meta / "history" / "index.json",
         "lock": meta / "lock",
+        "reselection": meta / "model-runs/reselection.pending.json",
         "docs": root / "docs" / "tasks",
         "html": meta / "pyramid.html",
     }
@@ -121,10 +122,20 @@ def project_lock(paths: dict[str, Path], *, recovery=False):
                 if (paths["meta"] / "local-v1/switch.json").exists():
                     raise PyramidError("Incomplete storage transaction. Run storage recover")
                 require_supported_project(paths)
+                if paths["reselection"].exists():
+                    from pyramid_reselect_transaction import recover_locked
+                    recover_locked(paths)
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def recover_reselection(paths):
+    """A reader seeing a pending write waits for its writer or recovers on lock acquisition."""
+    if paths["reselection"].exists():
+        with project_lock(paths):
+            pass
 
 
 def write_projection_text(path: Path, content: str) -> bool:

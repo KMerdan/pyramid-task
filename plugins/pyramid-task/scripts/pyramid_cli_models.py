@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
+from pyramid_check_holds import require_audit_allowed
 from pyramid_cli_options import add_version, expected_guard
 from pyramid_disclosure import DATA_CLASSES, DECISIONS, PROFILES, save_decision
 from pyramid_strategy import CHOICES, assess, confirm
@@ -64,8 +65,12 @@ def add_commands(sub):
             mode = cmd.add_mutually_exclusive_group(required=True)
             mode.add_argument("--preview", action="store_true")
             mode.add_argument("--apply", action="store_true",
-                              help="Require --expected-version and --expected-context from the preview")
+                              help="Require --expected-version, --expected-context and --expected-preview")
+            cmd.add_argument("--expected-preview", help="Exact preview_sha256 approved by the owner")
             add_version(cmd)
+        if action == "pending-checks":
+            cmd.add_argument("--retry-denied", help="Retry one denied --node using its current hold_sha256")
+            cmd.add_argument("--approval-reference", help="Owner authorization for this specific retry")
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
         if action in ("run", "preflight", "context", "budget"):
@@ -151,6 +156,8 @@ def prepare_context(args, paths):
         with project_lock(paths):
             selection, memory = active_binding(paths["root"], args.operation, args.node, args.context_bytes,
                                                profile=args.context_profile, preview=preview)
+            if args.action == "run" and args.operation == "audit":
+                require_audit_allowed(paths, selection)
     if selection["host"] != args.host:
         raise PyramidError(f"This intent selected {selection['host']}; current host is {args.host}")
     return selection, memory, policy
@@ -192,6 +199,8 @@ def run(args):
             if args.apply and (args.expected_version is None or not (args.expected_context or "").strip()):
                 raise PyramidError("models reselect --apply requires --expected-version and --expected-context "
                                    "from the preview")
+            if args.apply and not (args.expected_preview or "").strip():
+                raise PyramidError("models reselect --apply requires --expected-preview from the approved preview")
         if args.action in ("select", "catalog", "reselect"):
             menu = model_menu(args.host, available_models(args.host, paths["root"]))
             menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])
@@ -203,7 +212,7 @@ def run(args):
                 from pyramid_model_reselect import reselect_models
                 chosen = select_policy(menu, {r: getattr(args, r) for r in ROLES})
                 return reselect_models(paths["root"], chosen, menu["catalog_sha256"], args.actor, args.reason,
-                                       args.apply, expected_guard(args)), 0
+                                       args.apply, expected_guard(args), expected_preview=args.expected_preview), 0
             if args.install_lean and args.lean != "on":
                 raise PyramidError("--install-lean requires --lean on and explicit installation consent")
             output = output_path(paths, args.output)
@@ -227,7 +236,8 @@ def run(args):
             publish_output(output, policy)
             return policy, 0
         if args.action == "pending-checks":
-            checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host)
+            checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host,
+                                    retry_denied=args.retry_denied, approval_reference=args.approval_reference)
             return {"stage_checks": checks}, int(any("interruption" in c or c["status"] == "retryable" for c in checks))
         if args.action == "context":
             return prepare_context(args, paths)[1], 0

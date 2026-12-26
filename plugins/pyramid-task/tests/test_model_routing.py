@@ -482,7 +482,7 @@ class RoutingTests(unittest.TestCase):
         meta = self.paths["meta"]
         return {p.relative_to(meta): p.read_bytes() for p in meta.rglob("*") if p.is_file()}
 
-    def test_reselection_requires_both_preview_guards_on_apply(self):
+    def test_reselection_requires_all_preview_guards_on_apply(self):
         self.create()
         before = self.ledger_files()
         preview = self.reselect("--preview")
@@ -494,6 +494,10 @@ class RoutingTests(unittest.TestCase):
                 with self.assertRaisesRegex(PyramidError, "--expected-version.*--expected-context"):
                     self.reselect("--apply", *guards, catalog=preview["catalog_sha256"])
                 self.assertEqual(before, self.ledger_files())
+        for digest in ((), ("--expected-preview", " "), ("--expected-preview", "0" * 64)):
+            with self.subTest(digest=digest), self.assertRaisesRegex(PyramidError, "--expected-preview"):
+                self.reselect("--apply", *version, *context, *digest, catalog=preview["catalog_sha256"])
+            self.assertEqual(before, self.ledger_files())
 
     def test_reselection_rejects_blank_catalog_on_preview_and_apply(self):
         self.create()
@@ -524,11 +528,12 @@ class RoutingTests(unittest.TestCase):
                 ("current host catalog", version, context, {"roles": ("fable", "opus", "fable", "sonnet")})):
             with self.assertRaisesRegex(PyramidError, pattern):
                 self.reselect("--apply", "--expected-version", expected_version,
-                              "--expected-context", expected_context, **options)
+                              "--expected-context", expected_context, "--expected-preview", preview["preview_sha256"],
+                              **options)
             self.assertEqual(untouched, self.ledger_files())
         earlier = load_json(self.paths["state"])
         applied = self.reselect("--apply", "--expected-version", version, "--expected-context", context,
-                                catalog=preview["catalog_sha256"])
+                                "--expected-preview", preview["preview_sha256"], catalog=preview["catalog_sha256"])
         plan, state, event = load_json(self.paths["plan"]), load_json(self.paths["state"]), applied["event"]
         self.assertEqual(self.CHOSEN, plan["model_policy"])
         self.assertEqual(dict(self.plan, model_policy=self.CHOSEN), plan)
@@ -539,12 +544,14 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual({"model_policy_sha256": earlier["model_policy_sha256"], **self.policy}, event["before"])
         self.assertEqual({"model_policy_sha256": state["model_policy_sha256"], **self.CHOSEN}, event["after"])
         self.assertEqual(preview["catalog_sha256"], event["payload"]["catalog_sha256"])
+        self.assertEqual(preview["preview_sha256"], event["payload"]["preview_sha256"])
+        self.assertEqual(event["id"], state["selection_generation"])
         for name, value in (("event", event), ("plan", plan), ("state", state)):
             jsonschema.validate(value, load_json(PLUGIN / "schemas" / (name + ".schema.json")))
         self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
         with self.assertRaisesRegex(PyramidError, "already uses"):
             self.reselect("--apply", "--expected-version", state["graph_version"],
-                          "--expected-context", state["context_id"])
+                          "--expected-context", state["context_id"], "--expected-preview", preview["preview_sha256"])
         # A replan still preserves the selections, now the new ones.
         self.assertEqual(self.CHOSEN, prepare_replan(plan, self.plan)[0]["model_policy"])
         with self.assertRaisesRegex(PyramidError, "preserve"):
@@ -581,7 +588,8 @@ class RoutingTests(unittest.TestCase):
         preview = self.reselect("--preview")
         self.assertEqual(([second], [first]), (preview["orphaned"]["working"], preview["orphaned"]["awaiting_check"]))
         applied = self.reselect("--apply", "--expected-version", preview["graph_version"],
-                                "--expected-context", preview["context"]["id"], catalog=preview["catalog_sha256"])
+                                "--expected-context", preview["context"]["id"], "--expected-preview",
+                                preview["preview_sha256"], catalog=preview["catalog_sha256"])
         self.assertEqual(preview["orphaned"], applied["orphaned"])
 
         with patch.object(models, "run_worker") as host, self.assertRaisesRegex(PyramidError, "current host"):
@@ -628,6 +636,7 @@ class RoutingTests(unittest.TestCase):
                                 for point in chronicle["turning_points"]))
         self.cli("restore", "--archive", archived["archive_id"], "--actor", "owner", "--reason", "restore")
         self.assertEqual(self.CHOSEN, load_json(self.paths["plan"])["model_policy"])
+        self.assertEqual(applied["event"]["id"], load_json(self.paths["state"])["selection_generation"])
         self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
         self.assertEqual("healthy", self.cli("doctor")["status"])
 

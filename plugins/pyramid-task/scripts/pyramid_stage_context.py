@@ -163,7 +163,7 @@ def notes_before_claim(paths, plan, state, nid, baseline, assurance):
             return []
         old_state = {**state, "nodes": {**state["nodes"], nid: before}}
         guard = task_mutation_guard(plan, old_state, nid, baseline, assurance)
-        return current_worker_notes(paths, plan, nid, guard)
+        return current_worker_notes(paths, plan, nid, guard, state)
     return []
 
 
@@ -172,7 +172,7 @@ def visible_notes(paths, plan, state, nid, guard, baseline, assurance):
     if "model_policy" not in plan:
         return []
     inherited = notes_before_claim(paths, plan, state, nid, baseline, assurance) if nid else []
-    recent = current_worker_notes(paths, plan, nid, guard)
+    recent = current_worker_notes(paths, plan, nid, guard, state)
     replaced = {entry["operation"] for entry in recent}
     notes = [entry for entry in inherited if entry["operation"] not in replaced] + recent
     return sorted((e for e in notes if e["notes"]), key=lambda e: (e["operation"], e["output_sha256"]))

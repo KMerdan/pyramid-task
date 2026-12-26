@@ -8,10 +8,12 @@ import unittest
 from contextlib import nullcontext
 from unittest.mock import Mock, patch
 
+import jsonschema
 import test_model_routing as routing
 from test_resources import ResourceCase, RESERVE
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths, write_json
+from pyramid_resources import PUBLIC, REGISTRY, SEAL
 from pyramid_state import canonical_sha256
 from pyramid_model_policy import ROLES
 from pyramid_model_receipts import policy_marker
@@ -56,8 +58,7 @@ class Workflows(unittest.TestCase):
             return [*args, "--preview"]
         args.extend(["--apply", "--expected-version", str(preview["graph_version"]),
                      "--expected-context", preview["context"]["id"]])
-        if "preview_sha256" in preview:
-            args.extend(["--expected-preview", preview["preview_sha256"]])
+        args.extend(["--expected-preview", preview["preview_sha256"]])
         return args
 
     def change(self, roles="ebcd", host="codex"):
@@ -106,7 +107,33 @@ class Workflows(unittest.TestCase):
                              (binding["host"], binding["resolved"], binding["node"], project))
             self.assertIn(NODE, prompt)
             self.assertNotIn("owner-approval-2", prompt)
+            self.assertEqual({"hold_sha256": held["hold_sha256"],
+                              "reference_sha256": canonical_sha256("owner-approval-2")},
+                             ready["model_run"]["retry_approval"])
+            for name, value in (("model-run", ready["model_run"]), ("interruption", held["interruption"]),
+                                ("stage-checks", [held, ready])):
+                jsonschema.validate(value, load_json(routing.PLUGIN / "schemas" / (name + ".schema.json")))
             self.assertEqual(0, self.cli(*self.args())["orphaned"]["held_checks"])
+
+    def test_retry_requires_one_current_approval_and_never_replays_on_failure(self):
+        self.denied()
+        token = self.pending()["hold_sha256"]
+        flags = ("--node", NODE, "--retry-denied", token, "--approval-reference", "consent-1")
+        with patch.object(routing.models, "run_worker") as direct:
+            with self.assertRaisesRegex(PyramidError, "Check denied"):
+                self.cli("models", "run", "--operation", "audit", "--host", "codex", "--node", NODE,
+                         "--input", self.t.input, "--output", self.t.files / "bypass.json")
+            direct.assert_not_called()
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")) as provider:
+            for args in (flags[2:], flags[:-2], (*flags[:-3], "0" * 64, *flags[-2:])):
+                with self.assertRaises(PyramidError):
+                    self.pending(*args)
+            provider.assert_not_called()
+            self.pending(*flags)
+            with self.assertRaises(PyramidError):
+                self.pending(*flags)
+            self.assertEqual("waiting", self.pending()["status"])
+            provider.assert_called_once()
 
     def test_legacy_hold_follows_the_same_implementation(self):
         self.denied()
@@ -120,6 +147,24 @@ class Workflows(unittest.TestCase):
         with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
             self.assertEqual("waiting", self.pending()["status"])
             provider.assert_not_called()
+
+    def test_legacy_timeout_replaced_by_denial_can_be_authorized(self):
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
+            self.submit(self.work())
+        binding, _ = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
+        legacy = self.paths["meta"] / "model-runs/checks" / (canonical_sha256(binding) + ".hold.json")
+        write_json(legacy, routing.runner.interrupted(PyramidError("approval request timed out"))["interruption"])
+        self.change()
+        with patch.object(routing.runner, "run_worker", side_effect=PyramidError("approval denied")):
+            self.assertEqual("denied", self.pending("--node", NODE)["interruption"]["category"])
+        with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+            held = self.pending()
+            provider.assert_not_called()
+            ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
+                                 "--approval-reference", "owner-approval")
+            self.assertEqual("ready", ready["status"])
+            self.assertFalse(legacy.exists())
+            provider.assert_called_once()
 
     def test_sibling_audit_never_dispatches_denied_check(self):
         self.denied()
@@ -281,6 +326,8 @@ class Workflows(unittest.TestCase):
                                          name, *args, "--project", str(self.t.root)], capture_output=True,
                                         text=True, timeout=15, env=dict(os.environ, PYRAMID_USAGE="off"))
                 self.assertEqual(73, result.returncode, result.stderr)
+                jsonschema.validate(load_json(self.paths["reselection"]),
+                                    load_json(routing.PLUGIN / "schemas/reselection-undo.schema.json"))
                 self.assertTrue(self.cli("validate")["valid"])
                 if name != "head":
                     self.assertEqual(original, self.ledger())
@@ -288,6 +335,48 @@ class Workflows(unittest.TestCase):
             self.cli(*args)
         events = [load_json(path) for path in self.paths["events"].glob("*.json")]
         self.assertEqual(1, sum(e["type"] == "plan.models-reselected" for e in events))
+
+    def test_crash_at_committed_head_keeps_resources_current(self):
+        r = ResourceCase()
+        r.root, r.seq = self.t.root, 0
+        r.held()
+        args = self.args(preview=self.cli(*self.args()))
+        result = subprocess.run([sys.executable, "-B", "-c", CRASH, str(routing.PLUGIN / "scripts"),
+                                 "head", *args, "--project", str(self.t.root)], capture_output=True,
+                                text=True, timeout=15, env=dict(os.environ, PYRAMID_USAGE="off"))
+        self.assertEqual(73, result.returncode, result.stderr)
+        self.assertTrue(self.cli("validate")["valid"])
+        self.assertEqual("current", r.inspect()["status"])
+        self.assertEqual("held", r.record()["claim"])
+
+    def test_torn_resource_publication_reopens_once(self):
+        r = ResourceCase()
+        r.root, r.seq = self.t.root, 0
+        r.held()
+        replace = os.replace
+        for boundary, occurrence, roles in ((SEAL, 1, "ebcd"), (REGISTRY, 1, "abcd"),
+                                            (SEAL, 2, "ebcd"), (PUBLIC, 1, "abcd")):
+            with self.subTest(boundary=boundary, occurrence=occurrence):
+                generation = r.inspect()["generation"]
+                seen = 0
+
+                def interrupted(src, dst):
+                    nonlocal seen
+                    if dst == self.t.root / boundary:
+                        seen += 1
+                        if seen == occurrence:
+                            raise PermissionError("registry unavailable")
+                    replace(src, dst)
+
+                with patch("os.replace", side_effect=interrupted):
+                    result = self.change(roles)
+                self.assertEqual(("applied", "pending"), (result["status"], result["recovery_status"]))
+                self.assertTrue(self.paths["reselection"].exists())
+                self.assertTrue(self.cli("validate")["valid"])
+                self.assertFalse(self.paths["reselection"].exists())
+                self.assertEqual("current", r.inspect()["status"])
+                self.assertEqual(generation + 1, r.inspect()["generation"])
+                self.assertEqual("held", r.record()["claim"])
 
     def test_permission_failure_rolls_back_without_an_event(self):
         p = self.cli(*self.args())

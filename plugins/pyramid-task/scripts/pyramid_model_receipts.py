@@ -6,8 +6,11 @@ from pyramid_results import continuation_errors
 from pyramid_state import canonical_sha256
 
 
-def run_binding(plan, operation, node=None, guard=None):
+def run_binding(plan, operation, node=None, guard=None, *, state=None):
+    # Leave the original 5.3 binding byte-for-byte intact until the first switch.
+    generation = (state or {}).get("selection_generation")
     return {
+        **({"selection_generation": generation} if generation else {}),
         **route(plan["model_policy"], operation, node),
         "operation": operation,
         "plan_id": plan["plan_id"],
@@ -92,12 +95,12 @@ def helper_path(paths, output):
     return paths["meta"] / "model-runs" / "helpers" / (canonical_sha256(str(output)) + ".json")
 
 
-def current_worker_notes(paths, plan, nid, guard):
+def current_worker_notes(paths, plan, nid, guard, state):
     """Only verified, same-scope intermediate findings can cross a worker boundary."""
     node = next((n for n in plan["nodes"] if n["id"] == nid), None)
     notes = []
     for operation in (("advise", "review", "work") if node else ("advise", "review")):
-        binding = run_binding(plan, operation, node, guard)
+        binding = run_binding(plan, operation, node, guard, state=state)
         path = notes_path(paths, binding)
         if not path.exists():
             continue
@@ -105,7 +108,8 @@ def current_worker_notes(paths, plan, nid, guard):
     return notes
 
 
-def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None):
+def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None,
+               retry_approval=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -118,6 +122,8 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
     digest = canonical_sha256(output)
     record = {"schema": "pyramid-model-run-v1", "binding": binding,
               "output_sha256": digest, "observation": observation}
+    if retry_approval is not None:
+        record["retry_approval"] = retry_approval
     if stage_context_sha256 is not None:
         record["stage_context_sha256"] = stage_context_sha256
     if lean is not None:
@@ -140,7 +146,8 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
             raise PyramidError("The candidate must preserve its confirmed model selections")
     if "model_policy" not in plan:
         return {}
-    binding = run_binding(plan, operation, node, guard)
+    state = None if operation == "plan" else load_json(paths["state"])
+    binding = run_binding(plan, operation, node, guard, state=state)
     digest = canonical_sha256(output)
     path = receipt_path(paths, binding, digest)
     if not path.is_file():

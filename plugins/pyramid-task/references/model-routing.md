@@ -44,6 +44,8 @@ Submitting an accepted routed `update --status implemented` starts the selected 
 
 The runtime derives pending checks from primary implemented nodes awaiting verification. A successful audit also rechecks pending implementations for newly satisfied prerequisites. A per-node process lock prevents concurrent automatic workers. A verified candidate for the same binding and packet can be reused after a restart. A failed host leaves the implementation committed. Inspect the interruption category and resolve waiting checks before resuming. Resume pending work using `models pending-checks --host HOST --project ROOT [--node ID] [--context-bytes N] --json`. Waiting entries identify missing prerequisites. When a process exits before dispatch, its pending implementation is still discoverable through this command.
 
+A denied automatic Check stays on hold for that implementation across role and provider changes. A sibling audit, scan or host switch grants no new permission. To retry, inspect `models pending-checks --host HOST --project ROOT --node ID --json` and review the current recipient and payload with the owner. Only after explicit authorization for that send, repeat the command with `--retry-denied HOLD_SHA256 --approval-reference REFERENCE`. Use that node's current `hold_sha256`. The retry consumes this authorization before dispatch. If the attempt fails, obtain a fresh decision. Other interruption categories retain their own recovery rules.
+
 ## Stage memory
 
 Preview the automatic handoff with `models context --project ROOT --host HOST --operation OP --node ID --json`. Omit the node for an intent-wide operation. Use the same policy and arguments as the intended run. Preview reads the project without calling a model. A run records the SHA-256 of the context it delivered and checks its freshness again before issuing a receipt.
@@ -68,17 +70,19 @@ When two background values have the same canonical digest, `value_from` can refe
 A replan preserves the four selections. Use `models reselect` only when the owner moves an active intent to another host or model, for example to continue a Codex intent in Claude.
 
 1. Work from the new host. Run `models catalog --host HOST --project ROOT` and present the four roles together, as for a new intent. Wait for the owner's choice.
-2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Show the owner `before`, `after` and `orphaned`.
-3. Replace `--preview` with `--apply`. Pass the preview's `graph_version` as `--expected-version` and `context.id` as `--expected-context`. Both are required. Keep the same nonempty `--expected-catalog` and cite the owner's approval in `--reason`. If the catalog or project changed, refresh the catalog and review a new preview.
+2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Review `before`, `after`, `orphaned` and `holds` with the owner. Include the owner’s decision reference in the reason before the final preview.
+3. Replace `--preview` with `--apply`. Supply `--expected-preview PREVIEW_SHA256 --expected-version GRAPH_VERSION --expected-context CONTEXT_ID` from `preview_sha256`, `graph_version` and `context.id`. Keep the catalog fingerprint, four choices, actor and reason unchanged. If any input, pending hold or project guard changed, review a fresh preview with the owner.
 
 | `orphaned` | Effect of the change |
 |---|---|
 | `working` | A claimed task keeps its lease. An output produced under the old selections and not yet submitted needs a new run. |
 | `paused` | The handoff reports plan drift. Review it, then use `resume --accept-stale`. |
 | `awaiting_check` | The next automatic Check runs on the new Check model. |
-| `held_checks` | Recorded Check interruptions stay with the old selections. |
+| `held_checks` | Count of pending implementations with applicable interruptions. The separate `holds` list identifies them. |
 
-The change is one `plan.models-reselected` event. The revision, contracts, claims, verification, mutation guards and confirmed Lean scope stay as they are. Later receipts bind to the new selections, and the old host can no longer dispatch for this intent. A recorded disclosure decision names the old recipient and model, so ask again before the first send. Earlier events keep their original receipts.
+The change is one `plan.models-reselected` event. The revision, contracts, claims, verification, mutation guards and confirmed Lean scope stay as they are. The event ID identifies a new selection generation. Only fresh receipts, Check candidates and disclosure decisions for that generation apply, even after switching back to identical models. Ask again before the first send. Earlier events keep their original receipts.
+
+On interruption, reopen with the same runtime to recover under the project lock. The committed head determines whether to keep the new route or restore the previous files. A response of `status: applied` with `projection_status: pending` means the route has committed. Resolve the local write error and run `compile`. Never repeat the switch to repair projections.
 
 ## Verification boundary
 

@@ -44,4 +44,10 @@ python3 scripts/pyramid.py models diagnose --project ROOT --host codex --input L
 
 Treat this as advisory classification. It never transmits, authorizes, retries or records the supplied text. Respect the host's original decision. Separate missing evidence, unsafe side effects, scope changes and policy stops from review timeouts and service availability. Verify whether the previous command ran. Preserve the last confirmed checkpoint and continue independent work. Never retry a denied action unchanged. Ask only for new authority actually required.
 
-A blocked automatic Check stores a local interruption category and recovery guidance for its current audit binding. Subsequent broad scans and unrelated submissions leave it waiting. After an approval timeout, verify the earlier outcome and authority before requesting a targeted `models pending-checks --node NODE` with the original host and project. For denials or missing proof, resolve the cause and prepare a new authorized, evidence-bearing `models run --operation audit`. Pending scans cannot clear a denial. Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.
+A blocked automatic Check stores its interruption locally for the current implementation. Broad scans, unrelated submissions and model changes leave it waiting.
+
+- After an approval timeout, verify the earlier outcome and authority before requesting a targeted `models pending-checks --host HOST --project ROOT --node NODE`.
+- After a denial, review the current recipient and payload with the owner. Follow the [one-time retry procedure](model-routing.md#automatic-check-after-implementation) with the current `hold_sha256` and a new approval reference. A direct audit dispatch cannot bypass the denial.
+- For missing proof, gather fresh evidence and prepare an authorized `models run --operation audit`.
+
+Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.

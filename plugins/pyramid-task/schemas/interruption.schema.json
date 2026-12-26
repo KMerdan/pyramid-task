@@ -13,6 +13,7 @@
     "schema": {
       "const": "pyramid-interruption-v1"
     },
+    "hold_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
     "category": {
       "enum": [
         "policy",

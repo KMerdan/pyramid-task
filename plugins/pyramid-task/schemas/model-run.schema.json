@@ -10,6 +10,13 @@
     "observation"
   ],
   "properties": {
+    "retry_approval": {
+      "type": "object", "additionalProperties": false, "required": ["hold_sha256", "reference_sha256"],
+      "properties": {
+        "hold_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "reference_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
     "lean": {
       "type": "object",
       "additionalProperties": false,
@@ -119,6 +126,7 @@
           "type": "string",
           "minLength": 1
         },
+        "selection_generation": {"type": "string", "pattern": "^EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}$"},
         "policy_sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"

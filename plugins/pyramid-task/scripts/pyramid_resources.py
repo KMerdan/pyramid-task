@@ -95,6 +95,38 @@ def publish(root, state, previous):
     durable(root / PUBLIC, snapshot(state))
 
 
+def prepare_reselection(paths):
+    """Capture a verified release. Do not promote a stale or untrusted registry."""
+    root = paths["root"]
+    if not (root / REGISTRY).exists():
+        return None
+    check_local(paths, PRIVATE, PUBLIC)
+    before = binding(paths)
+    registry = load_registry(root, before)
+    require(view(root, registry, before)["status"] == "current", "Reconcile stale resource declarations")
+    return {"binding": before, "seal": seal(registry)}
+
+
+def finish_reselection(paths, prepared):
+    """Idempotently rebind the same records under the writer lock, even after a torn publish."""
+    if prepared is None:
+        return {}
+    root = paths["root"]
+    check_local(paths, PRIVATE, PUBLIC)
+    current = binding(paths)
+    before, previous = prepared["binding"], prepared["seal"]
+    require(before["instance"] == current["instance"], "Resource instance changed")
+    registry = load_registry(root, current)
+    prior = dict(registry, **before, generation=previous["generation"])
+    require(seal(prior) == previous, "Resource declarations changed during reselection")
+    updated = dict(prior, **current, generation=previous["generation"] + 1)
+    require(registry in (prior, updated), "Unexpected resource generation")
+    recoverable(root, registry)
+    if view(root, registry, current)["status"] != "current":
+        publish(root, updated, previous)
+    return {"resource_summary": summary(updated)}
+
+
 def recoverable(root, state):
     """Require a committed or specifically prepared generation."""
     marker = root / SEAL

@@ -238,6 +238,11 @@ def validate_state(plan: dict[str, Any], state: dict[str, Any]) -> list[str]:
         errors.append(f"state.schema_version must be {expected['schema_version']}")
     if state.get("model_policy_sha256") != expected.get("model_policy_sha256"):
         errors.append("state model policy binding differs from the intent selections")
+    if "selection_generation" in state and (
+        "model_policy" not in plan or not isinstance(state["selection_generation"], str)
+        or not re.fullmatch(r"EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}", state["selection_generation"])
+    ):
+        errors.append("Invalid selection generation")
     if not isinstance(state.get("graph_version"), int) or state["graph_version"] < 1:
         errors.append("state.graph_version must be a positive integer")
     if state.get("context_id") is not None and (
