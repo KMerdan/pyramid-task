@@ -77,9 +77,9 @@ class WorkflowCase(unittest.TestCase):
     def move(self):
         return self.change(("fable", "opus", "fable", "opus"), "claude")
 
-    def work(self, node=NODE):
+    def work(self, node=NODE, host="codex"):
         packet = self.cli("take", "--node", node, "--actor", "worker")["packet"]
-        return self.t.worker(self.t.result(node, packet), "work", node)[0]
+        return self.t.worker(self.t.result(node, packet), "work", node, host=host)[0]
 
     def submit(self, out, node=NODE):
         return self.cli("update", "--node", node, "--actor", "worker", "--status", "implemented", "--result", out)

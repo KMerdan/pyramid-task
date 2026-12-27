@@ -12,6 +12,7 @@ import sys
 import time
 import unittest
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from itertools import combinations_with_replacement, product
 from pathlib import Path
 from unittest.mock import patch
@@ -21,10 +22,12 @@ import test_model_routing as routing
 import test_reselection_workflows as flows
 import pyramid_check_holds
 import pyramid_check_legacy
+import pyramid_files
 import pyramid_storage
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths, write_json
 from pyramid_interruptions import interruption
+from pyramid_model_receipts import receipt_path
 from pyramid_state import canonical_sha256
 from pyramid_verification import MAX_OBSERVATION_ARTIFACTS
 from test_reselection_workflows import NODE, SIBLING, answer
@@ -56,8 +59,26 @@ def needs_proof(binding, prompt, project):
     """Fail for a missing proof. It asks for fresh evidence, not for rework."""
     artifact, observed = answer(binding, prompt, project)
     gap = {"id": "link", "result": "failed", "failure_class": "proof_gap", "evidence": ["unbound"], "source": "check",
-           "criterion": "AC-101-01", "resume_when": "bind receipt", "missing_facts": ["digest"]}
+           "criterion": sections(prompt)["task"]["acceptance_criteria"][0]["id"], "resume_when": "bind receipt",
+           "missing_facts": ["digest"]}
     return json.dumps({**json.loads(artifact), "result": "fail", "checks": [gap], "recommended_action": "block"}), observed
+
+
+def finds_a_defect(binding, prompt, project):
+    """Fail in a way that only rework can resolve."""
+    text, observed = needs_proof(binding, prompt, project)
+    return text.replace("proof_gap", "implementation_defect"), observed
+
+
+class LastWeek(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.now(tz) - timedelta(days=7)
+
+
+def last_week():
+    """Events recorded in this context are a week old."""
+    return patch.dict(pyramid_files.utc_now.__kwdefaults__, clock=LastWeek)
 
 
 def supplies_proof(binding, prompt, project):
@@ -150,10 +171,18 @@ class CheckCase(flows.WorkflowCase):
 
     def pass_sibling(self, host="codex"):
         """An unrelated accepted audit sweeps every pending Check."""
-        packet = self.cli("take", "--node", SIBLING, "--actor", "worker")["packet"]
-        out = self.t.worker(self.t.result(SIBLING, packet), "work", SIBLING, host=host)[0]
-        check, = self.submit(out, SIBLING)["stage_checks"]
+        check, = self.submit(self.work(SIBLING, host), SIBLING)["stage_checks"]
         return self.accept(SIBLING, check)
+
+    def cover(self):
+        """Pass all the work below the gate."""
+        for node in (NODE, SIBLING, "TASK-201"):
+            with self.host():
+                self.accept(node, self.implemented(node))
+
+    def implemented(self, node, host="codex"):
+        """Implement one node and return the report of its automatic Check."""
+        return next(c for c in self.submit(self.work(node, host), node)["stage_checks"] if c["node"] == node)
 
     def accept(self, node, check, result="pass"):
         return self.cli("audit", "--node", node, "--actor", "checker", "--result", result, "--evidence",
@@ -190,12 +219,12 @@ class CheckCase(flows.WorkflowCase):
     def held(self, host="codex", roles="ebcd"):
         return self.cli(*self.args(roles, host))["orphaned"]["held_checks"]
 
-    def hold(self, host="codex"):
-        """The outstanding stop of the original task. The preview never sends or writes."""
+    def hold(self, host="codex", node=NODE):
+        """The outstanding stop of one task. The preview never sends or writes."""
         roles = "ebcd" if host == "codex" else ("fable", "opus", "opus", "fable")
         if load_json(self.paths["plan"])["model_policy"]["roles"]["plan"] == roles[0] == "e":
             roles = "abcd"
-        return next((h for h in self.cli(*self.args(roles, host))["holds"] if h["node"] == NODE), None)
+        return next((h for h in self.cli(*self.args(roles, host))["holds"] if h["node"] == node), None)
 
     def preflight(self, *flags):
         return self.cli("models", "preflight", "--host", "codex", "--operation", "audit", "--node", NODE,
@@ -211,6 +240,38 @@ class CheckCase(flows.WorkflowCase):
         self.cli("models", "consent", "--host", "codex", "--preview", saved, "--decision", "allow-prompt",
                  "--reference", "owner", "--consent-file", decision)
         return preview, (*declared, "--consent-file", decision)
+
+    @contextmanager
+    def older_runtime(self):
+        """5.3 starts no selection generation on restore and leaves its records where they are."""
+        identity = pyramid_storage.canonical_context_id
+
+        def without_generation(plan, state):
+            state.pop("selection_generation", None)
+            return identity(plan, state)
+
+        with patch.object(pyramid_storage, "canonical_context_id", without_generation), \
+                patch.object(pyramid_check_holds, "keep_older_holds"):
+            yield
+
+    def as_older_record(self, node=NODE):
+        """Store the current stop as 5.3 does, under the digest of its whole binding."""
+        binding, _ = routing.runner.active_binding(self.t.root, "audit", node, 49152)
+        binding.pop("selection_generation", None)
+        record, = self.records().values()
+        for path in self.folder.glob("*.hold.*"):
+            path.unlink()
+        older = self.folder / (canonical_sha256(binding) + ".hold.json")
+        write_json(older, {k: record[k] for k in ("schema", "category", "next_action", "automatic_retry",
+                                                  "authorizes_action")})
+        return older
+
+    def lose_owners(self, how):
+        owners = self.folder / pyramid_check_holds.OWNERS
+        if how == "lost":
+            owners.unlink(missing_ok=True)
+        elif how == "damaged":
+            owners.write_text("{")
 
     def schema(self, name):
         return load_json(routing.PLUGIN / f"schemas/{name}.schema.json")
@@ -235,34 +296,20 @@ class CheckCase(flows.WorkflowCase):
         with patch.object(Path, "unlink", locked):
             yield
 
-    def assert_blocked(self, host="codex"):
+    def assert_blocked(self, host="codex", node=NODE):
         """Neither entry sends without a decision. One current decision sends once."""
         for entry in self.cases(ENTRIES):
             with self.host() as provider:
+                self.main("models", "pending-checks", "--host", host)
                 for attempt in (entry, *ENTRIES):
-                    self.attempt(attempt, host=host)
-                self.assertEqual([], provider.nodes, f"unapproved send from {entry}")
-                self.attempt(entry, *self.approval(self.hold(host)), host=host)
-                self.assertEqual([NODE], provider.nodes)
+                    self.attempt(attempt, host=host, node=node)
+                self.assertNotIn(node, provider.nodes, f"unapproved send from {entry}")
+                sent = len(provider.sent)
+                self.attempt(entry, *self.approval(self.hold(host, node)), host=host, node=node)
+                self.assertEqual([node], provider.nodes[sent:])
 
 
 class Decisions(CheckCase):
-    def test_completed_direct_audit_is_not_repeated_by_a_sweep(self):
-        for first, budget in self.cases([(r, b) for r in ("approval denied", "offline")
-                                         for b in ((), ("--context-bytes", 40000))]):
-            with self.subTest(first=first, budget=budget):
-                with self.host(first):
-                    self.submit(self.work())
-                flags = self.approval(self.pending()) if first == "approval denied" else ()
-                with self.host() as host:
-                    self.direct(*flags, *budget)
-                    self.assertEqual([NODE], host.nodes)
-                    self.pass_sibling()
-                    self.assertEqual([NODE, SIBLING], host.nodes)
-                    ready = self.pending()
-                    self.assertEqual(("ready", [NODE, SIBLING]), (ready["status"], host.nodes))
-                    self.assertEqual("pass", self.accept(NODE, ready)["status"])
-
     def test_verified_candidate_stays_visible_behind_a_later_stop(self):
         """Another audit can stop. The candidate that is already complete needs no second request."""
         self.implement()
@@ -372,6 +419,52 @@ class Decisions(CheckCase):
                 self.direct(*self.approval(self.hold()))
                 self.replan()
                 self.assertEqual(1, self.held())
+
+    def test_damaged_candidate_or_receipt_is_checked_again(self):
+        """Neither proves a Check any more. Accepting other work must not fail because of it."""
+        with self.host():
+            run = self.submit(self.work())["stage_checks"][0]
+        saved = Path(run["output"]), receipt_path(self.paths, run["model_run"]["binding"], run["model_run"]["output_sha256"])
+        contents = (b"", b"{", b"\xff", b'{"a": ' + b"9" * 5000 + b"}", b"[" * 100_000)
+        for path, content in self.cases(product([p.relative_to(self.t.root) for p in saved], contents)):
+            with self.subTest(path=path.parent.name, content=content[:20]), self.host() as host:
+                (self.t.root / path).write_bytes(content)
+                check, = self.pass_sibling()["stage_checks"]
+                self.assertEqual(("ready", [SIBLING, NODE]), (check["status"], host.nodes))
+
+    def test_every_scan_names_a_damaged_record(self):
+        """A completed Check, a proof gap or a small budget does not hide which file to inspect."""
+
+        def completed():
+            self.implement()
+            with self.host(answer, "approval denied"):
+                self.direct()
+                self.direct()
+            return "ready", ()
+
+        def proof_gap():
+            with self.host(needs_proof):
+                self.accept(NODE, self.implemented(NODE), "fail")
+            with self.host("approval denied"):
+                self.direct()
+            return "waiting", ()
+
+        def small_packet():
+            self.refuse()
+            return "waiting", ("--context-bytes", 500)
+
+        for case in self.cases((completed, proof_gap, small_packet)):
+            with self.subTest(case=case.__name__), self.host() as host:
+                status, flags = case()
+                sent = len(host.sent)
+                record, = self.folder.glob("*.hold.json")
+                record.write_text("{")
+                for scope in ((), ("--node", NODE)):
+                    data = self.main("models", "pending-checks", "--host", "codex", *scope, *flags)[1]["stage_checks"]
+                    jsonschema.validate(data, self.schema("stage-checks"))
+                    self.assertEqual(status, data[0]["status"])
+                    self.assertIn(record.name, json.dumps(data))
+                self.assertEqual(sent, len(host.sent))
 
     def test_damaged_outcome_record_stops_only_that_outcome(self):
         for later_intent in self.cases((False, True)):
@@ -517,13 +610,134 @@ class Decisions(CheckCase):
             self.assertEqual("written by another process", output.read_text())
 
 
+class Gates(CheckCase):
+    """The binding of a gate covers only the work below it, so its versions share one binding."""
+
+    def setUp(self):
+        super().setUp()
+        self.cover()
+
+    def test_every_version_of_a_gate_gets_its_own_check(self):
+        """However the last result was obtained, it says nothing about the next version."""
+
+        def first(entry, reply, stop="offline"):
+            with self.host(stop):
+                held = self.implemented(GATE)
+            flags = self.approval(held) if "hold_sha256" in held and held["interruption"]["denied"] else ()
+            with self.host(reply) as host:
+                check = self.attempt(entry, *flags, node=GATE)
+                self.assertEqual([GATE], host.nodes)
+            return check
+
+        def scanned():
+            with self.host():
+                self.implemented(GATE)
+
+        def rejected():
+            self.accept(GATE, first("direct", finds_a_defect), "fail")
+
+        def before_the_work():
+            with self.host(finds_a_defect):
+                self.accept(GATE, self.direct(node=GATE), "fail")
+
+        histories = {
+            "scan": scanned, "audited": lambda: first("direct", answer), "audited and rejected": rejected,
+            "approved scan": lambda: first("automatic", answer, "approval denied"),
+            "approved audit": lambda: first("direct", answer, "approval denied"),
+            "timeout followed up": lambda: first("automatic", answer, "approval request timed out"),
+            "rejected before the work": before_the_work}
+        for name in self.cases(histories):
+            with self.subTest(first=name):
+                histories[name]()
+                if load_json(self.paths["state"])["nodes"][GATE]["execution"] == "implemented":
+                    self.reopen(GATE)
+                with self.host(supplies_proof) as host:
+                    check = self.implemented(GATE)
+                    self.assertEqual(("ready", [GATE]), (check["status"], host.nodes))
+                    self.assertEqual("pass", self.accept(GATE, check)["status"])
+
+    def test_gate_waits_for_evidence_until_a_result_supplies_it(self):
+        """A submitted result is not offered again. A new one stays ready until it is submitted."""
+        with self.host("offline"):
+            self.implemented(GATE)
+        with self.host(needs_proof):
+            self.accept(GATE, self.direct(node=GATE), "fail")
+        with self.host(supplies_proof) as host:
+            for scope in ((), ("--node", GATE)):
+                gap = self.pending(*scope)
+                self.assertEqual("waiting", gap["status"])
+                self.assertIn("fresh evidence", " ".join(gap["blockers"]))
+            self.assertEqual([], host.nodes)
+            self.direct(node=GATE)
+            for scope in ((), ("--node", GATE)):
+                ready = self.pending(*scope)
+                self.assertEqual(("ready", [GATE]), (ready["status"], host.nodes))
+            self.assertEqual("pass", self.accept(GATE, ready)["status"])
+
+    def test_result_is_not_offered_for_a_version_made_meanwhile(self):
+        """Another session can rework the gate during the request, or while the result is being saved."""
+        with self.host("offline"):
+            self.implemented(GATE)
+        publish = routing.runner.publish_check
+
+        def rework():
+            self.reopen(GATE)
+            self.submit(self.work(GATE), GATE)
+
+        def during_the_request(*request):
+            rework()
+            return answer(*request)
+
+        def before_saving(*args):
+            with patch.object(routing.runner, "publish_check", publish):
+                rework()
+            return publish(*args)
+
+        for entry, saving in self.cases(product(ENTRIES, (False, True))):
+            with self.subTest(entry=entry, saving=saving):
+                with self.host(answer if saving else during_the_request), \
+                        patch.object(routing.runner, "publish_check", before_saving if saving else publish):
+                    self.assertNotEqual("ready", self.attempt(entry, node=GATE).get("status"))
+                with self.host() as host:
+                    self.assertEqual(("ready", [GATE]), (self.pending()["status"], host.nodes))
+
+
 class AddedContext(CheckCase):
+    """The budget decides which notes a packet contains, and a worker can ask for one that it omits."""
+
     def prepare(self, plan):
         # These notes exceed the default packet. The last ones are only referenced.
         plan["evidence"] += [
             {"id": f"EV-1{i:02}", "claim": f"Observation {i}. " + "detail " * 400, "source": "log",
              "confidence": "high", "freshness": "Repository observation", "supports": [NODE], "contradicts": []}
             for i in range(24)]
+
+    def test_completed_audit_is_not_repeated_by_a_sweep(self):
+        """An explicit or authorized result does not depend on the packet that produced it."""
+        results = ("offline", "direct"), ("approval denied", "direct"), ("approval denied", "automatic")
+        for (first, entry), budget in self.cases(product(results, ((), ("--context-bytes", 40000)))):
+            with self.subTest(first=first, entry=entry, budget=budget):
+                with self.host(first):
+                    self.submit(self.work())
+                flags = self.approval(self.pending()) if first == "approval denied" else ()
+                with self.host() as host:
+                    self.attempt(entry, *flags, *budget)
+                    self.assertEqual([NODE], host.nodes)
+                    self.pass_sibling()
+                    self.assertEqual([NODE, SIBLING], host.nodes)
+                    ready = self.pending()
+                    self.assertEqual(("ready", [NODE, SIBLING]), (ready["status"], host.nodes))
+                    self.assertEqual("pass", self.accept(NODE, ready)["status"])
+
+    def test_automatic_candidate_counts_only_for_the_packet_it_answered(self):
+        """Equal answers to two packets share one receipt. It proves the last one."""
+        with self.host() as host:
+            self.submit(self.work())
+            self.pending("--context-bytes", 40000)
+            self.assertEqual(2, len({prompt for _, prompt in host.sent}))
+            check = self.pending()
+        _, packet = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
+        self.assertEqual(canonical_sha256(packet), check["model_run"]["stage_context_sha256"])
 
     def test_one_decision_covers_one_request_when_context_is_added(self):
         self.refuse()
@@ -575,31 +789,6 @@ class AddedContext(CheckCase):
 
 class OlderRecords(CheckCase):
     """Records written by 5.3 name neither the task nor its implementation."""
-
-    @contextmanager
-    def older_runtime(self):
-        """5.3 starts no selection generation on restore and leaves its records where they are."""
-        identity = pyramid_storage.canonical_context_id
-
-        def without_generation(plan, state):
-            state.pop("selection_generation", None)
-            return identity(plan, state)
-
-        with patch.object(pyramid_storage, "canonical_context_id", without_generation), \
-                patch.object(pyramid_check_holds, "keep_older_holds"):
-            yield
-
-    def as_older_record(self, node=NODE):
-        """Store the current stop as 5.3 does, under the digest of its whole binding."""
-        binding, _ = routing.runner.active_binding(self.t.root, "audit", node, 49152)
-        binding.pop("selection_generation", None)
-        record, = self.records().values()
-        for path in self.folder.glob("*.hold.*"):
-            path.unlink()
-        older = self.folder / (canonical_sha256(binding) + ".hold.json")
-        write_json(older, {k: record[k] for k in ("schema", "category", "next_action", "automatic_retry",
-                                                  "authorizes_action")})
-        return older
 
     def test_older_record_stays_where_5_3_looks_for_it(self):
         """A pinned 5.3 session can share the project. Only this file stops its scans."""
@@ -659,18 +848,43 @@ class OlderRecords(CheckCase):
                     self.replan()
                     self.assert_blocked()
 
+    def test_followed_up_timeout_leaves_its_candidate_where_5_3_looks(self):
+        """Otherwise the next 5.3 scan would send the completed Check again."""
+        self.implement("approval request timed out")
+        self.as_older_record()
+        packet = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
+        with self.host() as host:
+            ready = self.pending("--node", NODE)
+            self.assertEqual(canonical_sha256(packet) + ".json", Path(ready["output"]).name)
+            self.assertEqual(ready["output"], self.pending()["output"])
+            self.assertEqual([NODE], host.nodes)
+
     def test_history_is_read_once_for_an_unexplained_record(self):
-        """The answer is kept. Only another archive can change it."""
+        """The answer is kept. Only another archive can change it, or one that is repaired."""
         self.refuse()
         self.as_older_record().rename(self.folder / ("0" * 64 + ".hold.json"))
-        self.restore(self.archive())
-        with patch.object(pyramid_check_legacy, "recorded", wraps=pyramid_check_legacy.recorded) as ledgers:
-            self.replan()
-            self.assertEqual("waiting", self.pending()["status"])
-            self.assertEqual(0, ledgers.call_count)
-            self.restore(self.archive())
-            self.assertGreater(ledgers.call_count, 0)
-            self.assert_blocked()
+        archive = self.archive()
+        self.restore(archive)
+        state = self.paths["archives"] / archive / ".pyramid/state.json"
+        saved = state.read_bytes()
+        for readable in self.cases((True, False)):
+            state = self.paths["archives"] / archive / ".pyramid/state.json"
+            if not readable:
+                (self.folder / pyramid_check_holds.OWNERS).unlink()
+                state.write_text("{")
+                self.pending()
+            with self.subTest(readable=readable), \
+                    patch.object(pyramid_check_legacy, "recorded", wraps=pyramid_check_legacy.recorded) as ledgers:
+                self.replan()
+                self.assertEqual("waiting", self.pending()["status"])
+                self.assertEqual(0, ledgers.call_count)
+                if readable:
+                    self.restore(self.archive())
+                else:
+                    state.write_bytes(saved)
+                    self.pending()
+                self.assertGreater(ledgers.call_count, 0)
+                self.assert_blocked()
 
     def test_older_denial_survives_an_unrelated_replan(self):
         self.refuse()
@@ -803,38 +1017,68 @@ class OlderRecords(CheckCase):
                     if implementation == refused:
                         self.as_older_record()
                 names = [names for _, entries in pyramid_check_legacy.implementations(self.paths)
-                         for _, node, _, names in entries if node == NODE]
+                         for _, node, *_, names in entries if node == NODE]
                 self.assertEqual(sum(map(len, names)), len(set().union(*names)))
                 self.assertEqual(int(refused == 3), self.held())
                 if refused == 3:
                     self.assert_blocked()
 
-    def test_older_gate_refusal_stops_every_implementation_it_may_name(self):
-        """5.3 names a gate stop by the work that the gate covers, so its reworked versions share one name."""
-        for node in (NODE, SIBLING, "TASK-201"):
-            with self.host():
-                self.accept(node, next(c for c in self.submit(self.work(node), node)["stage_checks"] if c["node"] == node))
-        for reply in ("offline", "approval denied"):
-            if reply == "approval denied":
-                with self.older_runtime():
-                    self.reopen(GATE)
-            with self.host(reply) as host:
-                self.submit(self.work(GATE), GATE)
+    def refuse_older_gate(self, branches=False):
+        """5.3 checks two versions of one gate and refuses the second. The names of both stops would be the same."""
+        with last_week():
+            self.cover()
+        with self.older_runtime():
+            covered = self.archive()
+            self.restore(covered)
+            with self.host("offline"):
+                self.implemented(GATE)
+            first = self.archive()
+            self.restore(covered if branches else first)
+            if not branches:
+                self.reopen(GATE)
+            with self.host("approval denied") as host:
+                self.implemented(GATE)
                 self.assertEqual([GATE], host.nodes)
-        older = self.as_older_record(GATE)
-        with self.host() as host:
-            stopped = self.direct(node=GATE)
-            self.assertEqual([], host.nodes)
-            stops, unexplained = pyramid_check_holds.older_holds(self.paths)
-            self.assertEqual(([[older]] * 2, []), (list(stops.values()), unexplained))
-            self.assertTrue(self.direct(*self.approval(stopped), node=GATE).get("output"))
-            self.assertEqual([GATE], host.nodes)
+            self.as_older_record(GATE)
+        return first
+
+    def test_older_gate_refusal_stops_every_version_it_may_name(self):
+        """5.3 names it by the work below the gate. History can explain the name by a version that nobody refused."""
+        first = self.refuse_older_gate(branches=True)
+
+        def older_replan():
+            with self.older_runtime():
+                self.replan(OUTCOME)
+
+        def replan():
+            self.replan(OUTCOME)
+            self.pending()
+
+        changes = {"none": self.pending, "5.3 replan": older_replan, "replan": replan,
+                   "restore": lambda: self.restore(first), "model change": self.move}
+        for name, how in self.cases(product(changes, ("kept", "lost", "damaged"))):
+            with self.subTest(change=name, owners=how):
+                changes[name]()
+                self.lose_owners(how)
+                self.assert_blocked("claude" if name == "model change" else "codex", GATE)
+
+    def test_used_decision_never_covers_the_next_version_of_a_gate(self):
+        self.refuse_older_gate()
+        spent = self.approval(self.attempt("automatic", node=GATE))
+        with self.host("offline", "offline") as host:
+            self.direct(*spent, node=GATE)
+            self.reopen(GATE)
+            self.implemented(GATE)
+            self.assertEqual([GATE] * 2, host.nodes, "a new version inherited the earlier refusal")
+        for how, entry in self.cases(product(("kept", "lost", "damaged"), ENTRIES)):
+            with self.subTest(owners=how, entry=entry), self.host() as host:
+                self.lose_owners(how)
+                self.attempt(entry, *spent, node=GATE)
+                self.assertEqual([], host.nodes)
 
     def test_gate_refused_again_under_the_same_older_name_stays_stopped(self):
         """5.3 can overwrite a record whose owner is already known. That is another stop."""
-        for node in (NODE, SIBLING, "TASK-201"):
-            with self.host():
-                self.accept(node, next(c for c in self.submit(self.work(node), node)["stage_checks"] if c["node"] == node))
+        self.cover()
         files = []
         for reply in ("approval request timed out", "approval denied"):
             if files:
@@ -845,6 +1089,8 @@ class OlderRecords(CheckCase):
                 self.submit(self.work(GATE), GATE)
                 self.assertEqual([GATE], host.nodes)
             files.append(self.as_older_record(GATE))
+            # 5.3 also stops a version made days after this file.
+            os.utime(files[-1], (time.time() - 3 * 24 * 3600,) * 2)
             self.pending()
         self.assertEqual(files[0], files[1])
         with self.host() as host:
@@ -865,29 +1111,85 @@ class OlderRecords(CheckCase):
         self.assertEqual([NODE], [hold["node"] for hold in self.cli(*self.args())["holds"]])
         self.assert_blocked()
 
+    def older_refusal(self, node):
+        """The file that keeps the 5.3 refusal of this node, after `refuse_older_gate`."""
+        older, = self.folder.glob("*.hold.json")
+        if node == GATE:
+            return older
+        older.unlink()
+        self.reopen()
+        self.refuse()
+        return self.as_older_record()
+
+    def test_older_refusal_holds_whatever_the_time_of_its_file(self):
+        """5.3 stops a task or gate by the name of this file, even a version made days later."""
+        self.refuse_older_gate()
+        for node, days in self.cases(product((NODE, GATE), (3, 30))):
+            with self.subTest(node=node, days=days):
+                os.utime(self.older_refusal(node), (time.time() - days * 24 * 3600,) * 2)
+                self.assert_blocked(node=node)
+                self.replan(OUTCOME)
+                self.assert_blocked(node=node)
+
     def test_older_refusal_survives_a_copy_with_other_file_times(self):
         """After a model change only the owner list explains this file. Copies can lose the time it was saved."""
+        self.refuse_older_gate()
+        times = 0, time.time() - 3 * 24 * 3600, time.time() + 60
+        for node, explained, at in self.cases(product((NODE, GATE), (True, False), times)):
+            with self.subTest(node=node, explained=explained, at=at):
+                older = self.older_refusal(node)
+                if not explained:
+                    older.rename(self.folder / ("0" * 64 + ".hold.json"))
+                self.move()
+                for path in self.folder.iterdir():
+                    os.utime(path, (at, at))
+                self.assertIsNotNone(self.hold("claude", node))
+                self.assert_blocked("claude", node)
+                self.replan(host="claude")
+                self.assert_blocked("claude", node)
+
+    def test_copied_record_still_stops_only_its_task(self):
+        """After a model change only the owner list explains it. Other file times are no reason to forget the answer."""
+        with self.host("offline"):
+            self.submit(self.work(SIBLING), SIBLING)
         self.refuse()
         self.as_older_record()
         self.move()
-        for at in self.cases((0, time.time() + 60)):
-            with self.subTest(at=at):
-                for path in self.folder.iterdir():
-                    os.utime(path, (at, at))
-                self.assertIsNotNone(self.hold("claude"))
-                self.assert_blocked("claude")
-                self.replan(host="claude")
-                self.assert_blocked("claude")
+        for path in self.folder.iterdir():
+            os.utime(path, (0, 0))
+        with self.host() as host:
+            self.main("models", "pending-checks", "--host", "claude")
+            self.assertEqual([SIBLING], host.nodes)
+        self.assert_blocked("claude")
+
+    def test_unexplained_record_concerns_work_made_before_it_was_noticed(self):
+        """Clocks and file systems disagree. A day covers that. An older file belongs to earlier work."""
+        with last_week(), self.host("offline"):
+            self.submit(self.work(SIBLING), SIBLING)
+        self.refuse()
+        older = self.as_older_record()
+        # Nothing was implemented eight days ago, so that file has lost its time.
+        for hours, stopped in self.cases(((1, True), (-1, True), (-23, True), (-25, False), (-24 * 8 - 1, True))):
+            with self.subTest(hours=hours):
+                record = (self.folder / older.name).rename(self.folder / ("0" * 64 + ".hold.json"))
+                os.utime(record, (time.time() + 3600 * hours,) * 2)
+                if stopped:
+                    self.assert_blocked()
+                    self.reopen()
+                with self.host() as host:
+                    check = self.implemented(NODE) if stopped else self.attempt("automatic")
+                    self.assertEqual(("ready", [NODE]), (check["status"], host.nodes))
 
     def test_damaged_owner_list_is_looked_up_again(self):
         self.refuse()
         self.as_older_record()
         self.pending()
         saved = load_json(self.folder / pyramid_check_holds.OWNERS)
-        (name, (stop,)), = saved["stops"].items()
-        contents = ["", "[]", "null", *({**saved, "stops": stops} for stops in (
-            None, [], {name: None}, {name: [stop]}, {name: {}}, *({name: {stop: holds}} for holds in (
-                None, "text", [5], ["other"], {"other": 1}))))]
+        (name, stop), = saved["stops"].items()
+        contents = ["", "[]", "null", *({**saved, "archives": archives} for archives in (None, [], ["other"], {"other": 5})),
+                    *({**saved, "stops": stops} for stops in (
+                        None, [], {name: None}, {name: [stop]}, {name: {}}, *({name: {**stop, key: value}} for key in stop
+                                                                              for value in ([], "text", {}, True))))]
         for content in self.cases(contents):
             with self.subTest(content=content):
                 owners = self.folder / pyramid_check_holds.OWNERS
@@ -939,13 +1241,22 @@ class OlderRecords(CheckCase):
         self.as_older_record()
         with self.older_runtime():
             self.restore(self.archive())
-        for name in self.cases(("manifest.json", ".pyramid/state.json")):
-            with self.subTest(name=name), self.host() as host:
+        damaged = product(("manifest.json", ".pyramid/state.json"), (b"\xff", b"{}"))
+        for name, content in self.cases((*damaged, (".pyramid", None))):
+            with self.subTest(name=name, content=content), self.host() as host:
                 for archive in self.paths["archives"].iterdir():
-                    (archive / name).write_bytes(b"\xff")
+                    if content is None:  # Its files can be listed, but not opened or examined.
+                        (archive / name).chmod(0o600)
+                        self.addCleanup((archive / name).chmod, 0o700)
+                    else:
+                        (archive / name).write_bytes(content)
                 check, = self.submit(self.work(SIBLING), SIBLING)["stage_checks"]
-                self.assertEqual(("ready", [SIBLING]), (check["status"], host.nodes))
-                self.assert_blocked()
+                self.assertEqual("ready", check["status"])
+                for entry in ENTRIES:
+                    self.assertTrue(self.attempt(entry)["interruption"]["denied"])
+                self.assertEqual([SIBLING], host.nodes)
+                self.attempt(entry, *self.approval(self.hold()))
+                self.assertEqual([SIBLING, NODE], host.nodes)
 
     def test_unexplained_or_damaged_record_blocks_what_it_may_concern(self):
         self.refuse()
@@ -961,63 +1272,74 @@ class OlderRecords(CheckCase):
                     self.assertIn(name, json.dumps(self.attempt(entry)))
                 self.assertEqual([], host.nodes)
                 self.assert_blocked()
-                # A stop saved before this implementation belongs to other work.
-                os.utime(record, (0, 0))
-                self.assertEqual(("ready", [NODE]), (self.attempt("automatic")["status"], host.nodes))
 
 
 class Histories(CheckCase):
     def test_no_sequence_of_changes_and_failures_bypasses_a_decision(self):
         """Fixed seeds. A refusal stays, one decision covers one request, and work can finish."""
-        for seed in self.cases(range(8)):
-            with self.subTest(seed=seed):
-                self.follow(random.Random(seed))
+        # Every gate seed failed while the versions of a gate shared one result and one decision.
+        for node, seeds in ((NODE, range(8)), (GATE, (2, 6, 19, 38, 40, 52, 58, 62, 65, 79))):
+            if node == GATE:
+                self.cover()
+            for seed in self.cases(seeds):
+                with self.subTest(node=node, seed=seed):
+                    self.follow(random.Random(seed), node)
 
-    def follow(self, chance):
-        replies = (answer, answer, "offline", "approval request timed out", *REFUSALS)
-        reply, host, refused, spent = chance.choice(replies), "codex", False, []
+    def follow(self, chance, node):
+        replies = (*(answer,) * 4, "offline", "approval request timed out", *REFUSALS)
+        reply, host, refused, lost, spent = chance.choice(replies), "codex", False, False, []
         with self.host(reply):
-            finished = "output" in self.submit(self.work())["stage_checks"][0]
+            finished = "output" in self.implemented(node)
+        if self.records() and chance.random() < .7:
+            self.as_older_record(node)  # As if 5.3 had made the first Check.
         for step in range(10):
             refused |= reply in REFUSALS
-            held = self.hold(host)
+            held = self.hold(host, node)
             needs_decision = held and {"denied", "unconfirmed"} & set(held["categories"])
             self.assertTrue(not refused or "denied" in held["categories"], f"refusal lost before step {step}")
-            action = chance.choice(["attempt"] * 4 + ["replan", "restore", "switch"])
-            reply = chance.choice(replies) if action == "attempt" else None
+            action = chance.choice(["attempt"] * 4 + ["rework"] * 2 + ["replan", "restore", "switch", "lost", "damaged"])
+            reply = chance.choice(replies) if action in ("attempt", "rework") else None
             with self.host(reply or answer) as provider:
                 if action == "replan":
-                    self.replan(host=host)
+                    self.replan(OUTCOME, host)
                 elif action == "restore":
                     self.restore(self.archive())
                 elif action == "switch":
                     self.move() if host == "codex" else self.change("abcd")
                     host = "claude" if host == "codex" else "codex"
-                else:
+                elif action == "rework":
+                    self.reopen(node)
+                    finished, refused = "output" in self.implemented(node, host), False
+                    if not lost:
+                        self.assertEqual([node], provider.nodes, "a new version needs its own Check")
+                elif action == "attempt":
                     approved = bool(held) and chance.random() < .6
                     flags = self.approval(held, f"decision {step}") if approved else ()
-                    finished |= "output" in self.attempt(chance.choice(ENTRIES), *flags, host=host)
+                    finished |= "output" in self.attempt(chance.choice(ENTRIES), *flags, host=host, node=node)
                     if approved:
-                        self.assertEqual([NODE], provider.nodes)
+                        self.assertEqual([node], provider.nodes)
                         spent.append(flags)
                     elif needs_decision:
                         self.assertEqual([], provider.nodes, "sent without a decision")
-                    if not provider.sent:
-                        reply = None
-                if held and action != "attempt":
+                else:
+                    self.lose_owners(action)
+                    lost = True
+                if not provider.sent:
+                    reply = None
+                if held and action not in ("attempt", "rework"):
                     self.assertEqual([], provider.nodes, f"{action} resumed a stopped Check")
-            finished &= action == "attempt"
+            finished &= action not in ("replan", "restore", "switch")
             with self.host() as provider:
                 for flags in spent:
-                    self.attempt(chance.choice(ENTRIES), *flags, host=host)
+                    self.attempt(chance.choice(ENTRIES), *flags, host=host, node=node)
                 if finished:
-                    self.assertEqual("ready", self.attempt("automatic", host=host)["status"])
+                    self.assertEqual("ready", self.attempt("automatic", host=host, node=node)["status"])
                 self.assertEqual([], provider.nodes, "replayed a decision or a finished Check")
-        held = self.hold(host)
+        held = self.hold(host, node)
         with self.host() as provider:
-            self.attempt(chance.choice(ENTRIES), *(self.approval(held) if held else ()), host=host)
+            self.attempt(chance.choice(ENTRIES), *(self.approval(held) if held else ()), host=host, node=node)
             sent = len(provider.sent)
-            self.assertEqual(("ready", sent), (self.pending("--node", NODE, host=host)["status"], len(provider.sent)))
+            self.assertEqual(("ready", sent), (self.pending("--node", node, host=host)["status"], len(provider.sent)))
 
 
 HOST = """
