@@ -7,22 +7,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import subprocess
 import uuid
 
 from pyramid_errors import PyramidError
 from pyramid_local import fingerprint, instance
 from pyramid_resource_contract import digest, require, token
 from pyramid_resources import command, host_teardown
-
-
-def git(root, *args):
-    environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    environment.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
-    proc = subprocess.run(["git", "-C", root, *args], env=environment,
-                          capture_output=True, text=True, timeout=90)
-    require(proc.returncode == 0, "Git could not confirm " + args[0])
-    return proc.stdout.rstrip("\n")
+from pyramid_worktree import git, registered
 
 
 def checkout_binding(repo, base, tree, candidate):
@@ -32,7 +23,7 @@ def checkout_binding(repo, base, tree, candidate):
     common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     other = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     admin = Path(git(tree, "rev-parse", "--absolute-git-dir")).resolve()
-    require(common == other and admin.parent == common / "worktrees"
+    require(common == other and registered(tree, admin, common)
             and Path(git(tree, "rev-parse", "--show-toplevel")).resolve() == tree,
             "Git administrative identity mismatch")
     require(not (admin / "locked").exists(), "Locked checkout")

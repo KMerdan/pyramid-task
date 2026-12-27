@@ -62,6 +62,9 @@ def refresh(args, paths, before, data):
 
 
 def dispatch(args, invoke):
+    if args.command == "inspect" and getattr(args, "identity", False):
+        # Missing, locked and interrupted projects are results of this read.
+        return invoke(args)
     project = getattr(args, "project", None)
     if project and (Path(project).expanduser() / local.PRIVATE / "switch.json").exists():
         require(args.command == "storage" and args.action == "recover",

@@ -43,6 +43,11 @@ def add_initial_commands(sub):
     group.add_argument("--continuation", nargs="?", const="*", metavar="NODE",
                        help="List active work or inspect one local recovery point without resuming")
     inspect.add_argument("--checkpoint-id", help="Read a historical checkpoint with --continuation NODE")
+    group.add_argument("--identity", action="store_true",
+                       help="Observe repository, checkout, project, intent and task identity without writing")
+    inspect.add_argument("--prior", metavar="FILE", help="With --identity, compare a saved observation with this root and its recorded path")
+    inspect.add_argument("--candidate", action="append", metavar="ROOT", help="With --identity --prior, also compare this root; repeatable")
+    inspect.add_argument("--expected-identity", metavar="GUARD", help="With --identity, fail unless the observed guard is unchanged")
     group.add_argument("--assurance", action="store_true")
     group.add_argument("--assurance-summary", action="store_true")
     group.add_argument("--assurance-detail", action="store_true")
@@ -146,9 +151,14 @@ def run_queries(args):
     if args.command == "inspect":
             if args.checkpoint_id and args.continuation in (None, "*"):
                 raise PyramidError("--checkpoint-id requires --continuation NODE")
+            if not args.identity and (args.prior is not None or args.candidate or args.expected_identity is not None):
+                raise PyramidError("--prior, --candidate and --expected-identity require --identity")
             if args.continuation is not None:
                 from pyramid_checkpoint import inspect_continuation
                 return inspect_continuation(args.project, args.continuation, not args.compact, args.checkpoint_id), 0
+            if args.identity:
+                from pyramid_identity_io import inspect_identity
+                return inspect_identity(args.project, args.prior, args.candidate or (), args.expected_identity), 0
             if args.explain and not args.harness:
                 raise PyramidError("--explain requires --harness")
             if args.explain_page is not None and (not args.explain or args.explain_page < 1):

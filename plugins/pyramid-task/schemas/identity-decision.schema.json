@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/identity-decision.schema.json",
+  "title": "Reference-only comparison of a saved identity observation with current places",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "authority", "decided_at", "prior", "target", "relation", "reasons", "levels", "tasks", "invalidated", "last_known", "successor", "review", "candidates"],
+  "properties": {
+    "schema": {"const": "pyramid-identity-decision-v1"},
+    "authority": {"const": "reference_only"},
+    "decided_at": {"type": "string", "minLength": 1},
+    "prior": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "observed_at", "guard"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "observed_at": {"type": "string", "minLength": 1},
+        "guard": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "status", "guard"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "status": {"enum": ["verified", "no-project", "unverified", "absent", "unreachable"]},
+        "guard": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]}
+      }
+    },
+    "relation": {"$ref": "#/$defs/relation"},
+    "reasons": {"$ref": "#/$defs/reasons"},
+    "levels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "checkout", "project", "intent"],
+      "properties": {
+        "repository": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]},
+        "checkout": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]},
+        "project": {"$ref": "#/$defs/level"},
+        "intent": {"$ref": "#/$defs/level"}
+      }
+    },
+    "tasks": {"type": "array", "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "relation", "claim"],
+      "properties": {
+        "node_id": {"type": "string", "minLength": 1},
+        "relation": {"$ref": "#/$defs/relation"},
+        "claim": {"enum": ["unchanged", "changed", "absent", null]}
+      }
+    }},
+    "invalidated": {"type": "array", "uniqueItems": true, "items": {"enum": ["all", "location", "device", "repository", "intent", "claims", "revision"]}},
+    "last_known": {"anyOf": [{
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "status"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "status": {"enum": ["verified", "replaced", "uncertain", "absent", "unreachable"]}
+      }
+    }, {"type": "null"}]},
+    "successor": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]},
+    "review": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/path"}},
+    "candidates": {"type": "array", "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "relation", "reasons"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "relation": {"$ref": "#/$defs/relation"},
+        "reasons": {"$ref": "#/$defs/reasons"}
+      }
+    }}
+  },
+  "if": {"properties": {"relation": {"const": "continuous"}}},
+  "then": {"properties": {"invalidated": {"not": {"contains": {"const": "all"}}}, "reasons": {"maxItems": 0}, "successor": {"type": "string"}}},
+  "else": {"properties": {"invalidated": {"const": ["all"]}}},
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])"},
+    "path": {"type": "string", "minLength": 1},
+    "relation": {"enum": ["continuous", "uncertain", "separate"]},
+    "reasons": {"type": "array", "uniqueItems": true, "items": {"enum": [
+      "root-missing", "unreadable", "project-missing", "metadata-redirected", "project-invalid", "storage-pending",
+      "changed-while-reading", "snapshot", "git-unreadable", "worktree-unregistered",
+      "repository-changed", "repository-missing", "checkout-changed", "root-changed", "metadata-changed",
+      "anchor-changed", "anchor-missing", "device-changed", "history-unrelated", "history-forked", "history-behind",
+      "history-unconfirmed", "intent-changed", "original-verified", "successor-ambiguous"
+    ]}},
+    "level": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relation", "reasons"],
+      "properties": {"relation": {"$ref": "#/$defs/relation"}, "reasons": {"$ref": "#/$defs/reasons"}}
+    }
+  }
+}
