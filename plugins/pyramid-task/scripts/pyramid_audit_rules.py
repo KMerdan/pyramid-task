@@ -5,7 +5,8 @@ Which version a result concerns is decided before, in `pyramid_check_holds.Check
 """
 from pyramid_change_io import _assurance_audit_errors
 from pyramid_diagnosis import pending_reason
-from pyramid_errors import PyramidError
+from pyramid_errors import PyramidError, described
+from pyramid_files import nested_too_deeply
 from pyramid_graph import node_map
 from pyramid_proof_io import _audit_proof_dependencies, _normalize_proofs
 from pyramid_results import _audit_prerequisite_errors, _validate_audit_result
@@ -16,6 +17,17 @@ def examine(paths, plan, state, nid, evidence, verdict):
 
     Reads only. The Lean acceptance proof is not part of it. `audit` runs that last.
     """
+    try:
+        return examined(paths, plan, state, nid, evidence, verdict)
+    except (PyramidError, OSError):
+        raise
+    except Exception as exc:  # A model wrote the result. Whatever it breaks here, nobody can record it.
+        raise PyramidError(f"Invalid audit result. {described(exc)}") from exc
+
+
+def examined(paths, plan, state, nid, evidence, verdict):
+    if nested_too_deeply(evidence):
+        raise PyramidError("Invalid audit result. It is nested too deeply")
     node, item, submitted = node_map(plan)[nid], state["nodes"][nid], evidence.get("checks")
     if verdict == "pass":
         evidence = _normalize_proofs(paths, plan, state, nid, evidence)

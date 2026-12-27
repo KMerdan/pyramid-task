@@ -504,7 +504,11 @@ def _artifact(root: Path, artifact: dict) -> tuple[Path, bytes]:
     if rel.startswith('.pyramid/') and not rel.startswith(ARTIFACT_DIR + '/'):
         raise VerificationError('Do not stage proof inside canonical .pyramid storage')
     path = root / rel
-    if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
+    try:
+        found = path.resolve().is_relative_to(root.resolve()) and path.is_file()
+    except (ValueError, RuntimeError):  # A NUL character, or links in a circle before Python 3.13.
+        found = False
+    if not found:
         raise VerificationError(f'Missing or out-of-project artifact: {rel}')
     if path.stat().st_size > MAX_ARTIFACT_BYTES:
         raise VerificationError(f'Artifact exceeds 16 MiB; retain bounded acceptance evidence: {rel}')

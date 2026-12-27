@@ -49,6 +49,17 @@ def parse_json(text: str) -> Any:
     return data
 
 
+def nested_too_deeply(value: Any, limit: int = 100) -> bool:
+    """Python reads lists and objects some hundred levels deeper than it can copy or save them. No result needs that."""
+    level = [value]
+    for _ in range(limit):
+        level = [item for value in level for item in
+                 (value.values() if isinstance(value, dict) else value if isinstance(value, list) else ())]
+        if not level:
+            return False
+    return True
+
+
 def load_json(path: Path) -> dict[str, Any]:
     try:
         data = parse_json(path.read_text(encoding="utf-8"))

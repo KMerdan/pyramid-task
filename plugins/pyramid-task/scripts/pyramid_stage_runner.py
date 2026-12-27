@@ -7,7 +7,7 @@ from pathlib import Path
 from pyramid_audit_rules import refusal
 from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited_version,
                                  authorize, beside, locate, older_stops)
-from pyramid_errors import PyramidError
+from pyramid_errors import PyramidError, described
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
@@ -259,12 +259,12 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
 
 def interrupted(exc):
     """Report the saved stop when there is one. Otherwise describe the error itself."""
-    stopped = isinstance(exc, CheckStopped)
-    record = (stopped and exc.interruption) or diagnose(str(exc))
+    stopped, message = isinstance(exc, CheckStopped), described(exc)
+    record = (stopped and exc.interruption) or diagnose(message)
     if stopped or record["category"] in WAITING:
-        return {"status": "waiting", "blockers": [str(exc)], "interruption": record,
+        return {"status": "waiting", "blockers": [message], "interruption": record,
                 **({"hold_sha256": exc.hold_sha256} if stopped and exc.hold_sha256 else {})}
-    return {"status": "retryable", "reason": str(exc), "interruption": record}
+    return {"status": "retryable", "reason": message, "interruption": record}
 
 
 def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None, expected_policy=None,
@@ -292,7 +292,7 @@ def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None
             result = run_check(paths, plan["plan_id"], policy_hash, target, budget,
                                targeted=expected_policy is None and nid is not None, generation=generation,
                                retry_denied=retry_denied, approval_reference=approval_reference)
-        except (PyramidError, OSError) as exc:
+        except Exception as exc:  # Whatever went wrong here concerns this node only.
             if retry_denied:
                 raise
             result = interrupted(exc)
@@ -306,5 +306,5 @@ def checks_after_commit(project, event, nid=None, budget=DEFAULT_CONTEXT_BYTES):
     try:
         expected = (binding["plan_id"], binding["policy_sha256"], binding.get("selection_generation"))
         return pending_checks(project, nid, budget, expected_policy=expected)
-    except (PyramidError, OSError) as exc:
+    except Exception as exc:
         return [{"node": nid, **interrupted(exc)}]

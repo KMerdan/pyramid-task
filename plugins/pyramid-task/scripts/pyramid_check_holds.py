@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pyramid_check_legacy import Ledger, archive_state, archives, implementations
-from pyramid_errors import PyramidError
+from pyramid_errors import PyramidError, described
 from pyramid_files import fcntl, listed, load_json, parse_time, project_lock, utc_now, write_json
 from pyramid_graph import node_map
 from pyramid_interruptions import ACTIONS, diagnose, interruption
@@ -392,15 +392,16 @@ class Attempt:
     def __exit__(self, _, exc, trace):
         if exc is None:
             self.finish()
-        elif isinstance(exc, (PyramidError, OSError)):
+        elif isinstance(exc, Exception):
             self.fail(exc)
 
     def fail(self, exc):
         """Report the saved stop, which can differ from this error when a write failed."""
-        message = str(exc) + (". The previous approval has been consumed" if self.approval else "")
+        message = described(exc) + (". The previous approval has been consumed" if self.approval else "")
         try:
             with project_lock(self.paths):
-                self.settle(exc, diagnose(str(exc)))
+                if isinstance(exc, (PyramidError, OSError)):  # Any other error leaves the outcome open.
+                    self.settle(exc, diagnose(str(exc)))
         except (PyramidError, OSError) as error:
             message += f". Check remains blocked. Cannot save its outcome: {error}"
         stop = self.current()
