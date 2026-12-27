@@ -122,6 +122,10 @@ class Host:
         return [binding["node"] for binding, _ in self.sent]
 
 
+class NoHost(BaseException):
+    """A scan reports every `Exception` as the problem of one node. This one must reach the test."""
+
+
 class CheckCase(flows.WorkflowCase):
     copies = 0
 
@@ -129,7 +133,7 @@ class CheckCase(flows.WorkflowCase):
         super().setUp()
         # A test that forgets its host must fail instead of starting the installed CLI.
         for module in (routing.runner, routing.models):
-            guard = patch.object(module, "run_worker", side_effect=AssertionError("no simulated host"))
+            guard = patch.object(module, "run_worker", side_effect=NoHost("no simulated host"))
             guard.start()
             self.addCleanup(guard.stop)
 
@@ -474,7 +478,9 @@ class Decisions(CheckCase):
                 for name in (damaged.name, candidate.name):
                     self.assertIn(name, check["reason"])
                 jsonschema.validate([check], self.schema("stage-checks"))
-                self.assertNotIn("reason", self.pending())
+                # An automatic Check never replaces the file of a direct audit.
+                stays = entry == "direct" and file == "candidate" and content != b'{"a": 1}'
+                self.assertEqual(stays, damaged.name in self.pending().get("reason", ""))
                 self.assertEqual([NODE, SIBLING, NODE], host.nodes)
 
     def test_damaged_receipt_is_not_reported_as_rework(self):
@@ -497,20 +503,65 @@ class Decisions(CheckCase):
                 self.assertEqual("pass", self.accept(NODE, again)["status"])
 
     def test_malformed_answer_is_invalid_output(self):
-        """JSON can contain half a character, but no file and no digest can. The next request needs no decision."""
+        """JSON can contain half a character or 1,000 nested lists, but no file and no digest can. The next request
+        needs no decision."""
         self.implement()
         lists = dict.fromkeys(("impact_ids", "inspection_ids", "finding_ids", "limitations", "scope_review"), [])
-        half = {"continuation_notes": ["\ud83d"]}
-        for entry, (values, escaped) in self.cases(product(ENTRIES, ((half, True), (half, False), ({"assurance": lists}, True)))):
+        contents = (r'"continuation_notes": ["\ud83d"]', '"continuation_notes": ["\ud83d"]',
+                    f'"assurance": {json.dumps(lists)}',
+                    *(f'"extra": {"[" * levels}{"]" * levels}' for levels in (101, 990, 5000, 200_000)))
+        for entry, content in self.cases(product(ENTRIES, contents)):
             def malformed(*request):
                 text, observed = answer(*request)
-                return json.dumps({**json.loads(text), **values}, ensure_ascii=escaped), observed
+                return f"{text[:-1]}, {content}}}", observed
 
-            with self.subTest(entry=entry, values=list(values), escaped=escaped), self.host(malformed) as host:
+            with self.subTest(entry=entry, content=ascii(content[:40]), size=len(content)), self.host(malformed) as host:
                 self.assertRegex(json.dumps(self.attempt(entry)), "Worker output|Invalid audit output")
                 self.assertEqual({}, self.records())
                 self.assertIn("model_run", self.attempt(entry))
                 self.assertEqual([NODE] * 2, host.nodes)
+
+    def test_unexpected_error_of_the_host_leaves_the_outcome_open(self):
+        """Nobody knows then whether the request ran. The report names the stop that the owner has to decide on."""
+        self.implement()
+        for entry in self.cases(ENTRIES):
+            def fail(*_):
+                raise KeyError("thread")
+
+            with self.subTest(entry=entry), self.host(fail) as host:
+                report = self.attempt(entry)
+                self.assertIn("KeyError", json.dumps(report))
+                self.assertEqual(("unconfirmed", self.hold()["hold_sha256"]),
+                                 (report["interruption"]["category"], report["hold_sha256"]))
+                self.assert_blocked()
+                self.assertEqual([NODE], host.nodes)
+                self.attempt(entry, *self.approval(report))
+                self.assertEqual(("ready", [NODE] * 2), (self.pending()["status"], host.nodes))
+
+    def test_unexpected_error_of_one_task_stops_no_other(self):
+        """Whatever a saved file contains, another task still gets its Check and the update stays accepted."""
+        self.implement()
+        run_check = routing.runner.run_check
+
+        def fail(paths, plan_id, policy, node, *args, **kwargs):
+            if node == NODE:
+                raise KeyError("target")
+            return run_check(paths, plan_id, policy, node, *args, **kwargs)
+
+        with self.host("offline"):
+            self.submit(self.work(SIBLING), SIBLING)
+        with patch.object(routing.runner, "run_check", fail), self.host() as host:
+            reports = self.main("models", "pending-checks", "--host", "codex")[1]["stage_checks"]
+            jsonschema.validate(reports, self.schema("stage-checks"))
+            self.assertEqual({NODE: ("retryable", "KeyError: 'target'"), SIBLING: ("ready", None)},
+                             {entry["node"]: (entry["status"], entry.get("reason")) for entry in reports})
+            self.assertEqual([SIBLING], host.nodes)
+        self.reopen(SIBLING)
+        with patch.object(routing.runner, "pending_checks", side_effect=KeyError("plan")):
+            report, = self.submit(self.work(SIBLING), SIBLING)["stage_checks"]
+        jsonschema.validate([report], self.schema("stage-checks"))
+        self.assertEqual("KeyError: 'plan'", report["reason"])
+        self.assertEqual("implemented", load_json(self.paths["state"])["nodes"][SIBLING]["execution"])
 
     def test_every_scan_names_a_damaged_record(self):
         """A completed Check, a proof gap or a small budget does not hide which file to inspect."""
@@ -1008,15 +1059,20 @@ class AddedContext(CheckCase):
             self.attempt("automatic", *self.approval(self.hold()), "--context-bytes", other)
             self.assertEqual([NODE], host.nodes)
 
-    def test_added_record_that_no_longer_fits_repeats_no_request(self):
-        """The host would get the same packet and ask for the same record. The report names the budget instead."""
-        self.implement()
+    def enough(self):
+        """The smallest budget that holds an added record. With less the first packet still fits and stays the same."""
         size = budget_report(self.packet(DEFAULT_CONTEXT_BYTES), 0)["minimum"]
         omitted = next(entry for entry in self.packet(size)["background"] if "value" not in entry)
         with self.assertRaisesRegex(PyramidError, "requires at least") as error:
             self.packet(size, {"status": "needs_context", **omitted, "key": "claim"})
         enough = int(re.search(r"at least (\d+)", str(error.exception))[1])
         self.assertEqual(self.packet(enough), self.packet(enough - 1))
+        return enough
+
+    def test_added_record_that_no_longer_fits_repeats_no_request(self):
+        """The host would get the same packet and ask for the same record. The report names the budget instead."""
+        self.implement()
+        enough = self.enough()
         with self.host(*[wants_context] * 9) as host:
             first = self.pending("--context-bytes", enough)
             self.assertEqual(("ready", 2), (first["status"], len(host.sent)))
@@ -1038,6 +1094,39 @@ class AddedContext(CheckCase):
                 self.assertEqual([], host.sent)
                 self.assertEqual(before, self.ledger())
                 self.assertEqual("pass", self.accept(NODE, check)["status"])
+
+    def test_approval_is_not_spent_on_a_budget_that_cannot_hold_the_added_record(self):
+        """The packet is built first. The same approval still sends one request, with a budget that holds it."""
+        self.implement()
+        enough = self.enough()
+
+        def asked_by_a_completed_check():
+            with self.host(wants_context, wants_context, "approval denied"):
+                self.pending("--context-bytes", enough)
+                self.direct("--context-bytes", enough - 1)
+
+        def asked_after_the_first_approval():
+            with self.host("approval denied", wants_context):
+                self.pending("--context-bytes", enough)
+                self.direct(*self.approval(self.hold()), "--context-bytes", enough)
+
+        cases = (asked_by_a_completed_check, "automatic"), *product((asked_after_the_first_approval,), ENTRIES)
+        for origin, entry in self.cases(cases):
+            with self.subTest(origin=origin.__name__, entry=entry):
+                origin()
+                held, before = self.hold(), self.records()
+                with self.host(wants_context, wants_context) as host:
+                    for flags in (self.approval(held), (), self.approval(held)):
+                        report = self.attempt(entry, *flags, "--context-bytes", enough - 1)
+                        self.assertIn(f"requires at least {enough} ", json.dumps(report))
+                        self.assertEqual(held["hold_sha256"], report["hold_sha256"])
+                    self.assertEqual(([], before), (host.sent, self.records()))
+                with self.host() as host:
+                    for _ in range(2):
+                        self.attempt(entry, *self.approval(held), "--context-bytes", enough)
+                    (_, prompt), = host.sent
+                    self.assertIn("resolved_context", sections(prompt))
+                    self.assertEqual("ready", self.pending("--context-bytes", enough - 1)["status"])
 
     def test_equal_answer_to_an_earlier_packet_needs_its_receipt(self):
         """The receipt of the later packet replaced it. A damaged copy costs one request and stops nothing."""
@@ -1256,6 +1345,22 @@ class SharedPacket(CheckCase):
                 self.assertEqual([less, first if entry == "direct" else less], self.digests(host))
                 self.assertEqual("ready", self.pending("--context-bytes", other)["status"])
                 self.assertEqual(2, len(host.sent))
+
+    def test_report_of_a_stop_names_the_record_that_another_check_asked_for(self):
+        """The stop names only what its own worker asked for. An approved scan starts where the completed Check ended."""
+        self.implement()
+        enough, other, *_ = self.walk()
+        with self.host(wants_context, wants_context, "approval denied"):
+            self.pending("--context-bytes", enough)
+            self.direct("--context-bytes", other)
+        with self.host() as host:
+            report, direct = self.pending("--context-bytes", other), self.direct("--context-bytes", other)
+            for stopped, named in (report["blockers"][0], True), (direct["error"], False):
+                self.assertEqual(named, "contains the key claim of .pyramid/plan.json#/evidence/1," in stopped)
+                self.assertIn(report["hold_sha256"], stopped)
+            self.assertNotIn("context_recovery", report["interruption"])
+            self.pending("--node", NODE, *self.approval(report), "--context-bytes", other)
+            self.assertEqual([self.digest(other, "claim")], self.digests(host))
 
     def test_decision_sends_the_record_under_review(self):
         """A direct audit asked for another record than the completed Check, and the preview shows that one."""
