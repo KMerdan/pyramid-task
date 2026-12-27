@@ -20,7 +20,7 @@ from pyramid_files import fcntl, listed, load_json, parse_time, project_lock, ut
 from pyramid_graph import node_map
 from pyramid_interruptions import ACTIONS, diagnose, interruption
 from pyramid_local import durable, sync_if_supported
-from pyramid_model_receipts import check_observation, run_binding
+from pyramid_model_receipts import equal_runs, run_binding
 from pyramid_stage_dispatch import ContextRequested, check_snapshot
 from pyramid_state import audit_mutation_guard, beyond_guard, canonical_sha256
 from pyramid_storage import implementation_frontier, load_assurance_bundle
@@ -74,9 +74,9 @@ class Stop:
         return {"interruption": self.record, "hold_sha256": self.token}
 
 
-def beside(stop, problem=None):
+def beside(stop, *problems):
     """What to report with a completed Check: the stop that remains and the files to inspect."""
-    reason = " ".join(filter(None, (problem, *(stop.notes if stop else ()))))
+    reason = " ".join(filter(None, (*problems, *(stop.notes if stop else ()))))
     return {**({"reason": reason} if reason else {}), **(stop.report if stop else {})}
 
 
@@ -249,10 +249,15 @@ class Check:
     def version(self):
         return canonical_sha256(self.own)
 
-    def answered_by(self, receipt):
-        """Whether a verified result concerns this version. `audit`, every scan and the preview ask only here."""
-        version = receipt.get("audited_sha256")
-        return self.ledger.proves(receipt) if version is None else version == self.version
+    def receipts(self, run):
+        """The receipts which prove that a verified result concerns this version.
+
+        `audit`, every scan and the preview ask only here. Checks of several versions can return an equal result.
+        """
+        for receipt in equal_runs(self.ledger.paths, run):
+            version = receipt.get("audited_sha256")
+            if self.ledger.proves(receipt) if version is None else version == self.version:
+                yield receipt
 
     @property
     def candidate(self):
@@ -276,17 +281,6 @@ class Check:
                     path.unlink(missing_ok=True)
         if not any(path.exists() for path in (*self.older, *self.unexplained)):
             self.hold.unlink(missing_ok=True)
-
-    def requested_context(self, stop, memory):
-        """The excerpt already asked for, while the same model would get the same packet."""
-        recovery = stop and stop.record.get("context_recovery")
-        try:
-            if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
-                check_observation(self.binding, recovery["observation"])
-                return recovery
-        except (PyramidError, KeyError, TypeError):
-            pass
-        return None
 
 
 def audit_binding(plan, state, nid, baseline, assurance, frontier):
@@ -447,6 +441,6 @@ class Attempt:
         except (PyramidError, OSError) as exc:
             self.problem = f"Check completed. Its next request needs a decision. Cannot clear its pending status: {exc}"
 
-    def remaining(self):
+    def remaining(self, *problems):
         """What a completed request leaves for the next one."""
-        return beside(self.current(), self.problem)
+        return beside(self.current(), *problems, self.problem)

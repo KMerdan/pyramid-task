@@ -603,8 +603,10 @@ def audit_node(
             check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan, state=state,
                            frontier=frontier, older=())
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], check.binding["guard"])
-            if not check.answered_by(model_run["model_run"]):
+            receipt = next(check.receipts(model_run["model_run"]), None)
+            if not receipt:
                 raise PyramidError(outdated(nid, model_run["model_run"]))
+            model_run["model_run"] = receipt
         submitted_checks = evidence.get("checks")
         if result_value == "pass":
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)

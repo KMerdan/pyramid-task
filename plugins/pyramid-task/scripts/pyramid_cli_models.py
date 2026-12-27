@@ -262,7 +262,7 @@ def run(args):
         retry = {}
         if preview and args.operation == "audit":
             # Preview exactly what the next approved request would send.
-            retry = dict(recovery=requested_context(paths, selection, memory))
+            retry = dict(requests=[requested_context(paths, selection)])
         elif args.operation == "audit":
             dispatch = direct_check
             retry = dict(retry_denied=args.retry_denied, approval_reference=args.approval_reference)

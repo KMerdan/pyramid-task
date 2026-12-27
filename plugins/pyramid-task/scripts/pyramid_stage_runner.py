@@ -10,9 +10,9 @@ from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
-from pyramid_model_receipts import equal_runs, verified_run
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, PacketTooLarge
-from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
+from pyramid_model_receipts import keep_earlier, kept, load_receipt, receipt_path, verified_run
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
+from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output, requested_packet
 from pyramid_state import canonical_sha256, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
 
@@ -57,11 +57,11 @@ def direct_check(paths, operation, nid, budget, binding, memory, instructions, o
     return {**result, "output": str(output)}
 
 
-def requested_context(paths, binding, memory):
-    """What the next request for this Check would add to its packet. Reads only."""
+def requested_context(paths, binding):
+    """What a worker of this Check asked for before it stopped. Reads only."""
     with project_lock(paths):
-        check = locate(paths, binding, older=older_stops(paths))
-        return check.requested_context(check.stop(), memory)
+        stop = locate(paths, binding, older=older_stops(paths)).stop()
+        return stop and stop.record.get("context_recovery")
 
 
 def pending_nodes(plan, state, nid):
@@ -71,10 +71,12 @@ def pending_nodes(plan, state, nid):
             and state["nodes"][node["id"]]["verification"] == "pending"]
 
 
-def send_check(paths, check, stop, approval, budget, memory, instructions, output, *, worker, scan=False, **kwargs):
-    """The only route to a Check worker. Return its result beside any remaining stop.
+def send_check(paths, check, stop, approval, budget, memory, instructions, output, *, worker, scan=False, asked=(),
+               problems=(), **kwargs):
+    """The only route to a Check worker. Return its result beside any remaining stop and other `problems`.
 
-    A scan that was overtaken by another change returns nothing.
+    A worker that `asked` for one more record already answered the same first packet, so only the packet with
+    that record is sent. A scan that was overtaken by another change returns nothing.
     """
     binding = check.binding
     # Replace a stale candidate only after the replacement has a verified receipt.
@@ -84,9 +86,9 @@ def send_check(paths, check, stop, approval, budget, memory, instructions, outpu
         with attempt as gate:
             result = dispatch_stage(paths, "audit", binding["node"], budget, binding, memory, instructions, candidate,
                                     worker=gate(worker), retry_approval=approval, audited=check.version,
-                                    recovery=check.requested_context(stop, memory), **kwargs)
+                                    requests=(attempt.recovery, *asked), **kwargs)
             published = publish_check(paths, check, candidate, output, scan)
-    return {**result, **attempt.remaining()} if published else None
+    return {**result, **attempt.remaining(*problems)} if published else None
 
 
 def publish_check(paths, check, candidate, output, scan):
@@ -119,30 +121,49 @@ def saved_check(paths, plan, binding, output):
         return None
 
 
-def ready_check(paths, plan, check, *names):
-    """The first of these candidates that concerns the current version, and the file for a new one.
+def damaged_checks(paths, binding, *outputs):
+    """What is wrong with the saved results. The next Check can replace these files, so its report tells it."""
+    problems = []
+    for path in (path for output in outputs for path in (output, *kept(output)) if path.exists()):
+        try:
+            digest = canonical_sha256(load_json(path))
+            receipt = receipt_path(paths, binding, digest)
+            for proof in (receipt, *kept(receipt)):
+                load_receipt(paths, binding, digest, proof)
+        except (PyramidError, OSError) as exc:
+            problems.append(f"The saved result {path.name} is incomplete or damaged. {exc}.")
+    return problems
 
-    A result of another version keeps its file.
+
+def ready_checks(paths, plan, check, output):
+    """The results of the current version saved in this file and beside it, once with each receipt."""
+    for path in (output, *kept(output)):
+        saved = saved_check(paths, plan, check.binding, path)
+        for run in check.receipts(saved["model_run"]) if saved else ():
+            yield {**saved, "model_run": run}
+
+
+def automatic_checks(paths, plan, check, memory):
+    """The file for an automatic result, and the results of the current version that got the same first packet.
+
+    5.3 looks for a result under the name of that packet. A result of another version keeps the file.
     """
-    for name in names:
-        output = check.candidate.with_name(name)
-        saved = saved_check(paths, plan, check.binding, output)
-        if not saved or check.answered_by(saved["model_run"]):
-            return saved, output
-    return None, output
+    for parts in ([check.binding, memory], [check.binding, memory, check.own]):
+        output = check.candidate.with_name(canonical_sha256(parts) + ".json")
+        results = [*ready_checks(paths, plan, check, output)]
+        if results or not saved_check(paths, plan, check.binding, output):
+            break
+    return output, results
 
 
-def current_packet(project, run, binding, memory, budget):
-    """An automatic candidate is reused only for the packet that would be sent now."""
-    recovery = run.get("context_recovery")
-    try:
-        if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
-            _, memory = active_binding(project, "audit", binding["node"], budget, recovery=recovery["request"])
-    except PacketTooLarge:
-        raise  # The packet is known, but this budget does not hold it. Another request would only show that again.
-    except (PyramidError, KeyError, TypeError, AttributeError):
-        return False  # The receipt is damaged, so nobody can tell which packet it answered.
-    return run.get("stage_context_sha256") == canonical_sha256(memory)
+def answered(project, results, binding, memory, budget):
+    """The result whose Check got exactly what would be sent now, with the record that its worker asked for."""
+    for result in results:
+        run = result["model_run"]
+        packet, _ = requested_packet(project, binding, budget, memory, run.get("context_recovery"))
+        if run.get("stage_context_sha256") == canonical_sha256(packet):
+            return result
+    return None
 
 
 def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, generation=None,
@@ -167,7 +188,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                         "blockers": [*blockers, *(stop.notes if stop else ())]}
 
             # A completed candidate needs no other request, even if a later one stopped.
-            ready, _ = ready_check(paths, plan, check, check.candidate.name)
+            ready = next(ready_checks(paths, plan, check, check.candidate), None)
             if ready and not retry_denied:
                 return {**ready, **beside(stop)}
             # A diagnosed obligation needs an explicit, evidence-bearing Check
@@ -181,23 +202,25 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 binding, memory = active_binding(paths["root"], "audit", nid, budget)
                 if memory["audit_blockers"]:
                     return waiting(memory["audit_blockers"])
-                # 5.3 looks for a result under the name of its packet. Another version can have an equal packet.
-                ready, automatic = ready_check(paths, plan, check, *(
-                    canonical_sha256(parts) + ".json" for parts in ([binding, memory], [binding, memory, check.own])))
-                for run in equal_runs(paths, ready["model_run"]) if ready and not retry_denied else ():
-                    if check.answered_by(run) and current_packet(paths["root"], run, binding, memory, budget):
-                        return {**ready, "model_run": run, **beside(stop)}
+                automatic, results = automatic_checks(paths, plan, check, memory)
+                ready = None if retry_denied else answered(paths["root"], results, binding, memory, budget)
+                if ready:
+                    return {**ready, **beside(stop)}
             except (PyramidError, OSError) as exc:
                 raise CheckStopped(str(exc), stop) if stop else exc
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
             resume = {"approval-timeout"} if targeted else ()
             approval = authorize(stop, retry_denied, approval_reference, resume=resume)
             output = check.candidate if approval else automatic
+            problems = damaged_checks(paths, check.binding, check.candidate, automatic)
+            if results and not approval:
+                keep_earlier(output)  # These results answered other packets. They still count.
         instruction = (Path(__file__).resolve().parent.parent / "references" / "automatic-check.md").read_text(
             encoding="utf-8")
         try:
-            result = send_check(paths, check, stop, approval, budget, memory, instruction, output,
-                                worker=run_worker, scan=True)
+            result = send_check(paths, check, stop, approval, budget, memory, instruction, output, worker=run_worker,
+                                scan=True, asked=[done["model_run"].get("context_recovery") for done in results],
+                                problems=problems)
         except (PyramidError, OSError) as exc:
             return interrupted(exc)
         if not result:

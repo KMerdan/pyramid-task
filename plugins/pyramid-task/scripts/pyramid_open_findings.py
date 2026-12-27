@@ -4,6 +4,7 @@ A finding is open until an accepted result contains it or its subject changes. W
 cannot be read gets an entry of its own and hides nothing else.
 """
 import os
+import re
 
 from pyramid_check_holds import audit_binding, locate
 from pyramid_check_legacy import Ledger
@@ -15,6 +16,8 @@ from pyramid_state import canonical_sha256, context_identity, task_mutation_guar
 from pyramid_storage import implementation_frontier, load_assurance_bundle
 
 UNREADABLE = (PyramidError, OSError)
+# A result file, or one that a later result of the same first packet replaced.
+RESULT = re.compile(r"[a-f0-9]{64}(\.[a-f0-9]{16})?")
 
 
 def open_findings(paths, plan, state):
@@ -32,11 +35,11 @@ def open_findings(paths, plan, state):
                                             for key in ("node", "operation", "output_sha256", "unreadable")])
 
 
-def saved_records(folder):
-    """The records of a folder and the problems with those that cannot be read, by the digest that names them."""
+def saved_records(folder, names=DIGEST):
+    """The records of a folder and the problems with those that cannot be read, by name."""
     records, damaged = {}, {}
     for path in listed(folder, ".json"):
-        if DIGEST.fullmatch(path.stem):
+        if names.fullmatch(path.stem):
             try:
                 records[path.stem] = load_json(path)
             except UNREADABLE as exc:
@@ -89,14 +92,15 @@ def worker_notes(paths, plan, state, baseline, assurance, receipts):
 def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submitted):
     """The notes and failed checks of every verified Check result that answers its node as it is now.
 
-    These are the results that `audit` would accept. The receipt keeps the findings when a later Check replaces
-    the result file. A receipt of 5.3 has no failed checks, and its version must be proven.
+    `audit` accepts no others. It can still refuse one for what it says, but its findings retire all the same.
+    The receipt keeps them when a later Check replaces the result file. A receipt of 5.3 has no failed checks,
+    and its version must be proven.
     """
     frontier, ledger = implementation_frontier(paths), Ledger(paths, plan, state)
     checks = {node["id"]: locate(paths, audit_binding(plan, state, node["id"], baseline, assurance, frontier), plan=plan,
                                  state=state, frontier=frontier, older=(), ledger=ledger) for node in plan["nodes"]}
     folder = paths["meta"] / "model-runs" / "checks"
-    saved, damaged = saved_records(folder)
+    saved, damaged = saved_records(folder, RESULT)
     candidates = {check.candidate.stem: nid for nid, check in checks.items()}
     for name, problem in damaged.items():
         yield {"node": candidates.get(name), "operation": "audit", "unreadable": problem}
@@ -118,7 +122,8 @@ def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submit
         except UNREADABLE as exc:
             yield {**entry, "unreadable": str(exc)}
             continue
-        if not checks[nid].answered_by(record):
+        record = next(checks[nid].receipts(record), None)
+        if not record:
             continue
         # The digest proves the result file, so it goes first.
         result = results.get(digest)

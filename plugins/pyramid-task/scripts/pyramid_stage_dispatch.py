@@ -14,7 +14,7 @@ from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
 from pyramid_results import _validate_audit_result, continuation_errors
-from pyramid_stage_context import budget_report, encode_context, omitted, stage_context
+from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
 from pyramid_state import canonical_sha256, context_identity, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
 from pyramid_validation import validate_plan
@@ -56,6 +56,24 @@ def active_binding(project, operation, nid, budget, recovery=None, *, profile="f
         return binding, draft_context(binding, packet, profile, paths["root"], budget, preview=preview)
     return binding, stage_context(paths, plan, state, binding, packet, budget, baseline, assurance, frontier, recovery,
                                   compare_notes=compare_notes, preview=preview)
+
+
+def requested_packet(project, binding, budget, base, *requests):
+    """This packet with the record that a worker already asked for after it, and the request for that record.
+
+    The first request that concerns this packet counts. Without one, or when it is damaged, the packet stays as it is.
+    """
+    for recovery in requests:
+        try:
+            check_observation(binding, recovery["observation"])
+            if recovery["request"] and recovery["base_context_sha256"] == canonical_sha256(base):
+                return active_binding(project, binding["operation"], binding["node"], budget,
+                                      recovery=recovery["request"])[1], recovery
+        except PacketTooLarge:
+            raise  # Without the record the worker would only ask for it again.
+        except (PyramidError, KeyError, TypeError, AttributeError):
+            pass
+    return base, None
 
 
 def check_snapshot(project, binding, base, budget):
@@ -153,15 +171,14 @@ def read_artifact(text):
 
 def dispatch_stage(paths, operation, nid, budget, selection, memory, instructions, output, *, worker, policy=None,
                    preflight=False, review_base=None, review_keep=(), recipient=None, classes=(),
-                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, recovery=None,
+                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, requests=(),
                    audited=None):
     project = paths["root"]
     initial = operation == "plan"
-    base_memory = memory
-    if recovery is not None:
-        # An earlier attempt already asked for this excerpt of the same packet.
+    base_memory, recovery = memory, None
+    if any(requests):
         with project_lock(paths):
-            _, memory = active_binding(project, operation, nid, budget, recovery=recovery["request"])
+            memory, recovery = requested_packet(project, selection, budget, base_memory, *requests)
     if not instructions:
         raise PyramidError("Supply the work instructions and evidence")
     supplied = instructions

@@ -185,7 +185,10 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
 
 
 def keep_earlier(path):
-    """Another Check can return the same result. Its receipt gets the same name, so save the earlier one beside it."""
+    """Save a file beside itself before another Check replaces it.
+
+    The next receipt of an equal result has the same name, and so has the next result of the same first packet.
+    """
     try:
         earlier = load_json(path)
     except (PyramidError, OSError):
@@ -193,15 +196,19 @@ def keep_earlier(path):
     write_json(path.with_name(f"{path.stem}.{canonical_sha256(earlier)[:16]}.json"), earlier)
 
 
+def kept(path):
+    """The files that `keep_earlier` saved for this one."""
+    return [earlier for earlier in listed(path.parent, ".json")
+            if earlier.name.startswith(path.stem + ".") and earlier != path]
+
+
 def equal_runs(paths, run):
     """The receipt of a result, then those of the Checks that returned the same result before."""
     yield run
     binding, digest = run["binding"], run["output_sha256"]
-    path = receipt_path(paths, binding, digest)
-    for earlier in listed(path.parent, ".json"):
-        if earlier.name.startswith(path.stem + ".") and earlier != path:
-            with suppress(PyramidError, OSError):
-                yield load_receipt(paths, binding, digest, earlier)
+    for earlier in kept(receipt_path(paths, binding, digest)):
+        with suppress(PyramidError, OSError):
+            yield load_receipt(paths, binding, digest, earlier)
 
 
 def verified_run(paths, plan, operation, output, node=None, guard=None):
@@ -217,13 +224,9 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
     state = None if operation == "plan" else load_json(paths["state"])
     binding = run_binding(plan, operation, node, guard, state=state)
     digest = canonical_sha256(output)
-    path = receipt_path(paths, binding, digest)
-    if not path.is_file():
+    if not receipt_path(paths, binding, digest).is_file():
         raise PyramidError(f"Missing verified {binding['role']} output. Run models run --operation {operation} with the current packet.")
-    record = load_json(path)
-    if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
-            or record.get("output_sha256") != digest):
-        raise PyramidError("Model run receipt does not match the selected model and output")
+    record = load_receipt(paths, binding, digest)
     if operation in ("plan", "replan", "expand") and plan["model_policy"].get("lean"):
         report = record.get("lean")
         if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):
@@ -240,5 +243,4 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
                 raise PyramidError("Missing or failed Lean acceptance checks")
         if operation == "expand" and report.get("base_sha256") != canonical_sha256(plan):
             raise PyramidError("Plan changed since Lean verification. Dispatch expansion again.")
-    check_observation(binding, record.get("observation"))
     return {"model_run": record}

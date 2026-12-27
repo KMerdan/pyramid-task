@@ -54,5 +54,6 @@ A direct audit and an automatic Check share a local record for the same implemen
 - For missing proof without a refusal, gather fresh evidence and prepare an authorized `models run --operation audit`.
 - If an audit completed but could not write `--output`, use the saved candidate named in the error. Do not send it again.
 - If a message names a damaged record or one that no local history explains, inspect that file in `.pyramid/model-runs/checks` with the owner. Treat it as a refusal and decide with the reported `hold_sha256`. Do not delete it to release a Check.
+- If a `ready` entry says that a saved result is incomplete or damaged, nobody refused anything. The Check ran again, so review the new candidate.
 
 Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.
