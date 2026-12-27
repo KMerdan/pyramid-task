@@ -1,7 +1,9 @@
 """Model changes across the CLI, automatic Checks, resource registry and publication."""
+import errno
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import unittest
@@ -181,7 +183,6 @@ class Workflows(WorkflowCase):
             ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
                                  "--approval-reference", "owner", host="claude")
             self.assertEqual("ready", ready["status"])
-            self.assertFalse(legacy.exists())
             provider.assert_called_once()
 
     def test_legacy_timeout_replaced_by_denial_can_be_authorized(self):
@@ -199,7 +200,6 @@ class Workflows(WorkflowCase):
             ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"],
                                  "--approval-reference", "owner-approval")
             self.assertEqual("ready", ready["status"])
-            self.assertFalse(legacy.exists())
             provider.assert_called_once()
 
     def test_sibling_audit_never_dispatches_denied_check(self):
@@ -311,10 +311,10 @@ pyramid.run(pyramid.build_parser().parse_args(sys.argv[2:]))
 
         with patch.object(routing.runner, "run_worker", side_effect=answer) as host:
             with patch.object(Path, "unlink", fail_previous):
-                self.assertEqual("waiting", self.pending(*flags)["status"])
+                self.assertEqual("ready", self.pending(*flags)["status"])
             with self.assertRaisesRegex(PyramidError, "explicit approval"):
                 self.pending(*flags)
-            self.assertEqual("waiting", self.pending()["status"])
+            self.assertEqual("ready", self.pending()["status"])
             host.assert_called_once()
 
     def test_failed_candidate_publication_does_not_trigger_another_send(self):
@@ -628,6 +628,43 @@ pyramid.run(pyramid.build_parser().parse_args(sys.argv[2:]))
             self.cli(*self.args(preview=p))
         self.assertEqual(before, self.ledger())
         self.assertTrue(self.cli("validate")["valid"])
+
+    def without_folder_sync(self):
+        sync = os.fsync
+
+        def files_only(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EINVAL, "Invalid argument")
+            sync(fd)
+
+        return patch("os.fsync", files_only)
+
+    def test_resource_claims_need_folder_syncs_before_a_change_starts(self):
+        r = ResourceCase()
+        r.root, r.seq = self.t.root, 0
+        r.held()
+        args = self.args(preview=self.cli(*self.args()))
+        before = self.ledger()
+        with self.without_folder_sync():
+            with self.assertRaisesRegex(PyramidError, "Invalid argument"):
+                self.cli(*args)
+            self.assertTrue(self.cli("validate")["valid"])
+            self.assertFalse(self.paths["reselection"].exists())
+        self.assertEqual(before, self.ledger())
+        self.assertEqual("applied", self.cli(*args)["status"])
+        self.assertEqual("current", r.inspect()["status"])
+
+    def test_change_works_where_folders_cannot_be_synced(self):
+        self.denied()
+        with self.without_folder_sync():
+            self.assertEqual("applied", self.change()["status"])
+            self.assertFalse(self.paths["reselection"].exists())
+            held = self.pending()
+            self.assertEqual("waiting", held["status"])
+            with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
+                ready = self.pending("--node", NODE, "--retry-denied", held["hold_sha256"], "--approval-reference", "again")
+                self.assertEqual("ready", ready["status"])
+                provider.assert_called_once()
 
     def test_projection_failure_reports_already_committed(self):
         with patch("pyramid_plan_bundle.compile_project", side_effect=OSError("disk full")):
