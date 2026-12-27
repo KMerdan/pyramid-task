@@ -46,3 +46,9 @@ Use the [architecture](architecture.md) for authority and integration rules. Rea
 | Directory retirement, materialization and recovery | `pyramid_cold.py`, `pyramid_storage_transaction.py` | `test_storage_cold.py`, `test_storage_qualification.py` |
 
 Archive and qualification tests live under [maintainer tests](../tools/tests/). The [release notes](releases/4.6.0.md) link the benchmark and downgrade procedure.
+
+## Standalone skill packaging
+
+| Behavior | Implementation | Documentation |
+| --- | --- | --- |
+| Self-contained skill router and installer (`build`, `install`, `verify`, `rollback`, `uninstall`) | [standalone skill](../compat/pyramid-task-standalone/SKILL.md), [pyramid_skill.py](../compat/pyramid-task-standalone/scripts/pyramid_skill.py), `pyramid_runtime_pin.py` | [Standalone skill installation](standalone-skill.md) ([简体中文](standalone-skill.zh-CN.md)), [Standalone runtime baseline](standalone-baseline.md) |

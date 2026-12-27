@@ -2,9 +2,9 @@
 
 **Plan a change, pick it up in another session, and see what still needs testing.**
 
-Pyramid Task is a plugin for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
+Pyramid Task is a plugin and standalone skill for **Codex** and **Claude Code**. It saves the goal, tasks, handoffs, and test evidence in your project's `.pyramid/` directory. A new session can use those records to decide what to do next.
 
-[Install](#install) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.3](docs/releases/5.3.0.md) · [简体中文](README.zh-CN.md)
+[Install](#install) · [Standalone skill](#standalone-skill-no-plugin-required) · [First prompt](#run-your-first-intent) · [Local demo](#try-the-example) · [Interactive walkthrough](https://kmerdan.github.io/pyramid-task/#walkthrough) · [What's in 5.3](docs/releases/5.3.0.md) · [简体中文](README.zh-CN.md)
 
 > **“Yesterday we fixed the CSV importer. Can I safely retry a failed upload?”**
 
@@ -67,6 +67,44 @@ claude plugin update pyramid-task@kmerdan-skills
 ```
 
 Restart the host. Update every client that writes to the project. Keep ordinary archive directories while older readers are in use. If you still see an older build, use `codex plugin marketplace list` or `claude plugin marketplace list` to check whether the marketplace points to GitHub or a local checkout.
+
+</details>
+
+### Standalone skill (no plugin required)
+
+Install `pyramid-task-standalone` to use the full Pyramid Task V3 runtime without installing the plugin, adding a plugin marketplace, running Monitor, or opening Orca. It shares the same Python runtime and V3 contracts as the plugin. Requires Python 3.10+.
+
+```bash
+# From a Pyramid Task checkout
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host claude
+
+# Or build a portable directory for machines without a checkout
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py build --output /path/to/build-dir
+python3 /path/to/build-dir/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+```
+
+- **Install locations**: Claude Code uses `$CLAUDE_CONFIG_DIR/skills/pyramid-task-standalone` (fallback `~/.claude/skills/pyramid-task-standalone`); Codex uses `~/.agents/skills/pyramid-task-standalone`; use `--skills-dir DIR` for any custom path.
+- **Verify and invoke**: Start a new session, run `python3 scripts/pyramid_skill.py verify --project /path/to/your/project` from the installed skill directory (or pass `--host`), and invoke `$pyramid-task-standalone` (Codex) or `/pyramid-task-standalone` (Claude Code).
+- **Coexistence**: Maintenance requests for the standalone copy (install, verify, repair, roll back, uninstall) and requests that explicitly name `pyramid-task-standalone` use the standalone copy; for all other workflow requests, installed `pyramid-task:*` plugin skills take precedence by default. Compare `runtime_version` before switching an existing project between them.
+
+<details>
+<summary>Upgrade, roll back, or uninstall the standalone skill</summary>
+
+After argument parsing succeeds, commands print one JSON object and exit `0` on success or `2` on refusal (`--help` and argument errors print usage text). Add `--dry-run` to preview without writing. Project `.pyramid/` data, checkpoints, usage records, other skills, plugins, and host settings are never modified or removed.
+
+```bash
+# Upgrade or repair (keeps the last intact different version in .previous/)
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+
+# Roll back to the previous intact version (re-run verify --project afterwards)
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py rollback --host codex
+
+# Uninstall only this standalone skill directory
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py uninstall --host codex
+```
+
+Local edits inside the installed skill directory block replacement or removal unless `--force` is passed. See the [Standalone skill guide](docs/standalone-skill.md) for resource resolution, failure recovery, host discovery notes, and verification boundaries.
 
 </details>
 
@@ -213,4 +251,4 @@ Workers get a focused context packet and can look up missing facts on demand. Th
 
 </details>
 
-[Architecture](docs/architecture.md) · [Runtime and tests](docs/runtime-navigation.md) · [Contributing](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)
+[Architecture](docs/architecture.md) · [Standalone skill](docs/standalone-skill.md) · [Runtime and tests](docs/runtime-navigation.md) · [Contributing](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)

@@ -2,9 +2,9 @@
 
 **让编程助手跨会话接着做，也让你看清哪些功能还没验过。**
 
-Pyramid Task 是 **Codex** 和 **Claude Code** 的插件。它把目标、任务、交接记录和测试证据保存在项目的 `.pyramid/` 目录里。换一个会话，助手也能查到上次做到了哪一步。
+Pyramid Task 是面向 **Codex** 和 **Claude Code** 的插件与独立 Skill。它把目标、任务、交接记录和测试证据保存在项目的 `.pyramid/` 目录里。换一个会话，助手也能查到上次做到了哪一步。
 
-[安装](#安装) · [第一次使用](#第一次使用) · [本地演示](#本地演示) · [交互示例](https://kmerdan.github.io/pyramid-task/#walkthrough) · [存储与资源管理](#存储与资源管理) · [English](README.md)
+[安装](#安装) · [独立 Skill 安装](#独立-skill-安装无需插件) · [第一次使用](#第一次使用) · [本地演示](#本地演示) · [交互示例](https://kmerdan.github.io/pyramid-task/#walkthrough) · [存储与资源管理](#存储与资源管理) · [English](README.md)
 
 > **“昨天改好了 CSV 导入。上传到一半失败了，重新上传会不会重复写入？”**
 
@@ -67,6 +67,44 @@ claude plugin update pyramid-task@kmerdan-skills
 ```
 
 重启客户端。更新所有会写入这个项目的客户端。还有旧版客户端读取归档时，请保留普通归档目录。如果版本仍然没变，用 `codex plugin marketplace list` 或 `claude plugin marketplace list` 检查插件源指向 GitHub 还是本地目录。
+
+</details>
+
+### 独立 Skill 安装（无需插件）
+
+如果不想安装插件、配置插件市场、运行 Monitor 或打开 Orca，可以安装独立 Skill（`pyramid-task-standalone`）。它与插件共用同一套 Python 运行时和 V3 契约，需要 Python 3.10 及以上版本。
+
+```bash
+# 从 Pyramid Task 源码检出直接安装
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host claude
+
+# 或先构建脱离源码的便携目录，再在目标机器安装
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py build --output /path/to/build-dir
+python3 /path/to/build-dir/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+```
+
+- **安装位置**：Claude Code 默认安装到 `$CLAUDE_CONFIG_DIR/skills/pyramid-task-standalone`（未设置时为 `~/.claude/skills/pyramid-task-standalone`）；Codex 默认安装到 `~/.agents/skills/pyramid-task-standalone`；自定义位置可用 `--skills-dir DIR`。
+- **校验与调用**：启动新会话，在安装目录运行 `python3 scripts/pyramid_skill.py verify --project /path/to/your/project`（或附带 `--host`），然后在 Codex 中使用 `$pyramid-task-standalone`、在 Claude Code 中使用 `/pyramid-task-standalone`。
+- **与插件并存**：针对独立副本的维护请求（安装、校验、修复、回滚、卸载）以及明确指定 `pyramid-task-standalone` 的请求优先走独立副本；其余工作流请求在已安装插件时默认优先使用 `pyramid-task:*`。切换已有项目前先核对两者的 `runtime_version`。
+
+<details>
+<summary>升级、回滚或卸载独立 Skill</summary>
+
+参数解析成功后命令会输出单个 JSON 对象，成功退出 `0`，拒绝或失败退出 `2`（`--help` 与参数错误输出用法文本）；附加 `--dry-run` 可只预览不写入。项目 `.pyramid/` 数据、检查点、用量记录、其他 Skill、插件及宿主配置一律保留。
+
+```bash
+# 升级或修复（上一个完好不同版本会保留在 .previous/）
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py install --host codex
+
+# 回滚到上一保留版本（之后请对项目重新运行 verify --project）
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py rollback --host codex
+
+# 仅卸载此独立 Skill 目录
+python3 compat/pyramid-task-standalone/scripts/pyramid_skill.py uninstall --host codex
+```
+
+安装目录内若存在本地改动或额外文件，默认拒绝替换或删除，需显式附加 `--force`。完整参数、资源解析、中断恢复、宿主发现与验证范围见[独立 Skill 安装指南](docs/standalone-skill.zh-CN.md)。
 
 </details>
 
@@ -213,4 +251,4 @@ Plan 起草计划，Advise 调查不确定的问题，Execute 负责实现。启
 
 </details>
 
-[系统架构](docs/architecture.md) · [运行时与测试](docs/runtime-navigation.md) · [参与贡献](CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [MIT 许可证](LICENSE)
+[系统架构](docs/architecture.md) · [独立 Skill 安装](docs/standalone-skill.zh-CN.md) · [运行时与测试](docs/runtime-navigation.md) · [参与贡献](CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [MIT 许可证](LICENSE)
