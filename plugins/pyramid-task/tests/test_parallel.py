@@ -324,7 +324,7 @@ class ParallelFrontierTests(unittest.TestCase):
         self.assertEqual(4, args.max_agents)
 
     def test_pure_modules_do_not_depend_on_transaction_facade(self) -> None:
-        for module in ("pyramid_graph.py", "pyramid_parallel.py"):
+        for module in ("pyramid_graph.py", "pyramid_parallel.py", "pyramid_identity.py"):
             source = (PLUGIN_ROOT / "scripts" / module).read_text(encoding="utf-8")
             self.assertNotIn("import pyramid_core", source)
             self.assertNotIn("from pyramid_core", source)

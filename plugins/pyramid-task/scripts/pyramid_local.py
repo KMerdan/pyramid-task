@@ -22,6 +22,12 @@ def instance(root):
     return fingerprint([str(root), binding.st_dev, binding.st_ino])
 
 
+def native(path):
+    """Location-free file identity. A rename keeps it and a copy does not."""
+    info = os.lstat(path)
+    return f"{info.st_dev}:{info.st_ino}"
+
+
 def check_local(paths, *names):
     """Never create a local file where it is tracked or could be picked up by Git."""
     root = paths["root"]

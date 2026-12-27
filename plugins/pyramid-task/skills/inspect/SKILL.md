@@ -1,6 +1,6 @@
 ---
 name: inspect
-description: Inspect Pyramid status, readiness, evidence gaps or task details, and analyze the global command usage audit for workflow overhead. Use for command counts, usage frequency and efficiency questions; task evidence verification belongs to audit, causal intent history to history.
+description: Inspect Pyramid status, readiness, evidence gaps or task details, and analyze the global command usage audit for workflow overhead. Use for command counts, usage frequency and efficiency questions, and for explicit questions about project or worktree identity or whether a moved or copied project is still the same one; task evidence verification belongs to audit, causal intent history to history.
 ---
 
 # Inspect a Pyramid Task Plan
@@ -10,6 +10,8 @@ On a session restart, use `inspect --project ROOT --continuation --json` to loca
 For acceptance and evidence together, start with `inspect --project ROOT --status NODE --json` for each affected primary node. Use `focus` for readiness, `evidence` for valid RUNs and `audited_runs` for matches from the producer’s passing audit. Recheck after relevant changes. Avoid duplicate readiness or harness queries for facts already shown. A valid observation never clears a failed check. Use `--full` for omissions or complete contracts. Omit NODE for overall progress. Recheck live prerequisites before delegating.
 
 For prior evidence or notes on one node, use `inspect --knowledge NODE --project ROOT --json`. Check freshness and omissions using `../../references/corrective-planning.md`. Treat notes as leads only.
+
+Only for a question about project or worktree identity, or continuity after a move or copy, use `inspect --project ROOT --identity --json` and skip the workflow below. It also exits 0 for a missing or unreadable root, so read `status`. Add `--prior FILE` only for an earlier observation that the user or a handoff names, and `--candidate ROOT` with it only for named locations. Without a prior observation, do not claim continuity. With one, read `relation`; treat `uncertain` as unverified and check the `review` locations with the user. Results are reference only and never transfer ownership or authorization. Do not search for candidates or save observations unasked.
 
 Start with the smallest runtime query. Execute the bundled CLI without preloading its Python implementation; resolve its path from this skill's directory and pass the explicit project root. Route cross-intent causality, path/commit provenance, and replay questions to `pyramid-task:history`. Load `../../references/demonstrable-increments.md` only for delivery or increment progress, `../../references/graph-contract.md` only for topology, `../../references/agent-contracts.md` only for one detailed node, `../../references/handoff-contract.md` only for paused work, `../../references/brownfield-assurance.md` only when assurance is present, and `../../references/lifecycle-contract.md` only for lifecycle questions.
 
