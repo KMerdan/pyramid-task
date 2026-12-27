@@ -192,6 +192,7 @@ class ParallelFrontierTests(unittest.TestCase):
     def test_matcher_witness_implies_conflict(self) -> None:
         patterns = ["src/" + p for p in (
             "a*b.ts", "ab*.ts", "a[ab]*", "ab?", "a", "ab", "a/**", "ab/*",
+            "a//**", "a//*", "a/b", "a/b/*", "a/*/**", "a///", "a/**/",
             "a*/b", "a?/*", "*/b", "[!b]*/b", "a[b", "a[b]*", "a*/**",
         )]
         for length in range(1, 5):
@@ -226,6 +227,18 @@ class ParallelFrontierTests(unittest.TestCase):
         )
         self.assertEqual([], result["groups"])
         self.assertIn("dependency-coupling:TASK-B~>TASK-A:transitive", result["conflicts"][0]["reasons"])
+
+    def test_matcher_directory_fallback_and_literal_backslashes(self) -> None:
+        for left, right, path in [
+            ("src/a//**", "src/a/b", "src/a/b"),
+            ("src/a//*", "src/a/b/*", "src/a/b/file"),
+            ("src/a/*/**", "src/a", "src/a"),
+            (r".\src/f", ".?src/f", r".\src/f"),
+        ]:
+            with self.subTest(left=left, right=right):
+                self.assertTrue(all(_path_matches(path, [p]) for p in (left, right)))
+                self.assertTrue(_patterns_overlap(left, right))
+                self.assertTrue(_patterns_overlap(right, left))
 
     def test_dotfile_scopes_retain_their_path_identity(self) -> None:
         self.assertFalse(_path_matches(".github/check", ["github/**"]))
@@ -424,8 +437,14 @@ class ParallelRuntimeTests(unittest.TestCase):
         plan_path = self.root.parent / "parallel-plan.json"
         plan = load_json(plan_path)
         nodes = {node["id"]: node for node in plan["nodes"]}
-        scopes = ["src/a*b.ts", "src/ab*.ts"]
-        for order, (a, b) in enumerate(itertools.permutations(scopes)):
+        pairs = [
+            ("src/a*b.ts", "src/ab*.ts"),
+            ("src/a//**", "src/a/b"),
+            ("src/a//*", "src/a/b/*"),
+            (r".\src/f", ".?src/f"),
+        ]
+        orders = itertools.chain.from_iterable(itertools.permutations(pair) for pair in pairs)
+        for order, (a, b) in enumerate(orders):
             self.root = self.root.parent / f"overlap-{order}"
             nodes["CONTRACT-102"]["agent"]["allowed_write_scope"] = [a]
             nodes["RESEARCH-101"]["agent"]["allowed_write_scope"] = [b]

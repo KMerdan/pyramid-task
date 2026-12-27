@@ -22,11 +22,16 @@ def _relative_scope(value: str) -> str:
     return value
 
 
+def _scope_parts(raw: str) -> tuple[str, str]:
+    """Return the fnmatch pattern and the directory fallback used for writes."""
+    pattern = _relative_scope(raw)
+    return pattern, pattern.removesuffix("/**").removesuffix("/*").rstrip("/")
+
+
 def _path_matches(path: str, patterns: Iterable[str]) -> bool:
     normalized = _relative_scope(path)
     for raw in patterns:
-        pattern = _relative_scope(raw)
-        prefix = pattern.removesuffix("/**").removesuffix("/*").rstrip("/")
+        pattern, prefix = _scope_parts(raw)
         if (
             fnmatch.fnmatch(normalized, pattern)
             or normalized == prefix
