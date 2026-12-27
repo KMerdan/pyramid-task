@@ -9,7 +9,9 @@ For a routed plan, dispatch the expansion proposal with operation `expand` throu
 
 Read `../../references/expansion-contract.md` and `../../references/graph-contract.md`. Load `../../references/demonstrable-increments.md` when the target contributes to a planned increment, `../../references/agent-contracts.md` only for changed child contracts, `../../references/brownfield-assurance.md` only when assurance is present, and `../../references/lifecycle-contract.md` only when the plan is not active. Use `../../assets/example-expansion.json` only as structure.
 
-For schema-2 plans, read `../../references/development-harness.md`. Preserve the parent's proof contract and cover each new child criterion, reusing a procedure only when it actually proves that child. Keep missing harness setup within the approved subtree; do not introduce an unrelated testing platform.
+For schema-2 and schema-3 plans, read `../../references/development-harness.md`. Preserve the parent's proof contract and cover each new child criterion, reusing a procedure only when it actually proves that child. Keep missing harness setup within the approved subtree; do not introduce an unrelated testing platform.
+
+Expansion keeps the plan schema and coverage gate. Under a hard gate the new joint gate cannot pass in this build; see `../../references/code-coverage.md` before proposing it.
 
 ## Decide whether to propose
 

@@ -14,11 +14,24 @@ from pyramid_graph import node_map
 from pyramid_state import _covered_assurance_tasks
 
 
+def _relative_scope(value: str) -> str:
+    # Strip explicit current-directory components without erasing dotfiles.
+    value = value.strip()
+    while value.startswith("./"):
+        value = value[2:]
+    return value
+
+
+def _scope_parts(raw: str) -> tuple[str, str]:
+    """Return the fnmatch pattern and the directory fallback used for writes."""
+    pattern = _relative_scope(raw)
+    return pattern, pattern.removesuffix("/**").removesuffix("/*").rstrip("/")
+
+
 def _path_matches(path: str, patterns: Iterable[str]) -> bool:
-    normalized = path.strip().lstrip("./")
+    normalized = _relative_scope(path)
     for raw in patterns:
-        pattern = raw.strip().lstrip("./")
-        prefix = pattern.removesuffix("/**").removesuffix("/*").rstrip("/")
+        pattern, prefix = _scope_parts(raw)
         if (
             fnmatch.fnmatch(normalized, pattern)
             or normalized == prefix

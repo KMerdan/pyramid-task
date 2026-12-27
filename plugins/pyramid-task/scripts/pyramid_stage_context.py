@@ -3,6 +3,7 @@ import json
 from pathlib import PureWindowsPath
 
 from pyramid_assurance_rules import assurance_summary
+from pyramid_coverage_planning import repository_coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_files import load_json
 from pyramid_graph import node_map
@@ -198,6 +199,8 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
     role, operation, nid = binding["role"], binding["operation"], binding["node"]
     required = {"role": role, "operation": operation, "node": nid, "plan_id": plan["plan_id"],
                 "revision": plan["revision"], "guard": binding["guard"]}
+    if operation == "replan" and "coverage_gate" in plan:
+        required["coverage_gate"] = plan["coverage_gate"]
     if operation in ("expand", "replan") and plan["model_policy"].get("strategy"):
         required["strategy"] = plan["model_policy"]["strategy"]
     if operation in ("expand", "replan") and plan["model_policy"].get("lean"):
@@ -286,7 +289,8 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
             reclaimed = max(0, len(encode_context(locators).encode()) - len(encode_context(projected).encode()))
             background.insert(0, (source + "#/progress", handoff["progress"]))
         if operation == "audit":
-            blockers = (_audit_prerequisite_errors(plan, state, nodes[nid]) +
+            blockers = (repository_coverage_blockers(paths["root"], plan) +
+                        _audit_prerequisite_errors(plan, state, nodes[nid]) +
                         _audit_proof_dependencies(paths, plan, state, nodes[nid]) +
                         _proof_errors(paths, plan, state, {nid}) + packet.get("assurance", {}).get("blockers", []))
             required["audit_blockers"] = sorted(set(blockers))

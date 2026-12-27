@@ -19,7 +19,9 @@ Read `../../references/agent-contracts.md` for audit-result rules. Load `../../r
 
 When both views are needed at the same point, use `inspect --audit-readiness <target> --with-harness --json`. Read both `readiness` and `harness`. Refresh after any change.
 
-For a schema-2 plan, read `../../references/development-harness.md` and use `inspect --harness <target>` for fresh capture templates. View required captures and evaluate the visual claim; a screenshot filename is not review. Missing capability blocks acceptance. Reuse observations across parent/task/inspection claims without conflating their distinct obligations. Record failure through ordinary failed checks even when passing proofs are unavailable.
+For a schema-2 or schema-3 plan, read `../../references/development-harness.md` and use `inspect --harness <target>` for fresh capture templates. View required captures and evaluate the visual claim; a screenshot filename is not review. Missing capability blocks acceptance. Reuse observations across parent/task/inspection claims without conflating their distinct obligations. Record failure through ordinary failed checks even when passing proofs are unavailable.
+
+When the plan has a coverage gate or the project has `.pyramid-coverage.json`, read `../../references/code-coverage.md`. A plan that does not meet the repository rule cannot pass any audit or close. A hard gate also blocks a passing joint audit, the final intent audit and closure, because this build cannot certify coverage. A supplied percentage or earlier approval is not a measurement. Record failed audits normally and keep blocked work open.
 
 ## Workflow
 

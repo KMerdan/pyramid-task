@@ -8,6 +8,8 @@ For parallel reviews, budget estimates, interrupted checks and long-lived runtim
 
 The coordinator asks once per new intent. The host runs a selected worker for each stage. Keep canonical mutations, user approvals, integration, and proof collection in the coordinating session.
 
+Confirm the [line-coverage decision](code-coverage.md) after scoping a new intent. Include the same `--coverage-gate FILE` or `--coverage-gate off` in each routed planning step. Replan inherits the decision.
+
 ## Choose four models
 
 1. Identify the current host from the invoking session (`codex` or `claude`). Run the bundled `scripts/pyramid.py models catalog --host HOST --project ROOT`. Use the same host executable, account, provider and project settings as the session. If discovery fails, report the error and retry in that host.

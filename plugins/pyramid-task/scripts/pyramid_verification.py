@@ -69,9 +69,14 @@ def _resolve(catalog: dict, key: str, trail: tuple = ()) -> tuple[str, dict, dic
     return key, node, spec
 
 
+def uses_harness(plan: dict) -> bool:
+    """Both proof-only and coverage-gated plans bind evidence to candidates."""
+    return plan.get("schema_version") in (2, 3)
+
+
 def validate_contracts(plan: dict) -> list[str]:
     errors: list[str] = []
-    if plan.get('schema_version') != 2:
+    if not uses_harness(plan):
         if any('verification' in e for n in plan.get('nodes', []) if isinstance(n, dict)
                for e in n.get('required_evidence', []) if isinstance(e, dict)):
             errors.append('Harness contracts require plan schema_version 2; older runtimes must reject them')
@@ -136,7 +141,7 @@ def validate_contracts(plan: dict) -> list[str]:
 
 
 def contracts(plan: dict, nid: str) -> list[dict]:
-    if plan.get('schema_version') != 2:
+    if not uses_harness(plan):
         return []
     catalog = _catalog(plan)
     result = []
@@ -201,7 +206,7 @@ def replan_proof_bindings(root: Path, old: dict, new: dict, state: dict) -> dict
     Bind only existing valid 4.0 runs to an identical producer. Keep observation
     bytes and IDs untouched. Current inputs/artifacts must pass on both sides.
     """
-    if old.get('schema_version') != 2 or new.get('schema_version') != 2:
+    if not uses_harness(old) or not uses_harness(new):
         return {}
     bindings = copy.deepcopy(state.get('proof_contract_bindings', {}))
     new_specs = {spec['owner']: spec for node in new['nodes'] if node['selection'] == 'primary'
@@ -290,7 +295,7 @@ def validate_amendment_inputs(root: Path, plan: dict, nid: str, writes: list[str
     pattern to match. Use the exact capture matcher, including output exclusions.
     This checks file coverage, not the semantic sufficiency of the procedure.
     """
-    if plan.get('schema_version') != 2 or not writes:
+    if not uses_harness(plan) or not writes:
         return
     covered: set[str] = set()
     for contract in contracts(plan, nid):
@@ -435,7 +440,7 @@ def query_harness(root: Path, plan: dict, state: dict, nid: str, *, explain: boo
                                     'validation': 'rejected' if reason is not None else 'passed', 'reason': reason})
             pair_count += 1
     result = {'schema': 'pyramid-harness-v1', 'target': nid,
-            'mode': 'candidate-bound' if plan.get('schema_version') == 2 else 'legacy-unbound',
+            'mode': 'candidate-bound' if uses_harness(plan) else 'legacy-unbound',
             'contracts': specs, 'proof_templates': templates, 'reusable_proofs': reusable,
             'setup_blockers': sorted(set(blockers)),
             'instruction': 'Capture this template BEFORE the checks. Execute or inspect the stated procedure; never invent observations. Source inputs must remain unchanged through submission.'}
@@ -567,7 +572,7 @@ def normalize_proofs(root: Path, plan: dict, state: dict, nid: str, payload: dic
 
 
 def _checked_proofs(root, plan, state, nid, payload, scan):
-    if plan.get('schema_version') != 2:
+    if not uses_harness(plan):
         if payload.get('proofs'):
             raise VerificationError('Adopt plan schema_version 2 before submitting bound proofs')
         return copy.deepcopy(payload)
@@ -661,7 +666,7 @@ def publish_artifacts(root: Path, payload: dict) -> list[Path]:
 
 
 def proof_readiness(root: Path, plan: dict, state: dict, nid: str, *, _scan: ProofInspection | None = None) -> dict:
-    if plan.get('schema_version') != 2:
+    if not uses_harness(plan):
         return {'mode': 'legacy-unbound', 'ready': True, 'blockers': []}
     item = state['nodes'][nid]
     payload = item.get('last_audit') if item.get('verification') == 'passed' else item.get('last_result')
@@ -679,7 +684,7 @@ def render_guide(plan: dict, nid: str | None = None) -> str:
              'Capture inspect --harness <node> before executing checks. Inspect visual captures, not merely their existence.',
              'A missing/failed observation blocks its claim, not independent authorized work. Never weaken acceptance to pass.',
              'Keep result, evidence and limitations separate. A fresh guard is invocation authority, not reviewed source or host permission.', '']
-    if plan.get('schema_version') != 2:
+    if not uses_harness(plan):
         return '\n'.join(lines + ['Legacy plan: source-bound harness contracts have not been adopted.', ''])
     scope = None
     if 'lean_acceptance' in plan:
