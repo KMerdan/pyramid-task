@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
+from pyramid_coverage_planning import repository_coverage_blockers
 import pyramid_submission_scope as submission_scope
 from pyramid_diagnosis import pending_reason
 from pyramid_model_receipts import verified_run
@@ -594,6 +595,8 @@ def audit_node(
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
         submitted_checks = evidence.get("checks")
         if result_value == "pass":
+            if blockers := repository_coverage_blockers(paths["root"], plan):
+                raise PyramidError("Audit prerequisites are not satisfied:\n- " + "\n- ".join(blockers))
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)
             prerequisite_errors = _audit_prerequisite_errors(plan, state, nodes[nid])
             prerequisite_errors.extend(_audit_proof_dependencies(paths, plan, state, nodes[nid]))

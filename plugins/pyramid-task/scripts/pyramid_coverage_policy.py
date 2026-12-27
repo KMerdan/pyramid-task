@@ -15,11 +15,22 @@ def _pattern(value) -> bool:
                     for part in parts))
 
 
-def gate_errors(policy) -> list[str]:
+def _excluded_tree(source: str, exclusion: str) -> bool:
+    # Prove only complete subtree exclusions. The eventual measurement must
+    # still reject an empty set of executable lines.
+    if exclusion in ("**", "**/*"):
+        return True
+    return any(exclusion.endswith(suffix) and source.startswith(exclusion[:-len(suffix)] + "/")
+               for suffix in ("/**", "/**/*"))
+
+
+def gate_errors(policy, *, repository: bool = False) -> list[str]:
     if not isinstance(policy, dict):
-        return ["A schema 3 plan requires a coverage_gate object"]
+        return ["Expected a coverage_gate object"]
     fields = {"scope", "minimum", "include", "exclude", "command", "format"}
-    if policy.get("scope") == "changed":
+    if repository and "base" in policy:
+        return ["Omit coverage_gate.base from the repository policy. Set it on each changed-line plan."]
+    if policy.get("scope") == "changed" and not repository:
         fields.add("base")
         base = policy.get("base")
         if not isinstance(base, str) or not re.fullmatch("[0-9a-f]{40}([0-9a-f]{24})?", base):
@@ -37,6 +48,9 @@ def gate_errors(policy) -> list[str]:
             return [f"Invalid coverage_gate.{key} source patterns"]
     if set(policy["include"]) & set(policy["exclude"]):
         return ["A coverage_gate.include pattern cannot be excluded verbatim"]
+    if all(any(_excluded_tree(source, exclusion) for exclusion in policy["exclude"])
+           for source in policy["include"]):
+        return ["coverage_gate.exclude covers every included source pattern"]
     cmd = policy["command"]
     if (not isinstance(cmd, list) or not 2 <= len(cmd) <= 64
             or not all(isinstance(arg, str) and arg.strip() and arg.isprintable()
@@ -47,13 +61,24 @@ def gate_errors(policy) -> list[str]:
     return []
 
 
+def meets_minimum(gate, required: dict) -> bool:
+    """Only the threshold may increase. All other approved fields are fixed."""
+    return (isinstance(gate, dict) and type(gate.get("minimum")) is int
+            and gate["minimum"] >= required["minimum"]
+            and dict(gate, minimum=required["minimum"]) == required)
+
+
+def coverage_applies(plan: dict, node: dict) -> bool:
+    return (node["selection"] == "primary" and
+            (node["kind"] == "audit" or node["id"] == plan["intent"]["id"]))
+
+
 def coverage_blockers(plan, node=None) -> list[str]:
     """A planning-only runtime cannot attest a pass, even with a supplied report."""
     gate = plan.get("coverage_gate")
     if not isinstance(gate, dict):
         return []
-    if node is not None and (node["selection"] != "primary" or
-                             (node["kind"] != "audit" and node["id"] != plan["intent"]["id"])):
+    if node is not None and not coverage_applies(plan, node):
         return []
     return [f"Code coverage ({gate['scope']} >= {gate['minimum']}%): this build only records the policy. "
             "A coverage-verifying runtime is required for joint audit, final audit and closure."]

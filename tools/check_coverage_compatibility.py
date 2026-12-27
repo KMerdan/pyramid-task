@@ -27,7 +27,7 @@ def exercise(tmp, old):
     env = dict(os.environ, HOME=str(tmp), PYRAMID_USAGE="off", GIT_CONFIG_NOSYSTEM="1",
                PYRAMID_CHECKPOINT_DIR=str(tmp / "checkpoints"))
 
-    def run(script, *args, reject=False):
+    def run(script, *args, reject=None):
         before = inventory(project)
         command = [sys.executable, "-B", script, *args, "--project", project, "--json"]
         p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
@@ -35,7 +35,7 @@ def exercise(tmp, old):
             raise AssertionError((args, p.returncode, p.stderr, p.stdout[:1024]))
         data = json.loads(p.stdout)
         if reject:
-            if "plan.schema_version" not in data.get("error", ""):
+            if reject not in data.get("error", ""):
                 raise AssertionError((args, data))
             if inventory(project) != before:
                 raise AssertionError(f"Rejected {args} mutated the worktree")
@@ -57,25 +57,59 @@ def exercise(tmp, old):
                                   checks=[dict(id="check", result="passed", evidence=["test"])],
                                   affected_claims=["GATE-290"], recommended_action="advance"))
     initial = ["create", *actor, "--plan", gated, "--mode", "greenfield"]
-    run(legacy, *initial, reject=True)
+    incompatible = "plan.schema_version"
+    run(legacy, *initial, reject=incompatible)
     run(cli, *initial)
-    run(legacy, "take", *actor, "--node", "RESEARCH-101", reject=True)
+    run(legacy, "take", *actor, "--node", "RESEARCH-101", reject=incompatible)
     run(legacy, "audit", *actor, "--node", "GATE-290", "--result", "pass", "--evidence", audit,
-        reject=True)
-    run(legacy, "close", *actor, reject=True)
-    run(legacy, "replan", *cause, "--plan", gated, "--apply", reject=True)
-    run(legacy, "reset", *cause, "--plan", disabled, reject=True)
+        reject=incompatible)
+    run(legacy, "close", *actor, reject=incompatible)
+    run(legacy, "replan", *cause, "--plan", gated, "--apply", reject=incompatible)
+    run(legacy, "reset", *cause, "--plan", disabled, reject=incompatible)
     run(cli, "replan", *cause, "--plan", gated, "--apply")
     archived = run(cli, "reset", *cause, "--plan", disabled)["previous_archive"]
     run(legacy, "validate")
     run(legacy, "replan", *cause, "--plan", disabled, "--apply")
     run(cli, "validate")
-    run(legacy, "restore", *cause, "--archive", archived, reject=True)
+    run(legacy, "restore", *cause, "--archive", archived, reject=incompatible)
     run(cli, "restore", *cause, "--archive", archived)
-    run(legacy, "archive", *cause, reject=True)
+    run(legacy, "archive", *cause, reject=incompatible)
     run(cli, "validate")
     if json.loads((project / ".pyramid/plan.json").read_text())["coverage_gate"] != policy:
         raise AssertionError("Restore lost the coverage binding")
+
+    project = tmp / "legacy-project"
+    project.mkdir()
+    (project / ".pyramid-coverage.json").write_text(json.dumps({"coverage_gate": policy}), encoding="utf-8")
+    legacy_plan = json.loads((PLUGIN / "assets/example-plan.json").read_text(encoding="utf-8"))
+    run(legacy, "create", *actor, "--plan", put("legacy-plan.json", legacy_plan), "--mode", "greenfield")
+    nodes = {node["id"]: node for node in legacy_plan["nodes"]}
+    for nid in ("RESEARCH-101", "CONTRACT-102", "TASK-201", "GATE-290", "OUTCOME-010", "INTENT-001"):
+        node = nodes[nid]
+        if node["kind"] not in ("outcome", "intent"):
+            run(legacy, "take", "--actor", "worker", "--node", nid)
+            result = put("legacy-result.json", {
+                "schema": "agent-result-v1", "task": nid, "outcome": "implemented",
+                "changed_files": [], "checks": [{"command": "fixture", "result": "passed"}],
+                "acceptance_evidence": [
+                    {"criterion": criterion["id"], "result": "passed", "reference": "fixture"}
+                    for criterion in node["acceptance_criteria"]
+                ],
+                "discovered_risks": [], "suggested_graph_changes": [],
+            })
+            run(legacy, "update", "--actor", "worker", "--node", nid, "--status", "implemented",
+                "--result", result)
+        evidence = put("legacy-audit.json", {
+            "schema": "audit-result-v1", "target": nid, "result": "pass", "affected_claims": [nid],
+            "checks": [{"id": "fixture", "result": "passed", "evidence": ["fixture"]}],
+            "recommended_action": "advance",
+        })
+        audit_args = ("audit", "--actor", "reviewer", "--node", nid, "--result", "pass",
+                      "--evidence", evidence)
+        if nid in ("GATE-290", "INTENT-001"):
+            run(cli, *audit_args, reject="repository minimum")
+        run(legacy, *audit_args)
+    run(cli, "close", *actor, reject="repository minimum")
 
 
 if __name__ == "__main__":
