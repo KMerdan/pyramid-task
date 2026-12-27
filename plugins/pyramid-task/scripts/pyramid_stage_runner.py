@@ -4,8 +4,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, authorize,
-                                 locate, older_holds)
+from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited, authorize,
+                                 beside, locate, older_stops)
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
@@ -47,19 +47,20 @@ def direct_check(paths, operation, nid, budget, binding, memory, instructions, o
             check = locate(paths, binding)
             stop = check.stop()
             approval = authorize(stop, retry_denied, approval_reference, resume=WAITING)
-        saved = submission_path(paths, binding)
-        result = send_check(paths, check, stop, approval, budget, memory, instructions, saved, worker=worker, **kwargs)
+        result = send_check(paths, check, stop, approval, budget, memory, instructions, check.candidate, worker=worker,
+                            **kwargs)
     try:
-        publish_output(output, load_json(saved))
+        publish_output(output, load_json(check.candidate))
     except (PyramidError, OSError) as exc:
-        raise PyramidError(f"Check completed. Its candidate is saved as {saved}. Cannot write --output: {exc}") from exc
+        raise PyramidError(f"Check completed. Its candidate is saved as {check.candidate}. "
+                           f"Cannot write --output: {exc}") from exc
     return {**result, "output": str(output)}
 
 
 def requested_context(paths, binding, memory):
     """What the next request for this Check would add to its packet. Reads only."""
     with project_lock(paths):
-        check = locate(paths, binding, older=older_holds(paths))
+        check = locate(paths, binding, older=older_stops(paths))
         return check.requested_context(check.stop(), memory)
 
 
@@ -68,11 +69,6 @@ def pending_nodes(plan, state, nid):
             if (nid is None or node["id"] == nid) and node["selection"] == "primary"
             and state["nodes"][node["id"]]["execution"] == "implemented"
             and state["nodes"][node["id"]]["verification"] == "pending"]
-
-
-def submission_path(paths, binding):
-    """An explicit or approved candidate stays valid for its binding, whatever packet produced it."""
-    return paths["meta"] / "model-runs" / "checks" / (canonical_sha256(["submission", binding]) + ".json")
 
 
 def send_check(paths, check, stop, approval, budget, memory, instructions, output, *, worker, scan=False, **kwargs):
@@ -89,19 +85,21 @@ def send_check(paths, check, stop, approval, budget, memory, instructions, outpu
             result = dispatch_stage(paths, "audit", binding["node"], budget, binding, memory, instructions, candidate,
                                     worker=gate(worker), retry_approval=approval,
                                     recovery=check.requested_context(stop, memory), **kwargs)
-            published = publish_check(paths, binding, candidate, output, scan)
+            published = publish_check(paths, check, candidate, output, scan)
     return {**result, **attempt.remaining()} if published else None
 
 
-def publish_check(paths, binding, candidate, output, scan):
+def publish_check(paths, check, candidate, output, scan):
     """Keep the pending marker until the verified candidate has been published."""
+    binding = check.binding
     try:
         with project_lock(paths):
             if scan:
                 _, plan, state = load_project(paths["root"])
                 if (plan["plan_id"] != binding["plan_id"]
                         or state.get("selection_generation") != binding.get("selection_generation")
-                        or not pending_nodes(plan, state, binding["node"])):
+                        or not pending_nodes(plan, state, binding["node"])
+                        or check.own != audited(state, implementation_frontier(paths), binding["node"])):
                     return False
             os.replace(candidate, output)
             return True
@@ -141,38 +139,41 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 return {"status": "superseded"}
             _, baseline, assurance = load_assurance_bundle(paths, plan)
             frontier = implementation_frontier(paths)
-            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), frontier=frontier)
+            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), state=state,
+                           frontier=frontier)
             stop = check.stop()
-            # Whatever else a Check waits for, its report names the saved stop.
-            report = stop.report if stop else {}
-            output = submission_path(paths, check.binding)
+
+            def waiting(blockers):
+                """Whatever else a Check waits for, its report names the saved stop and the files to inspect."""
+                return {"status": "waiting", **(stop.report if stop else {}),
+                        "blockers": [*blockers, *(stop.notes if stop else ())]}
+
             # A completed candidate needs no other request, even if a later one stopped.
-            ready = None if retry_denied else ready_check(paths, plan, check.binding, output)
+            ready = None if retry_denied else ready_check(paths, plan, check.binding, check.candidate)
             if ready:
-                return {**ready, **report}
+                return {**ready, **beside(stop)}
             # A diagnosed obligation needs an explicit, evidence-bearing Check
             # request. A later sibling pass supplies no resolution by itself.
             last = state["nodes"][nid].get("last_audit") or {}
             pending = [c["id"] for c in last.get("checks", []) if c.get("failure_class")
                        and c["failure_class"] != "implementation_defect" and c.get("result") == "failed"]
             if pending:
-                return {"status": "waiting", **report, "blockers": [
-                    f"Submit an explicit audit with fresh evidence for {cid}" for cid in pending]}
+                return waiting(f"Submit an explicit audit with fresh evidence for {cid}" for cid in pending)
             try:
                 binding, memory = active_binding(paths["root"], "audit", nid, budget)
             except (PyramidError, OSError) as exc:
                 raise CheckStopped(str(exc), stop) if stop else exc
             if memory["audit_blockers"]:
-                return {"status": "waiting", **report, "blockers": memory["audit_blockers"]}
-            automatic = output.with_name(canonical_sha256([binding, memory]) + ".json")
+                return waiting(memory["audit_blockers"])
+            automatic = check.candidate.with_name(canonical_sha256([binding, memory]) + ".json")
             ready = None if retry_denied else ready_check(paths, plan, binding, automatic)
             if ready and current_packet(paths["root"], ready["model_run"], binding, memory, budget):
-                return {**ready, **report}
+                return {**ready, **beside(stop)}
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
             resume = {"approval-timeout"} if targeted else ()
             approval = authorize(stop, retry_denied, approval_reference, resume=resume)
-            if not stop:
-                output = automatic
+            # 5.3 looks for every other result under the name of its packet.
+            output = check.candidate if approval else automatic
         instruction = (Path(__file__).resolve().parent.parent / "references" / "automatic-check.md").read_text(
             encoding="utf-8")
         try:

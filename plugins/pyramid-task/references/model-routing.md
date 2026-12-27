@@ -58,7 +58,7 @@ Nobody refused the remaining stops. A direct audit can follow them up once their
 
 Inspect a stopped Check with `models pending-checks --host HOST --project ROOT --node ID --json`. Both entry points report the saved `interruption` and its current `hold_sha256`. A `ready` entry can carry them too. Its candidate is complete, so review and submit it instead of sending again. Only after authorization for that specific send, append `--retry-denied HOLD_SHA256 --approval-reference REFERENCE` to the targeted pending Check or `models run --operation audit`. One authorization covers one request and is consumed before anything is sent. After a local failure, a host error or a request for more context, obtain a fresh decision for the new `hold_sha256`.
 
-An authorized result answers that request and stays ready until submitted. It does not withdraw the refusal. When a model change, restore, replan or guard change retires the candidate, the next send needs another decision.
+An authorized result answers that request and stays ready until submitted. It does not withdraw the refusal. When a model change, restore, replan or another change to the task or the work it covers retires the candidate, the next send needs another decision.
 
 ## Stage memory
 

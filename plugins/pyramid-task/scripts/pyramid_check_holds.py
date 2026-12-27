@@ -14,9 +14,9 @@ from functools import reduce
 from pathlib import Path
 from uuid import uuid4
 
-from pyramid_check_legacy import archives, implementations
+from pyramid_check_legacy import archive_state, archives, implementations
 from pyramid_errors import PyramidError
-from pyramid_files import fcntl, load_json, parse_time, project_lock, write_json
+from pyramid_files import fcntl, load_json, parse_time, project_lock, utc_now, write_json
 from pyramid_graph import node_map
 from pyramid_interruptions import ACTIONS, diagnose, interruption
 from pyramid_local import durable, sync_if_supported
@@ -31,13 +31,14 @@ WAITING = {"policy", "denied", "approval-timeout", "side-effect", "proof", "disc
 UNDECIDED = {"unconfirmed", "context-request"}
 OWNERS = "older-stops.json"
 HOLD = re.compile(r"[a-f0-9]{64}\.hold\.json")
+DAY = 24 * 60 * 60
 
 
 class CheckStopped(PyramidError):
     """Carry the saved stop, so every caller reports the same record and token."""
 
     def __init__(self, message, stop=None):
-        super().__init__(message)
+        super().__init__(" ".join((message, *(note for note in (stop.notes if stop else ()) if note not in message))))
         self.interruption = stop and stop.record
         self.hold_sha256 = stop and stop.token
 
@@ -73,6 +74,12 @@ class Stop:
         return {"interruption": self.record, "hold_sha256": self.token}
 
 
+def beside(stop, problem=None):
+    """What to report with a completed Check: the stop that remains and the files to inspect."""
+    reason = " ".join(filter(None, (problem, *(stop.notes if stop else ()))))
+    return {**({"reason": reason} if reason else {}), **(stop.report if stop else {})}
+
+
 def hold_name(plan_id, nid, event_id):
     return canonical_sha256(["check", plan_id, nid, event_id]) + ".hold.json"
 
@@ -100,7 +107,7 @@ def saved_hold(path):
 
 def file_identity(path):
     """5.3 can save the same text twice. Each time it is another stop."""
-    saved = path.stat()
+    saved = path.lstat()
     return canonical_sha256([path.name, saved.st_mtime_ns, saved.st_size])[:32]
 
 
@@ -125,75 +132,90 @@ def merge(first, other):
 
 
 def older_files(folder):
-    """5.3 stops by file name. Its records have no identity. Neither has a file that nobody can read."""
+    """The time of each 5.3 stop by file name. Its records have no identity. Neither has a file that nobody can read."""
     found = {}
     for path in folder.glob("*.hold.json") if folder.is_dir() else ():
         try:
             if "hold_id" in load_json(path):
                 continue
-        except (PyramidError, OSError, ValueError):
+        except (PyramidError, OSError):
             pass
         with suppress(FileNotFoundError):  # 5.3 deletes its record without the project lock.
-            found[path.name] = file_identity(path)
+            found[path.name] = path.lstat().st_mtime_ns
     return found
 
 
-def older_holds(paths, attach=False):
-    """Return 5.3 files by the holds they belong to, and the ones that no local history explains.
+def older_stops(paths, attach=False):
+    """Every 5.3 stop: its file, the hold it belongs to and the time of the last implementation it can concern.
 
-    A gate can have several implementations under one 5.3 name. Its file stops all of them.
-    A plan change can hide what explains a file, so `attach` keeps the answer. Saving it is
-    best effort. Only another archive can explain a file later. Until then it stops whatever
-    it may concern.
+    The name of a gate stop does not tell the version of the gate. 5.3 stops every version by it, so it
+    belongs to the gate and concerns each one made before 5.4 saw the file. A stop that no history explains
+    has no hold. It concerns everything made before 5.4 saw the file, but at most until a day after it was
+    saved. A plan change can hide what explains a file, so `attach` keeps the answers. Saving them is best
+    effort. Without them the refused implementation stays stopped. Others can be stopped too, but a gate
+    version made days after the refusal may not be.
     """
     folder = paths["meta"] / "model-runs" / "checks"
-    stops = older_files(folder)
-    if not stops:
-        return {}, []
-    searched, owners = saved_owners(folder)
-    owners = {name: owners.get(name, {}) for name in stops}
-    # 5.3 can write a file again, and a copy can change its time. Both look like another stop,
-    # so look it up again and keep the earlier answers beside it.
-    unknown = {name for name, stop in stops.items() if not owners[name].get(stop)}
-    if any(stops[name] not in owners[name] for name in unknown) or unknown and archives(paths) - searched:
-        searched, found = search(paths, unknown)
-        for name in unknown:
-            owners[name][stops[name]] = sorted(found.get(name, ()))
-        # Without the current ledger the answer is incomplete.
-        if attach and None in searched:
-            with suppress(PyramidError, OSError):
-                write_hold(folder / OWNERS, {"schema": "pyramid-older-stops-v1", "stops": owners,
-                                             "archives": sorted(searched - {None})})
-    known = {}
-    for name in sorted(stops, key=lambda name: (not (saved_hold(folder / name) or {}).get("denied"), name)):
-        for hold in set().union(*owners[name].values()) - {name}:
-            known.setdefault(hold, []).append(folder / name)
-    return known, sorted(folder / name for name, stop in stops.items() if not owners[name][stop])
+    files = older_files(folder)
+    if not files:
+        return []
+    archived, saved = saved_owners(folder)
+    now, searched, stops, complete = parse_time(utc_now()).timestamp(), archived, {}, True
+    for name, at in files.items():
+        stops[name] = stop = dict(saved.get(name) or {"hold": None, "until": 0})
+        if stop.get("file") != at:
+            # A new file, one that 5.3 saved again, or a copy. Clocks and file systems can differ by hours.
+            stop.update(until=max(stop["until"], now if stop["hold"] else min(now, at / 1e9 + DAY)), file=at)
+    unknown = {name: stop for name, stop in stops.items() if not stop["hold"]}
+    if any(stop != saved.get(name) for name, stop in unknown.items()) or unknown and unsearched(paths, archived):
+        searched, found, first, complete = search(paths, unknown)
+        for name, stop in unknown.items():
+            # No stop is older than all the work. That file has lost its time.
+            if name in found or stop["until"] < first:
+                stop.update(hold=found.get(name), until=now)
+    if attach and complete and (searched, stops) != (archived, saved):
+        with suppress(PyramidError, OSError):
+            write_hold(folder / OWNERS, {"schema": "pyramid-older-stops-v1", "archives": searched, "stops": stops})
+    refusals_first = sorted(stops, key=lambda name: (not (saved_hold(folder / name) or {}).get("denied"), name))
+    return [(folder / name, stops[name]["hold"], stops[name]["until"]) for name in refusals_first]
 
 
 def saved_owners(folder):
-    """The archives searched so far, and the holds of each stop by file. A lost or damaged answer is looked up again."""
+    """The archives searched so far, and what is known about each stop. Lost or damaged answers are looked up again."""
     try:
         saved = load_json(folder / OWNERS)
-        answers = [holds for stops in saved["stops"].values() for holds in stops.values()]
-        if all(type(holds) is list and all(HOLD.fullmatch(hold) for hold in holds) for holds in answers):
-            return set(saved["archives"]), saved["stops"]
-    except (PyramidError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        searched, stops = saved["archives"], saved["stops"]
+        if (all(state is None or type(state) is str for state in searched.values())
+                and all((stop["hold"] is None or HOLD.fullmatch(stop["hold"])) and type(stop["file"]) is int
+                        and type(stop["until"]) in (int, float) for stop in stops.values())):
+            return searched, stops
+    except (PyramidError, OSError, KeyError, TypeError, AttributeError):
         pass
-    return set(), {}
+    return {}, {}
+
+
+def unsearched(paths, searched):
+    """Whether an archive is new, or was changed since it could not be read."""
+    return any(name not in searched or searched[name] and searched[name] != archive_state(paths, name)
+               for name in archives(paths))
 
 
 def search(paths, names):
-    """The ledgers that could be read, with None for the current one, and the holds that explain each name."""
-    searched, found = set(), {}
+    """Read every ledger. Return the archives, each with its state if it could not be read, the hold that
+    explains each name, the time of the first implementation and whether the current ledger was readable."""
+    searched, found, first, complete = {}, {}, float("inf"), True
     for archive, entries in implementations(paths):
-        searched.add(archive)
-        for plan_id, nid, event_id, digests in entries:
-            hold = hold_name(plan_id, nid, event_id)
+        if archive:
+            searched[archive] = archive_state(paths, archive) if entries is None else None
+        elif entries is None:
+            complete = False
+        for plan_id, nid, event_id, at, digests in entries or ():
+            hold, at = hold_name(plan_id, nid, event_id), parse_time(at)
+            first = min(first, at.timestamp()) if at else first
             # A damaged file can also be a hold itself.
-            for name in names & {hold, *(digest + ".hold.json" for digest in digests)}:
-                found.setdefault(name, set()).add(hold)
-    return searched, found
+            for name in names.keys() & {hold, *(digest + ".hold.json" for digest in digests)}:
+                found[name] = hold
+    return searched, found, first, complete
 
 
 def keep_older_holds(paths):
@@ -201,13 +223,18 @@ def keep_older_holds(paths):
     with suppress(PyramidError, OSError):
         if older_files(paths["meta"] / "model-runs" / "checks"):
             with project_lock(paths):
-                older_holds(paths, attach=True)
+                older_stops(paths, attach=True)
 
 
 @dataclass(frozen=True)
 class Check:
-    """One implementation, the binding of its next Check and the files that can stop it."""
+    """One implementation, the binding of its next Check and the files that can stop it.
+
+    The binding of a gate covers only the work below it. `own` is the state and implementation of the
+    audited node itself, so neither a result nor a decision passes to another version.
+    """
     binding: dict
+    own: list
     hold: Path
     older: tuple
     unexplained: tuple
@@ -216,13 +243,18 @@ class Check:
     def marker(self):
         return self.hold.with_suffix(".pending")
 
+    @property
+    def candidate(self):
+        """An explicit or approved result stays valid until its subject changes, whatever packet produced it."""
+        return self.hold.with_name(canonical_sha256(["submission", self.binding, self.own]) + ".json")
+
     def stop(self):
         paths = dict.fromkeys((self.marker, self.hold, *self.older, *self.unexplained))
         found = [record for record in map(saved_hold, paths) if record]
         notes = [f"Inspect the damaged record {record.pop('damaged')}." for record in found if "damaged" in record]
         notes += [f"No local history explains {path.name}." for path in self.unexplained]
         record = reduce(merge, found, None)
-        return record and Stop(record, canonical_sha256([self.binding, record]), tuple(notes))
+        return record and Stop(record, canonical_sha256([self.binding, self.own, record]), tuple(notes))
 
     def clear(self):
         """Drop a stop that nobody refused. While another file stops this Check, keep the spent record beside it."""
@@ -251,21 +283,23 @@ def audit_binding(plan, state, nid, baseline, assurance, frontier):
     return run_binding(plan, "audit", node_map(plan)[nid], guard, state=state)
 
 
-def locate(paths, binding, *, frontier=None, older=None):
+def audited(state, frontier, nid):
+    return [state["nodes"][nid], frontier.get(nid)]
+
+
+def locate(paths, binding, *, state=None, frontier=None, older=None):
     """An implementation keeps its stops under its own event. Any other target keeps them for the plan."""
-    if frontier is None:
-        frontier = implementation_frontier(paths)
-    known, unexplained = older or older_holds(paths, attach=True)
-    own = frontier.get(binding["node"])
-    name = hold_name(binding["plan_id"], binding["node"], own and own["event_id"])
-    return Check(binding, paths["meta"] / "model-runs" / "checks" / name, tuple(known.get(name, ())),
-                 tuple(path for path in unexplained if own and may_concern(path, own["at"])))
-
-
-def may_concern(path, implemented):
-    """A stop saved before an implementation cannot be about it. Clocks and copies are inexact."""
-    at = parse_time(implemented)
-    return at is None or path.stat().st_mtime + 2 >= at.timestamp()
+    own = audited(state or load_json(paths["state"]),
+                  implementation_frontier(paths) if frontier is None else frontier, binding["node"])
+    made = own[1]
+    name, node = (hold_name(binding["plan_id"], binding["node"], event) for event in (made and made["event_id"], None))
+    known, unexplained = [], []
+    if made:
+        at = parse_time(made["at"])
+        for path, hold, until in older_stops(paths, attach=True) if older is None else older:
+            if path.name != name and (hold == name or hold in (node, None) and (at is None or at.timestamp() <= until)):
+                (known if hold else unexplained).append(path)
+    return Check(binding, own, paths["meta"] / "model-runs" / "checks" / name, tuple(known), tuple(unexplained))
 
 
 def pending_holds(paths, plan, state, pending):
@@ -273,11 +307,11 @@ def pending_holds(paths, plan, state, pending):
     if not pending or not folder.is_dir() or not any(folder.glob("*.hold.*")):
         return []
     _, baseline, assurance = load_assurance_bundle(paths, plan)
-    frontier, older = implementation_frontier(paths), older_holds(paths)
+    frontier, older = implementation_frontier(paths), older_stops(paths)
     result = []
     for nid in sorted(pending):
         binding = audit_binding(plan, state, nid, baseline, assurance, frontier)
-        stop = locate(paths, binding, frontier=frontier, older=older).stop()
+        stop = locate(paths, binding, state=state, frontier=frontier, older=older).stop()
         if stop:
             result.append({"node": nid, "categories": stop.categories, "hold_sha256": stop.token})
     return result
@@ -396,5 +430,4 @@ class Attempt:
 
     def remaining(self):
         """What a completed request leaves for the next one."""
-        stop = self.current()
-        return {**({"reason": self.problem} if self.problem else {}), **(stop.report if stop else {})}
+        return beside(self.current(), self.problem)

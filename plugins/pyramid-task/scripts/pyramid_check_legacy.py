@@ -1,16 +1,17 @@
-"""Explain a 5.3 Check stop by the implementation that produced it.
+"""Explain a 5.3 Check stop by the implementation or gate that produced it.
 
 5.3 names a stop after its whole binding: plan revision, task state, lifecycle and
 route. A replan or restore changes that name. The current ledger and the local
 archives keep the values that name a stop saved right after its implementation or
 since the last plan change. Any other stop stays unexplained.
 """
+from contextlib import suppress
 from itertools import product
 
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths
 from pyramid_model_receipts import run_binding
-from pyramid_state import audit_mutation_guard, canonical_sha256, lifecycle_state
+from pyramid_state import _covered_assurance_tasks, audit_mutation_guard, canonical_sha256, lifecycle_state
 from pyramid_storage import implementation_frontier, implementation_record, load_assurance_bundle
 
 
@@ -21,16 +22,27 @@ def archives(paths):
     return {manifest.parent.name for manifest in paths["archives"].glob("*/manifest.json")}
 
 
-def implementations(paths):
-    """Yield every ledger on disk: its archive, and the (plan ID, node, event ID, possible 5.3 names) in it.
+def archive_state(paths, archive):
+    """The names, sizes and times of its files. They change when an unreadable archive is repaired."""
+    folder, found = paths["archives"] / archive, []
+    for path in sorted(folder.rglob("*")):
+        with suppress(OSError):
+            item = path.lstat()
+            found.append([str(path.relative_to(folder)), item.st_size, item.st_mtime_ns, item.st_ctime_ns])
+    return canonical_sha256(found)
 
-    The current ledger has no archive. An unreadable one is left out, so its stops stay unexplained.
+
+def implementations(paths):
+    """Yield every ledger on disk: its archive, and the (plan ID, node, event ID, time, possible 5.3 names) in it.
+
+    The current ledger has no archive. An unreadable one has no list, so its stops stay unexplained.
     """
     for archive in (None, *sorted(archives(paths))):
         try:
-            yield archive, list(recorded(project_paths(paths["archives"] / archive) if archive else paths))
+            entries = list(recorded(project_paths(paths["archives"] / archive) if archive else paths))
         except UNREADABLE:
-            continue
+            entries = None
+        yield archive, entries
 
 
 def recorded(paths):
@@ -58,7 +70,13 @@ def recorded(paths):
 
     for nid in nodes:
         # An outcome keeps one stop for the plan. 5.3 never saved any for it.
-        yield plan["plan_id"], nid, None, set()
+        yield plan["plan_id"], nid, None, None, set()
     for event in events:
-        if event["type"] == "task.implemented" and event["node"] in nodes:
-            yield plan["plan_id"], event["node"], event["id"], set(names(event))
+        nid = event["node"]
+        if event["type"] != "task.implemented" or nid not in nodes:
+            continue
+        # The binding of a gate covers only the work below it, so the name can mean any version of the gate.
+        own = nid in _covered_assurance_tasks(plan, nodes[nid])
+        yield plan["plan_id"], nid, event["id"], event["at"], set(names(event)) if own else set()
+        if not own:
+            yield plan["plan_id"], nid, None, None, set(names(event))
