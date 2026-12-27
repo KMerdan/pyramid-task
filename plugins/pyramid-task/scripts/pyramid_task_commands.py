@@ -32,7 +32,7 @@ from pyramid_changes import _path_matches
 from pyramid_results import _validate_agent_result, _validate_audit_result, _audit_prerequisite_errors
 from pyramid_proof_io import _normalize_proofs, _audit_proof_dependencies
 from pyramid_amendment import prepare_amendment
-from pyramid_parallel import _task_scopes, _patterns_overlap
+from pyramid_parallel import _task_scopes, _scope_is_broad_or_external
 from pyramid_assurance_rules import asset_ids_for_file
 from pyramid_validation import validate_plan
 from pyramid_verification import VerificationError, validate_amendment_inputs
@@ -733,7 +733,10 @@ def amend_task(
             if other_id == nid or state["nodes"][other_id]["execution"] not in {"working", "paused"}:
                 continue
             scopes = _task_scopes(other)
-            if writes and (not scopes or any(_patterns_overlap(path, scope) for path in writes for scope in scopes)):
+            # Amendments name existing files. Only scheduling must compare two
+            # patterns whose future matches cannot be enumerated.
+            if writes and (not scopes or any(map(_scope_is_broad_or_external, scopes))
+                           or any(_path_matches(path, scopes) for path in writes)):
                 raise PyramidError(f"Amendment conflicts with active task {other_id}; resolve ownership first")
         if writes and manifest and manifest.get("mode") == "brownfield":
             mapped = {
