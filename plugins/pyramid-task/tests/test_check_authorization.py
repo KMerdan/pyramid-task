@@ -266,6 +266,15 @@ class CheckCase(flows.WorkflowCase):
                                                   "authorizes_action")})
         return older
 
+    def receipt(self, run):
+        return receipt_path(self.paths, run["binding"], run["output_sha256"])
+
+    def as_5_3_receipt(self, run):
+        """5.3 saves neither the audited version nor the failed checks."""
+        path = self.receipt(run)
+        write_json(path, {key: value for key, value in load_json(path).items()
+                          if key not in ("audited_sha256", "failed_checks")})
+
     def lose_owners(self, how):
         owners = self.folder / pyramid_check_holds.OWNERS
         if how == "lost":
@@ -403,7 +412,8 @@ class Decisions(CheckCase):
     def test_damaged_record_waits_for_a_decision(self):
         """Nobody can tell what it said. It counts as a refusal, and the owner can decide."""
         self.refuse()
-        contents = (b"", b"{", b"[]", b"\xff", b'{"category": "denied"}', b"[" * 100_000)
+        half = json.dumps({**interruption("denied", True), "hold_id": "\ud800"}).encode()
+        contents = (b"", b"{", b"[]", b"\xff", b'{"category": "denied"}', b"[" * 100_000, half)
         for suffix, content in self.cases(product((".json", ".pending"), contents)):
             with self.subTest(suffix=suffix, content=content[:20]), self.host() as host:
                 hold, = self.folder.glob("*.hold.json")
@@ -425,12 +435,27 @@ class Decisions(CheckCase):
         with self.host():
             run = self.submit(self.work())["stage_checks"][0]
         saved = Path(run["output"]), receipt_path(self.paths, run["model_run"]["binding"], run["model_run"]["output_sha256"])
-        contents = (b"", b"{", b"\xff", b'{"a": ' + b"9" * 5000 + b"}", b"[" * 100_000)
+        contents = (b"", b"{", b"\xff", b'{"a": ' + b"9" * 5000 + b"}", b"[" * 100_000, b'{"a": "\\ud800"}')
         for path, content in self.cases(product([p.relative_to(self.t.root) for p in saved], contents)):
             with self.subTest(path=path.parent.name, content=content[:20]), self.host() as host:
                 (self.t.root / path).write_bytes(content)
                 check, = self.pass_sibling()["stage_checks"]
                 self.assertEqual(("ready", [SIBLING, NODE]), (check["status"], host.nodes))
+
+    def test_answer_with_half_a_character_is_invalid_output(self):
+        """JSON can contain it, but no file and no digest can. The next request needs no decision."""
+        self.implement()
+        for entry, escaped in self.cases(product(ENTRIES, (True, False))):
+            def half(*request):
+                text, observed = answer(*request)
+                artifact = {**json.loads(text), "continuation_notes": ["\ud83d"]}
+                return json.dumps(artifact, ensure_ascii=escaped), observed
+
+            with self.subTest(entry=entry, escaped=escaped), self.host(half) as host:
+                self.assertIn("Worker output", json.dumps(self.attempt(entry)))
+                self.assertEqual({}, self.records())
+                self.assertIn("model_run", self.attempt(entry))
+                self.assertEqual([NODE] * 2, host.nodes)
 
     def test_every_scan_names_a_damaged_record(self):
         """A completed Check, a proof gap or a small budget does not hide which file to inspect."""
@@ -655,6 +680,99 @@ class Gates(CheckCase):
                     check = self.implemented(GATE)
                     self.assertEqual(("ready", [GATE]), (check["status"], host.nodes))
                     self.assertEqual("pass", self.accept(GATE, check)["status"])
+
+    def test_result_is_accepted_only_for_the_version_that_it_audited(self):
+        """The guard does not tell the versions apart, but the receipt does. A receipt of 5.3 names none."""
+        with self.host("offline"):
+            self.implemented(GATE)
+        verdicts = {"pass": answer, "fail": finds_a_defect}
+        for entry, first, older in self.cases(product(ENTRIES, verdicts, (False, True))):
+            with self.subTest(entry=entry, first=first, older=older):
+                with self.host(verdicts[first]):
+                    earlier = self.attempt(entry, node=GATE)
+                if older:
+                    self.as_5_3_receipt(earlier["model_run"])
+                self.reopen(GATE)
+                second = {"pass": "fail", "fail": "pass"}[first]
+                with self.host(verdicts[second]):
+                    current = self.implemented(GATE)
+                before = self.ledger()
+                if older:
+                    self.assertEqual(first, self.accept(GATE, earlier, first)["status"])
+                    continue
+                with self.assertRaisesRegex(PyramidError, f"{GATE} has changed since"):
+                    self.accept(GATE, earlier, first)
+                self.assertEqual(before, self.ledger())
+                self.assertEqual(second, self.accept(GATE, current, second)["status"])
+
+    def test_result_is_not_accepted_after_a_failure_marked_its_gate_at_risk(self):
+        """A failed outcome makes the verification below it stale. Every scan already asked for a new Check then."""
+        with self.host(answer, finds_a_defect):
+            earlier = self.implemented(GATE)
+            self.accept(OUTCOME, self.direct(node=OUTCOME), "fail")
+        with self.assertRaisesRegex(PyramidError, f"{GATE} has changed since"):
+            self.accept(GATE, earlier)
+        with self.host() as host:
+            check = self.pending("--node", GATE)
+            self.assertEqual([GATE], host.nodes)
+        self.assertEqual("pass", self.accept(GATE, check)["status"])
+
+    def test_result_that_is_not_accepted_opens_no_way_around_a_refusal(self):
+        """`audit` asks for a new Check. The open refusal still stops it, and one current approval sends it once."""
+        with self.host("offline"):
+            self.implemented(GATE)
+        with self.host(needs_proof, answer, "approval denied"):
+            first, second, _ = (self.direct(node=GATE) for _ in range(3))
+        earlier = self.approval(self.hold(node=GATE))
+        self.accept(GATE, first, "fail")
+        with self.assertRaisesRegex(PyramidError, f"{GATE} has changed since"):
+            self.accept(GATE, second)
+        for entry in self.cases(ENTRIES):
+            with self.subTest(entry=entry), self.host() as host:
+                for flags in ((), earlier):
+                    self.assertTrue(self.attempt(entry, *flags, node=GATE)["interruption"]["denied"])
+                self.assertEqual([], host.nodes)
+                approval = self.approval(self.hold(node=GATE))
+                for _ in range(2):
+                    self.direct(*approval, node=GATE)
+                self.assertEqual([GATE], host.nodes)
+
+    def test_equal_packet_of_another_version_gets_its_own_check(self):
+        """A 5.3 restore starts no generation. The same gate result submitted again then makes an equal packet."""
+        with self.older_runtime():
+            archive = self.archive()
+            self.restore(archive)
+        with self.host():
+            earlier = self.implemented(GATE)["model_run"]
+        for older in self.cases((False, True)):
+            with self.subTest(older=older), self.host() as host:
+                if older:
+                    self.as_5_3_receipt(earlier)
+                with self.older_runtime():
+                    self.restore(archive)
+                check = self.implemented(GATE)
+                self.assertEqual(earlier["stage_context_sha256"], check["model_run"]["stage_context_sha256"])
+                self.assertEqual(("ready", [] if older else [GATE]), (check["status"], host.nodes))
+                self.assertEqual("pass", self.accept(GATE, check)["status"])
+
+    def test_restored_version_still_finds_its_own_result(self):
+        """A 5.3 restore can bring an earlier version back. Its result was not overwritten by that of a later one."""
+        with self.host("offline"):
+            self.implemented(GATE)
+        with self.older_runtime():
+            archive = self.archive()
+            self.restore(archive)
+        with self.host(answer, "offline", needs_proof):
+            earlier = self.direct(node=GATE)
+            self.reopen(GATE)
+            self.implemented(GATE)
+            self.direct(node=GATE)
+        with self.older_runtime():
+            self.restore(archive)
+        with self.host() as host:
+            check = self.pending("--node", GATE)
+            self.assertEqual(([], "ready", earlier["model_run"]), (host.nodes, check["status"], check["model_run"]))
+        self.assertEqual("pass", self.accept(GATE, check)["status"])
 
     def test_gate_waits_for_evidence_until_a_result_supplies_it(self):
         """A submitted result is not offered again. A new one stays ready until it is submitted."""

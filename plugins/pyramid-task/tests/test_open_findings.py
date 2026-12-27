@@ -1,6 +1,7 @@
 """The findings that the preview of a model change lists. The owner decides with all of them in view."""
 import json
 import os
+import shutil
 import unittest
 from itertools import product
 from pathlib import Path
@@ -10,8 +11,7 @@ import jsonschema
 import test_check_authorization as checks
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, write_json
-from pyramid_model_receipts import receipt_path
-from test_check_authorization import GATE, NODE, OUTCOME, SIBLING, answer, finds_a_defect
+from test_check_authorization import GATE, NODE, OUTCOME, SIBLING, answer, finds_a_defect, needs_proof
 
 INTENT = "INTENT-001"
 
@@ -28,19 +28,16 @@ class FindingCase(checks.CheckCase):
     def dropped(self, roles="ebcd"):
         return self.cli(*self.args(roles))["dropped_notes"]
 
-    def listed(self):
+    def listed(self, *roles):
         """Where each readable finding comes from and what it says."""
         return [(entry["node"], entry["operation"], *entry["notes"], *(c["id"] for c in entry.get("failed_checks", ())))
-                for entry in self.dropped() if "notes" in entry]
+                for entry in self.dropped(*roles) if "notes" in entry]
 
-    def problems(self):
-        return [(entry["node"], entry["unreadable"]) for entry in self.dropped() if "unreadable" in entry]
+    def problems(self, *roles):
+        return [(entry["node"], entry["unreadable"]) for entry in self.dropped(*roles) if "unreadable" in entry]
 
     def report(self, operation, node, *notes):
         return self.t.worker({"continuation_notes": notes}, operation, node)[1]
-
-    def receipt(self, run):
-        return receipt_path(self.paths, run["binding"], run["output_sha256"])
 
     def reach(self, node):
         """Pass everything that an audit of this node needs."""
@@ -57,12 +54,6 @@ class FindingCase(checks.CheckCase):
             check = self.direct(node=node) if node in (OUTCOME, INTENT) else self.implemented(node)
             self.assertEqual([node], host.nodes)
         return check
-
-    def as_5_3_receipt(self, run):
-        """5.3 saves neither the audited version nor the failed checks."""
-        path = self.receipt(run)
-        write_json(path, {key: value for key, value in load_json(path).items()
-                          if key not in ("audited_sha256", "failed_checks")})
 
 
 class WorkerNotes(FindingCase):
@@ -86,7 +77,7 @@ class WorkerNotes(FindingCase):
         self.assertEqual([], self.dropped("abcd"))
 
     def test_damaged_note_hides_no_other_finding(self):
-        """The next worker must not start without it. The preview names the file and lists the rest."""
+        """The next worker must not start without it. The preview names the file and lists what the others prove."""
         run = self.report("advise", NODE, "damaged later")
         index, = (self.folder.parent / "notes").iterdir()
         files = [path.relative_to(self.t.root) for path in (index, self.receipt(run))]
@@ -97,7 +88,9 @@ class WorkerNotes(FindingCase):
                 self.report("review", NODE, "same task")
                 self.report("review", SIBLING, "another task")
                 (self.t.root / path).write_text("{")
-                self.assertEqual([(SIBLING, "review", "another task"), (NODE, "review", "same task")], self.listed())
+                proven = [(NODE, "advise", "damaged later")] if path.parent.name == "notes" else []
+                self.assertEqual([(SIBLING, "review", "another task"), *proven, (NODE, "review", "same task")],
+                                 self.listed())
                 (node, problem), = self.problems()
                 self.assertEqual(NODE, node)
                 self.assertIn(path.name, problem)
@@ -105,20 +98,48 @@ class WorkerNotes(FindingCase):
                     self.t.context("review", NODE)
                 self.assertEqual("applied", self.change()["status"])
 
-    def test_missing_receipt_hides_no_parallel_finding(self):
+    def test_damaged_file_hides_no_parallel_finding(self):
         """Two reviewers who could not see each other share one index."""
         runs = []
         runs.append(self.t.worker({"continuation_notes": ["first"]}, "review", NODE,
                                   changed=lambda: runs.append(self.report("review", NODE, "second")))[1])
-        for run in self.cases(runs):
-            missing = self.receipt(run)
-            other = {"first": "second", "second": "first"}[run["continuation_notes"][0]]
-            with self.subTest(left=other):
-                missing.unlink()
-                self.assertEqual([(NODE, "review", other)], self.listed())
+        for run in self.cases((*runs, None)):
+            path = self.receipt(run) if run else next((self.folder.parent / "notes").iterdir())
+            left = {"first", "second"} - set(run["continuation_notes"] if run else ())
+            with self.subTest(left=left):
+                path.unlink() if run else path.write_text("{")
+                self.assertCountEqual([(NODE, "review", text) for text in left], self.listed())
                 (node, problem), = self.problems()
                 self.assertEqual(NODE, node)
-                self.assertIn(missing.name, problem)
+                self.assertIn(path.name, problem)
+
+    def test_damaged_index_also_lists_what_a_later_answer_settled(self):
+        """Nobody else can tell which findings are still open."""
+        self.report("advise", NODE, "settled by the next answer")
+        self.report("advise", NODE)
+        self.report("advise", SIBLING, "of another node")
+        self.assertEqual([(SIBLING, "advise", "of another node")], self.listed())
+        for path in (self.folder.parent / "notes").iterdir():
+            path.write_text("{")
+        self.assertEqual([(SIBLING, "advise", "of another node"), (NODE, "advise", "settled by the next answer")],
+                         self.listed())
+        self.assertEqual([SIBLING, NODE], [node for node, _ in self.problems()])
+
+    def test_missing_index_hides_no_finding(self):
+        """The next worker gets none of the findings then, but the receipts still prove them."""
+        self.report("advise", NODE, "from before the claim")
+        self.cli("take", "--node", NODE, "--actor", "worker")
+        self.report("review", SIBLING, "of another node")
+        self.report("advise", None, "of the whole intent")
+        expected, names = self.listed(), sorted(path.name for path in (self.folder.parent / "notes").iterdir())
+        self.assertEqual((3, 3), (len(expected), len(names)))
+        for missing in self.cases((*names, None)):
+            folder = self.folder.parent / "notes"
+            with self.subTest(missing=missing):
+                (folder / missing).unlink() if missing else shutil.rmtree(folder)
+                self.assertEqual(expected, self.listed())
+                self.assertCountEqual([missing] if missing else names,
+                                      [Path(problem).name for _, problem in self.problems()])
 
     def test_unreadable_folder_is_reported_once(self):
         """Since Python 3.14 a file that nobody may look up does not exist for `Path.exists`."""
@@ -131,6 +152,8 @@ class WorkerNotes(FindingCase):
             with self.subTest(mode=oct(mode)), \
                     patch.object(Path, "exists", lambda path, **_: os.path.exists(path)), \
                     patch.object(Path, "is_file", lambda path, **_: os.path.isfile(path)):
+                self.assertEqual([(SIBLING, "review", "cannot be opened either"), (NODE, "advise", "cannot be opened")],
+                                 self.listed())
                 (node, problem), = self.problems()
                 self.assertIsNone(node)
                 self.assertIn(str(folder), problem)
@@ -176,6 +199,53 @@ class CheckResults(FindingCase):
                 self.assertEqual([], self.dropped())
                 self.receipt(check["model_run"]).write_text("{")
                 self.assertEqual([], self.dropped())
+
+    def test_submitted_result_retires_the_others_of_its_node(self):
+        """The preview lists what `audit` still accepts. A receipt of 5.3 does not tell what a verdict changed."""
+        verdicts = (answer, "pass"), (finds_a_defect, "fail"), (needs_proof, "fail")
+        cases = (case for case in product((NODE, GATE, OUTCOME), verdicts, (False, True))
+                 if case[:2] != (OUTCOME, verdicts[2]))  # Only executable work can wait for proof.
+        for node, (reply, verdict), older in self.cases(cases):
+            with self.subTest(node=node, first=reply.__name__, older=older):
+                self.reach(node)
+                if node != OUTCOME:
+                    with self.host("offline"):
+                        self.implemented(node)
+                with self.host(with_note("first", reply), with_note("second", finds_a_defect)):
+                    first, second = self.direct(node=node), self.direct(node=node)
+                if older:
+                    self.as_5_3_receipt(second["model_run"])
+                waiting = node, "audit", "second", "link"
+                self.assertIn(waiting, self.listed())
+                self.assertEqual(2, len(self.listed()))
+                self.accept(node, first, verdict)
+                before = self.ledger()
+                # A failed outcome also resets the gate below it, which every receipt can tell.
+                if older and (node == GATE or (node, verdict) == (OUTCOME, "pass")):
+                    self.assertEqual([waiting], self.listed())
+                    self.assertEqual("fail", self.accept(node, second, "fail")["status"])
+                else:
+                    self.assertEqual([], self.listed())
+                    with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{node} has changed since"):
+                        self.accept(node, second, "fail")
+                    self.assertEqual(before, self.ledger())
+
+    def test_result_stays_valid_while_nothing_changes_its_node(self):
+        """Notes, further Checks and a failed audit of the whole intent concern neither a gate nor an outcome."""
+        for node in self.cases((GATE, OUTCOME)):
+            with self.subTest(node=node):
+                self.reach(node)
+                check = self.check(node, with_note("rollback is untested"))
+                self.report("review", node, "another opinion")
+                with self.host(finds_a_defect, finds_a_defect, "approval denied") as host:
+                    self.direct(node=node)
+                    self.accept(INTENT, self.direct(node=INTENT), "fail")
+                    self.assertTrue(self.direct(node=node)["interruption"]["denied"])
+                    self.cli("models", "pending-checks", "--host", "codex")
+                    self.assertEqual([node, INTENT, node], host.nodes)
+                self.cli("compile")
+                self.assertIn((node, "audit", "rollback is untested"), self.listed())
+                self.assertEqual("pass", self.accept(node, check)["status"])
 
     def test_result_of_an_earlier_version_is_closed(self):
         """The versions of a gate share one binding. A receipt of 5.3 cannot tell them apart, so its finding stays."""
@@ -239,9 +309,16 @@ class CheckResults(FindingCase):
         def altered(path, **values):
             write_json(self.t.root / path, {**load_json(self.t.root / path), **values})
 
+        def half(path):
+            """Half a character is valid JSON, but nobody can hash or save it."""
+            saved = self.t.root / path
+            saved.write_text(saved.read_text().replace("rollback", "\\ud800"))
+
         proven, damages = (NODE, "audit", "rollback is untested"), {
             "result": (result, True, lambda: (self.t.root / result).write_text("{")),
             "altered result": (result, True, lambda: altered(result, recommended_action="block")),
+            "result with half a character": (result, True, lambda: half(result)),
+            "receipt with half a character": (receipt, False, lambda: half(receipt)),
             "receipt without its finding": (None, True, lambda: altered(receipt, continuation_notes=[])),
             "receipt": (receipt, False, lambda: (self.t.root / receipt).write_text("{")),
             "missing receipt": (result, False, lambda: (self.t.root / receipt).unlink()),
@@ -258,6 +335,20 @@ class CheckResults(FindingCase):
                 problems = " ".join(problem for _, problem in self.problems())
                 self.assertIn(path.name, problems) if path else self.assertEqual("", problems)
                 self.assertEqual("applied", self.change()["status"])
+
+    def test_damaged_result_of_earlier_models_is_reported(self):
+        """Nobody can tell what it answered. It hides no open finding."""
+        check = self.check(NODE, with_note("retired by the change"))
+        result = Path(check["output"]).relative_to(self.t.root)
+        self.change()
+        self.report("review", NODE, "still open")
+        for content in self.cases(("{", '{"continuation_notes": ["\\ud800"]}')):
+            with self.subTest(content=content):
+                (self.t.root / result).write_text(content)
+                self.assertEqual([(NODE, "review", "still open")], self.listed("abcd"))
+                (node, problem), = self.problems("abcd")
+                self.assertIsNone(node)
+                self.assertIn(result.name, problem)
 
     def test_unlistable_folder_hides_no_refusal(self):
         """`Path.glob` finds nothing in a folder that it may not list."""

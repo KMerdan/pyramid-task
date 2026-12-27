@@ -89,6 +89,15 @@ class StorageModularizationTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError,'actual replace fault'):core.write_json(target,{'new':True})
         self.assertEqual(1,len(attempts));self.assertEqual(before,target.read_bytes());self.assertFalse(attempts[0][0].exists())
 
+    def test_json_with_half_a_character_is_refused_with_its_file(self):
+        """Nobody can hash or save it. A pair, an escaped backslash and a Hangul escape are complete."""
+        path=self.parent/'text.json'
+        for text,value in (('\\ud83d\\ude00','\U0001f600'),('\\\\ud800','\\ud800'),('\\ud7a3','\ud7a3')):
+            path.write_text('{"a": "%s"}'%text);self.assertEqual({'a':value},files.load_json(path))
+        for text in ('{"a": "\\ud800"}','{"\\uDFFF": 1}','{"a": "\\ude00\\ud83d"}'):
+            path.write_text(text)
+            with self.subTest(text=text),self.assertRaisesRegex(core.PyramidError,'text.json'):files.load_json(path)
+
     def test_real_process_exit_after_event_fails_closed_and_owned_backup_recovers(self):
         before={p.relative_to(self.root):p.read_bytes() for p in (self.root/'.pyramid').rglob('*') if p.is_file()}
         result=subprocess.run([sys.executable,'-B','-c',CRASH,str(PLUGIN/'scripts'),str(self.root)],env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',PYRAMID_USAGE='off'),capture_output=True,text=True,timeout=15)
