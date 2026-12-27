@@ -33,7 +33,9 @@ def answer(binding, prompt, project):
                                   "session": "isolated", "turn": "1"}
 
 
-class Workflows(unittest.TestCase):
+class WorkflowCase(unittest.TestCase):
+    """One routed project with two independent tasks and a scripted provider."""
+
     def setUp(self):
         t = self.t = routing.RoutingTests()
         t.setUp()
@@ -41,6 +43,7 @@ class Workflows(unittest.TestCase):
         for edge in t.plan["edges"]:
             if edge["from"] == SIBLING and edge["to"] == NODE:
                 edge.update({"from": "GATE-290", "type": "validation-requires"})
+        self.prepare(t.plan)
         t.create()
         self.cli = t.cli
         self.paths = t.paths
@@ -49,6 +52,9 @@ class Workflows(unittest.TestCase):
                                     side_effect=lambda host, root: CLAUDE if host == "claude" else CODEX)
         self.catalog.start()
         self.addCleanup(self.catalog.stop)
+
+    def prepare(self, plan):
+        """Adjust the plan before the project is created."""
 
     def args(self, roles="ebcd", host="codex", actor="owner", reason="approved", preview=None):
         args = ["models", "reselect", "--host", host, "--actor", actor, "--reason", reason,
@@ -89,6 +95,8 @@ class Workflows(unittest.TestCase):
             self.assertEqual(("codex", "c", NODE, self.t.root), (binding["host"], binding["model"], binding["node"], project))
             self.assertIn(NODE, prompt)
 
+
+class Workflows(WorkflowCase):
     def test_denial_survives_unrelated_changes_and_provider_switch(self):
         self.denied()
         with patch.object(routing.runner, "run_worker", side_effect=answer) as provider:
