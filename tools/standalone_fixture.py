@@ -19,7 +19,7 @@ def load(path):
 
 
 class StandaloneProject:
-    def __init__(self, directory: Path, *, usage: bool = False):
+    def __init__(self, directory: Path, *, usage: bool = False, runtime: Path | None = None):
         self.box = Path(directory).resolve()
         self.box.mkdir(parents=True, exist_ok=True)
         if any(self.box.iterdir()):
@@ -27,20 +27,25 @@ class StandaloneProject:
         self.root = self.box / "project"
         self.root.mkdir()
         self.meta = self.root / ".pyramid"
-        self.plugin = self.box / "plugin"
-        parts = runpy.run_path(str(PLUGIN / "scripts/pyramid_runtime_pin.py"))["PARTS"]
-        for folder in parts:
-            shutil.copytree(PLUGIN / folder, self.plugin / folder,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        self.assets = self.plugin / "assets"
         self.python = [sys.executable, "-E", "-s", "-S", "-B"]
-        self.command = [*self.python, self.plugin / "scripts/pyramid.py"]
+        if runtime is None:
+            runtime = self.box / "plugin"
+            parts = runpy.run_path(str(PLUGIN / "scripts/pyramid_runtime_pin.py"))["PARTS"]
+            for folder in parts:
+                shutil.copytree(PLUGIN / folder, runtime / folder,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        self.use_runtime(runtime)
         # No inherited package paths, login configuration, service endpoints or host binaries.
         self.env = {
             "HOME": str(self.box), "PATH": str(self.box / "empty-bin"),
             "PYRAMID_CHECKPOINT_DIR": str(self.box / "checkpoints"),
             "PYRAMID_USAGE_DIR": str(self.box / "usage"), "PYRAMID_USAGE": "on" if usage else "off",
         }
+
+    def use_runtime(self, runtime: Path):
+        self.plugin = runtime
+        self.assets = runtime / "assets"
+        self.command = [*self.python, runtime / "scripts/pyramid.py"]
 
     def cli(self, *args, exit_code=0):
         project = [] if "--usage" in args else ["--project", self.root]

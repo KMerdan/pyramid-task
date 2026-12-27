@@ -44,3 +44,5 @@ Choose `active`, `paused`, `failed` or `closed`. Use `usage=True` to record loca
 inside the fixture. The default disables collection. Use a different directory
 for each checkpoint. When validating the checkout, run
 `PYTHONDONTWRITEBYTECODE=1 python3 tools/validate_repository.py` to avoid local caches.
+
+For installing and maintaining the self-contained standalone skill (`pyramid-task-standalone`) on Codex and Claude Code without the plugin, see [Standalone skill installation](standalone-skill.md) ([简体中文](standalone-skill.zh-CN.md)).

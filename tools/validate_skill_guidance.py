@@ -7,6 +7,7 @@ closed. Installed skill/runtime users do not depend on this maintainer tool.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -110,6 +111,44 @@ def references(path: Path, plugin: Path) -> list[str]:
     return checked
 
 
+def skill_metadata(directory: Path, text: str) -> dict:
+    fields = frontmatter(text)
+    name = fields["name"]
+    if name != directory.name or not NAME.fullmatch(name) or len(name) > 64:
+        raise ValueError("invalid skill name or directory binding")
+    description = fields["description"]
+    if not 1 <= len(description) <= 1024 or re.search(r"[<>]", description):
+        raise ValueError("invalid skill description")
+    ui = ui_metadata((directory / "agents/openai.yaml").read_text(encoding="utf-8"))
+    if "$" + name not in ui["default_prompt"]:
+        raise ValueError("default_prompt must identify its skill")
+    if "[TODO:" in text:
+        raise ValueError("unresolved scaffold")
+    return {"name": name, "description_characters": len(description), "lines": len(text.splitlines())}
+
+
+def validate_standalone(directory: Path, plugin_skills: set[str]) -> list[str]:
+    try:
+        text = (directory / "SKILL.md").read_text(encoding="utf-8")
+        skill_metadata(directory, text)
+    except (OSError, ValueError) as exc:
+        return [f"{directory.name}: {exc}"]
+    routes = Counter(re.findall(
+        r"^\|[^\n|]+\|[ \t]*`\.runtime/skills/([^`\n]+)/SKILL\.md`[ \t]*\|[ \t]*$",
+        text, re.MULTILINE,
+    ))
+    duplicates = {name for name, count in routes.items() if count > 1}
+    return [
+        f"{directory.name}: {reason} routes: {', '.join(sorted(names))}"
+        for reason, names in (
+            ("missing", plugin_skills - routes.keys()),
+            ("unknown", routes.keys() - plugin_skills),
+            ("duplicate", duplicates),
+        )
+        if names
+    ]
+
+
 def validate(plugin: Path) -> dict:
     skills, errors = [], []
     for directory in sorted((plugin / "skills").iterdir()):
@@ -117,21 +156,9 @@ def validate(plugin: Path) -> dict:
             continue
         try:
             text = (directory / "SKILL.md").read_text()
-            fields = frontmatter(text)
-            name = fields["name"]
-            if name != directory.name or not NAME.fullmatch(name) or len(name) > 64:
-                raise ValueError("invalid skill name or directory binding")
-            description = fields["description"]
-            if not 1 <= len(description) <= 1024 or re.search(r"[<>]", description):
-                raise ValueError("invalid skill description")
-            ui = ui_metadata((directory / "agents/openai.yaml").read_text())
-            if "$" + name not in ui["default_prompt"]:
-                raise ValueError("default_prompt must identify its skill")
-            if "[TODO:" in text:
-                raise ValueError("unresolved scaffold")
+            metadata = skill_metadata(directory, text)
             links = references(directory / "SKILL.md", plugin)
-            skills.append({"name": name, "description_characters": len(description),
-                           "lines": len(text.splitlines()), "links_checked": len(links)})
+            skills.append({**metadata, "links_checked": len(links)})
         except (OSError, ValueError) as exc:
             errors.append(directory.name + ": " + str(exc))
     for path in sorted((plugin / "references").glob("*.md")):
