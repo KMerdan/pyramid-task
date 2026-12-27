@@ -1,18 +1,25 @@
-"""Explain a 5.3 Check stop by the implementation or gate that produced it.
+"""Explain a 5.3 Check stop by the implementation or gate that produced it, and a 5.3 receipt by the version it proves.
 
 5.3 names a stop after its whole binding: plan revision, task state, lifecycle and
 route. A replan or restore changes that name. The current ledger and the local
 archives keep the values that name a stop saved right after its implementation or
-since the last plan change. Any other stop stays unexplained.
+since the last plan change. Any other stop stays unexplained. A receipt has the
+same binding, which does not tell the versions of a gate or outcome apart.
 """
 from contextlib import suppress
+from functools import cached_property
 from itertools import product
 
 from pyramid_errors import PyramidError
 from pyramid_files import listed, load_json, project_paths
+from pyramid_graph import node_map
 from pyramid_model_receipts import run_binding
-from pyramid_state import _covered_assurance_tasks, audit_mutation_guard, canonical_sha256, lifecycle_state
-from pyramid_storage import implementation_frontier, implementation_record, load_assurance_bundle
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
+from pyramid_stage_dispatch import active_binding
+from pyramid_state import (_covered_assurance_tasks, audit_mutation_guard, beyond_guard, canonical_sha256,
+                           lifecycle_state)
+from pyramid_storage import (event_chain_validation_errors, implementation_frontier, implementation_record,
+                             load_assurance_bundle)
 
 
 UNREADABLE = (PyramidError, OSError, ValueError, KeyError, TypeError, AttributeError)
@@ -83,3 +90,67 @@ def recorded(paths):
         yield plan["plan_id"], nid, event["id"], event["at"], set(names(event)) if own else set()
         if not own:
             yield plan["plan_id"], nid, None, None, set(names(event))
+
+
+class Ledger:
+    """What the ledger proves about the receipts of 5.3. It is read once, and only for a receipt that needs it."""
+
+    def __init__(self, paths, plan, state):
+        self.paths, self.plan, self.state, self.packets = paths, plan, state, {}
+
+    @cached_property
+    def events(self):
+        """The newest first, or nothing when one of them is missing."""
+        if event_chain_validation_errors(self.paths):
+            return None
+        events = [load_json(path) for path in listed(self.paths["events"], ".json")]
+        return sorted(events, key=lambda event: event.get("graph_version", 0), reverse=True)
+
+    def proves(self, record):
+        """Whether a result with the current binding can only concern its node as it is now.
+
+        The binding proves that for a task and the intent. A gate or outcome can change while the work in the
+        binding does not. Then the packet must show the node as it is now, and the node may not have looked the
+        same before. A restore replaces the ledger, and what it replaced can have had the same binding.
+        """
+        node = node_map(self.plan)[record["binding"]["node"]]
+        own, covered = beyond_guard(self.plan, node), _covered_assurance_tasks(self.plan, node)
+        if not own:
+            return True
+        if self.events is None:
+            return False
+        for event in self.events:
+            nid = event.get("node")
+            if event["type"] == "plan.restored":
+                return False
+            if nid in covered or event["type"] == "plan.replanned":
+                break  # It put a new time into the binding. No earlier one was the same.
+            if (event.get("payload") or {}).get("model_run") == record:
+                return False  # It was submitted, and that changed the node.
+            if nid in own and looks_like(event["before"], self.state["nodes"][nid]):
+                return False
+        return self.shows_current(record)
+
+    def shows_current(self, record):
+        """Whether the Check got the default packet of the node as it is now, with today's notes or without any."""
+        nid, recovery = record["binding"]["node"], record.get("context_recovery")
+        sent = [record.get("stage_context_sha256"),
+                recovery.get("base_context_sha256") if isinstance(recovery, dict) else None]
+        return any(digest and digest in sent for digest in (self.packet(nid, notes) for notes in (True, False)))
+
+    def packet(self, nid, notes):
+        """The digest of that packet, or nothing when it cannot be built. Each one is built once."""
+        if (nid, notes) not in self.packets:
+            digest = None
+            with suppress(PyramidError, OSError):
+                _, memory = active_binding(self.paths["root"], "audit", nid, DEFAULT_CONTEXT_BYTES,
+                                           compare_notes=None if notes else lambda visible: [])
+                digest = canonical_sha256(memory)
+            self.packets[nid, notes] = digest
+        return self.packets[nid, notes]
+
+
+def looks_like(earlier, item):
+    """Whether a packet with the one can equal a packet with the other. Only events of the node change these fields."""
+    earlier = earlier.get("node", earlier)  # A reopening also saves the lifecycle.
+    return all(earlier.get(key) == item.get(key) for key in ("execution", "last_result", "last_audit", "last_reopen"))

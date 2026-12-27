@@ -4,14 +4,14 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited, authorize,
-                                 beside, locate, older_stops)
+from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited_version,
+                                 authorize, beside, locate, older_stops)
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
-from pyramid_model_receipts import verified_run
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
+from pyramid_model_receipts import equal_runs, verified_run
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, PacketTooLarge
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
@@ -99,7 +99,7 @@ def publish_check(paths, check, candidate, output, scan):
                 if (plan["plan_id"] != binding["plan_id"]
                         or state.get("selection_generation") != binding.get("selection_generation")
                         or not pending_nodes(plan, state, binding["node"])
-                        or check.own != audited(state, implementation_frontier(paths), binding["node"])):
+                        or check.own != audited_version(plan, state, implementation_frontier(paths), binding["node"])):
                     return False
             os.replace(candidate, output)
             return True
@@ -107,16 +107,29 @@ def publish_check(paths, check, candidate, output, scan):
         raise UnpublishedCheck(f"Check ran but its candidate could not be saved: {exc}") from exc
 
 
-def ready_check(paths, plan, binding, output, version):
-    """A saved candidate counts only with the receipt of the current binding and version."""
+def saved_check(paths, plan, binding, output):
+    """A saved candidate with the receipt of the current binding, whatever version it concerns."""
     if not output.exists():
         return None
     node = next(node for node in plan["nodes"] if node["id"] == binding["node"])
     try:
         return {"status": "ready", "output": str(output),
-                **verified_run(paths, plan, "audit", load_json(output), node, binding["guard"], version)}
+                **verified_run(paths, plan, "audit", load_json(output), node, binding["guard"])}
     except PyramidError:
         return None
+
+
+def ready_check(paths, plan, check, *names):
+    """The first of these candidates that concerns the current version, and the file for a new one.
+
+    A result of another version keeps its file.
+    """
+    for name in names:
+        output = check.candidate.with_name(name)
+        saved = saved_check(paths, plan, check.binding, output)
+        if not saved or check.answered_by(saved["model_run"]):
+            return saved, output
+    return None, output
 
 
 def current_packet(project, run, binding, memory, budget):
@@ -125,6 +138,8 @@ def current_packet(project, run, binding, memory, budget):
     try:
         if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
             _, memory = active_binding(project, "audit", binding["node"], budget, recovery=recovery["request"])
+    except PacketTooLarge:
+        raise  # The packet is known, but this budget does not hold it. Another request would only show that again.
     except (PyramidError, KeyError, TypeError, AttributeError):
         return False  # The receipt is damaged, so nobody can tell which packet it answered.
     return run.get("stage_context_sha256") == canonical_sha256(memory)
@@ -142,8 +157,8 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 return {"status": "superseded"}
             _, baseline, assurance = load_assurance_bundle(paths, plan)
             frontier = implementation_frontier(paths)
-            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), state=state,
-                           frontier=frontier)
+            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan,
+                           state=state, frontier=frontier)
             stop = check.stop()
 
             def waiting(blockers):
@@ -152,8 +167,8 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                         "blockers": [*blockers, *(stop.notes if stop else ())]}
 
             # A completed candidate needs no other request, even if a later one stopped.
-            ready = None if retry_denied else ready_check(paths, plan, check.binding, check.candidate, check.version)
-            if ready:
+            ready, _ = ready_check(paths, plan, check, check.candidate.name)
+            if ready and not retry_denied:
                 return {**ready, **beside(stop)}
             # A diagnosed obligation needs an explicit, evidence-bearing Check
             # request. A later sibling pass supplies no resolution by itself.
@@ -164,18 +179,19 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 return waiting(f"Submit an explicit audit with fresh evidence for {cid}" for cid in pending)
             try:
                 binding, memory = active_binding(paths["root"], "audit", nid, budget)
+                if memory["audit_blockers"]:
+                    return waiting(memory["audit_blockers"])
+                # 5.3 looks for a result under the name of its packet. Another version can have an equal packet.
+                ready, automatic = ready_check(paths, plan, check, *(
+                    canonical_sha256(parts) + ".json" for parts in ([binding, memory], [binding, memory, check.own])))
+                for run in equal_runs(paths, ready["model_run"]) if ready and not retry_denied else ():
+                    if check.answered_by(run) and current_packet(paths["root"], run, binding, memory, budget):
+                        return {**ready, "model_run": run, **beside(stop)}
             except (PyramidError, OSError) as exc:
                 raise CheckStopped(str(exc), stop) if stop else exc
-            if memory["audit_blockers"]:
-                return waiting(memory["audit_blockers"])
-            automatic = check.candidate.with_name(canonical_sha256([binding, memory]) + ".json")
-            ready = None if retry_denied else ready_check(paths, plan, binding, automatic, check.version)
-            if ready and current_packet(paths["root"], ready["model_run"], binding, memory, budget):
-                return {**ready, **beside(stop)}
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
             resume = {"approval-timeout"} if targeted else ()
             approval = authorize(stop, retry_denied, approval_reference, resume=resume)
-            # 5.3 looks for every other result under the name of its packet.
             output = check.candidate if approval else automatic
         instruction = (Path(__file__).resolve().parent.parent / "references" / "automatic-check.md").read_text(
             encoding="utf-8")

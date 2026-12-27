@@ -1,9 +1,9 @@
 """Bind accepted host outputs to the active intent, operation and scoped guard."""
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from pyramid_errors import PyramidError
-from pyramid_files import load_json, present, write_json
+from pyramid_files import listed, load_json, present, write_json
 from pyramid_model_policy import route
 from pyramid_results import continuation_errors
 from pyramid_state import canonical_sha256
@@ -87,9 +87,9 @@ def saved_notes(paths, binding, required=False):
     return outputs
 
 
-def load_receipt(paths, binding, digest):
+def load_receipt(paths, binding, digest, path=None):
     """The proof that the selected model returned this output, with the findings that it keeps."""
-    path = receipt_path(paths, binding, digest)
+    path = path or receipt_path(paths, binding, digest)
     record = load_json(path)
     version = record.get("audited_sha256")
     if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
@@ -175,14 +175,36 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
         record["context_recovery"] = recovery
     if notes is not None:
         record["continuation_notes"] = notes
+    path = receipt_path(paths, binding, digest)
     if audited is not None:
         # A later Check can replace the result file. What is still open stays here, with the version it concerns.
         record.update(audited_sha256=audited, failed_checks=failed_checks(output))
-    write_json(receipt_path(paths, binding, digest), record)
+        keep_earlier(path)
+    write_json(path, record)
     return record
 
 
-def verified_run(paths, plan, operation, output, node=None, guard=None, audited=None):
+def keep_earlier(path):
+    """Another Check can return the same result. Its receipt gets the same name, so save the earlier one beside it."""
+    try:
+        earlier = load_json(path)
+    except (PyramidError, OSError):
+        return  # There is none, or it proves nothing.
+    write_json(path.with_name(f"{path.stem}.{canonical_sha256(earlier)[:16]}.json"), earlier)
+
+
+def equal_runs(paths, run):
+    """The receipt of a result, then those of the Checks that returned the same result before."""
+    yield run
+    binding, digest = run["binding"], run["output_sha256"]
+    path = receipt_path(paths, binding, digest)
+    for earlier in listed(path.parent, ".json"):
+        if earlier.name.startswith(path.stem + ".") and earlier != path:
+            with suppress(PyramidError, OSError):
+                yield load_receipt(paths, binding, digest, earlier)
+
+
+def verified_run(paths, plan, operation, output, node=None, guard=None):
     if (operation in ("plan", "work", "audit", "expand", "replan") and isinstance(output, dict)
             and output.get("schema") == "pyramid-draft-v1"):
         raise PyramidError("Draft output cannot be submitted. Obtain a full-context result.")
@@ -202,10 +224,6 @@ def verified_run(paths, plan, operation, output, node=None, guard=None, audited=
     if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
             or record.get("output_sha256") != digest):
         raise PyramidError("Model run receipt does not match the selected model and output")
-    # The guard of a gate, outcome or intent covers only the work below it. A receipt of 5.3 names no version.
-    if audited and record.get("audited_sha256", audited) != audited:
-        raise PyramidError(f"{node['id']} has changed since this Check was sent, for example by a rework or another "
-                           "verdict. Run models run --operation audit with the current packet.")
     if operation in ("plan", "replan", "expand") and plan["model_policy"].get("lean"):
         report = record.get("lean")
         if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):

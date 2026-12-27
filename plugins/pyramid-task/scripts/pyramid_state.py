@@ -11,7 +11,7 @@ import re
 from collections import defaultdict, deque
 from typing import Any
 from pyramid_errors import PyramidError
-from pyramid_graph import (AUDIT_BLOCKING, EXECUTION_STATES, HEALTH_STATES,
+from pyramid_graph import (AUDIT_BLOCKING, EXECUTABLE_KINDS, EXECUTION_STATES, HEALTH_STATES,
     PLAN_LIFECYCLE_STATES, VERIFICATION_STATES, edges_from, edges_to, node_map)
 from pyramid_assurance_rules import assurance_blockers
 from pyramid_verification import validate_proof_bindings
@@ -395,6 +395,18 @@ def _covered_assurance_tasks(plan: dict[str, Any], node: dict[str, Any]) -> set[
                     queue.append(edge["from"])
         return covered or {nid}
     return {nid}
+
+
+def beyond_guard(plan: dict[str, Any], node: dict[str, Any]) -> list[str]:
+    """The nodes that an audit result depends on although its guard leaves them out.
+
+    A gate or an outcome itself, and what must be verified before an outcome without contributing to it.
+    Rework of that changes nothing in the state of an outcome that has no verdict yet.
+    """
+    needed = {node["id"]}
+    if node["kind"] not in EXECUTABLE_KINDS:
+        needed.update(edge["to"] for edge in edges_from(plan, node["id"], AUDIT_BLOCKING | {"validated-by"}))
+    return sorted(needed - _covered_assurance_tasks(plan, node))
 
 
 def dependent_claims(plan: dict[str, Any], origin: str) -> list[str]:

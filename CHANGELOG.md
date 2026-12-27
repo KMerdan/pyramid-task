@@ -6,7 +6,7 @@ All notable changes follow semantic versioning. Serialized task graph and state 
 
 - Move an active intent to another host or to other models with `models reselect`. Approval covers the exact preview, which lists every open finding that the switch retires. The switch preserves denied Checks and resource claims, retires old receipts and recovers interrupted writes.
 - Require one explicit decision per Check request after a refusal, an unknown outcome or a request for more context. The same rule covers direct audits and automatic Checks, and it survives replans, restores and upgrades from 5.3.0.
-- Accept an audit result only while its node is as it was when the Check was sent. An older result no longer passes a reworked gate.
+- Accept an audit result only while its node is as it was when the Check was sent. An older result no longer passes a reworked gate. A result that 5.3.0 saved for a gate or outcome needs a new Check unless the history proves that it is current.
 
 ## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20
 

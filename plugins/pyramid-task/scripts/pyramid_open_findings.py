@@ -6,6 +6,7 @@ cannot be read gets an entry of its own and hides nothing else.
 import os
 
 from pyramid_check_holds import audit_binding, locate
+from pyramid_check_legacy import Ledger
 from pyramid_errors import PyramidError
 from pyramid_files import listed, load_json
 from pyramid_model_receipts import DIGEST, failed_checks, load_receipt
@@ -88,13 +89,12 @@ def worker_notes(paths, plan, state, baseline, assurance, receipts):
 def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submitted):
     """The notes and failed checks of every verified Check result that answers its node as it is now.
 
-    The receipt names the node and its version, and keeps the findings when a later Check replaces the result
-    file. A receipt of 5.3 has neither the version of a gate nor the failed checks, so its result counts until
-    the ledger contains it.
+    These are the results that `audit` would accept. The receipt keeps the findings when a later Check replaces
+    the result file. A receipt of 5.3 has no failed checks, and its version must be proven.
     """
-    frontier = implementation_frontier(paths)
-    checks = {node["id"]: locate(paths, audit_binding(plan, state, node["id"], baseline, assurance, frontier),
-                                 state=state, frontier=frontier, older=()) for node in plan["nodes"]}
+    frontier, ledger = implementation_frontier(paths), Ledger(paths, plan, state)
+    checks = {node["id"]: locate(paths, audit_binding(plan, state, node["id"], baseline, assurance, frontier), plan=plan,
+                                 state=state, frontier=frontier, older=(), ledger=ledger) for node in plan["nodes"]}
     folder = paths["meta"] / "model-runs" / "checks"
     saved, damaged = saved_records(folder)
     candidates = {check.candidate.stem: nid for nid, check in checks.items()}
@@ -118,8 +118,7 @@ def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submit
         except UNREADABLE as exc:
             yield {**entry, "unreadable": str(exc)}
             continue
-        version = record.get("audited_sha256")
-        if version != checks[nid].version and (version or name in submitted):
+        if not checks[nid].answered_by(record):
             continue
         # The digest proves the result file, so it goes first.
         result = results.get(digest)

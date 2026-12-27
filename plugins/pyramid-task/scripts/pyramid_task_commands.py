@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
-from pyramid_check_holds import audited
+from pyramid_check_holds import audit_binding, locate
 from pyramid_diagnosis import pending_reason
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
@@ -555,6 +555,15 @@ def update_task(
     return response
 
 
+def outdated(nid, receipt):
+    if "audited_sha256" in receipt:
+        problem = f"{nid} has changed since this Check was sent, for example by a rework or another verdict."
+    else:
+        problem = (f"Nothing proves that this result concerns {nid} as it is now. 5.3 did not save which version it "
+                   "sent. The result and its receipt stay as history.")
+    return problem + " Run models run --operation audit with the current packet."
+
+
 def audit_node(
     project: str | Path,
     nid: str,
@@ -591,9 +600,11 @@ def audit_node(
             check_expected_version(plan, state, expected_version)
         model_run = {}
         if "model_policy" in plan:
-            guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
-            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard,
-                                     canonical_sha256(audited(state, frontier, nid)))
+            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan, state=state,
+                           frontier=frontier, older=())
+            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], check.binding["guard"])
+            if not check.answered_by(model_run["model_run"]):
+                raise PyramidError(outdated(nid, model_run["model_run"]))
         submitted_checks = evidence.get("checks")
         if result_value == "pass":
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)

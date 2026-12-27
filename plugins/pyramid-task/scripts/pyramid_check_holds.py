@@ -14,7 +14,7 @@ from functools import reduce
 from pathlib import Path
 from uuid import uuid4
 
-from pyramid_check_legacy import archive_state, archives, implementations
+from pyramid_check_legacy import Ledger, archive_state, archives, implementations
 from pyramid_errors import PyramidError
 from pyramid_files import fcntl, listed, load_json, parse_time, project_lock, utc_now, write_json
 from pyramid_graph import node_map
@@ -22,7 +22,7 @@ from pyramid_interruptions import ACTIONS, diagnose, interruption
 from pyramid_local import durable, sync_if_supported
 from pyramid_model_receipts import check_observation, run_binding
 from pyramid_stage_dispatch import ContextRequested, check_snapshot
-from pyramid_state import audit_mutation_guard, canonical_sha256
+from pyramid_state import audit_mutation_guard, beyond_guard, canonical_sha256
 from pyramid_storage import implementation_frontier, load_assurance_bundle
 
 WAITING = {"policy", "denied", "approval-timeout", "side-effect", "proof", "disclosure", "unconfirmed",
@@ -231,13 +231,15 @@ class Check:
     """One implementation, the binding of its next Check and the files that can stop it.
 
     The binding of a gate covers only the work below it. `own` is the state and implementation of the
-    audited node itself, so neither a result nor a decision passes to another version.
+    audited node itself, and of the gates that only validate it. So neither a result nor a decision
+    passes to another version.
     """
     binding: dict
     own: list
     hold: Path
     older: tuple
     unexplained: tuple
+    ledger: Ledger
 
     @property
     def marker(self):
@@ -246,6 +248,11 @@ class Check:
     @property
     def version(self):
         return canonical_sha256(self.own)
+
+    def answered_by(self, receipt):
+        """Whether a verified result concerns this version. `audit`, every scan and the preview ask only here."""
+        version = receipt.get("audited_sha256")
+        return self.ledger.proves(receipt) if version is None else version == self.version
 
     @property
     def candidate(self):
@@ -291,10 +298,17 @@ def audited(state, frontier, nid):
     return [state["nodes"][nid], frontier.get(nid)]
 
 
-def locate(paths, binding, *, state=None, frontier=None, older=None):
+def audited_version(plan, state, frontier, nid):
+    """The audited node, and whatever else its result depends on that the binding leaves out."""
+    others = (audited(state, frontier, other) for other in beyond_guard(plan, node_map(plan)[nid]) if other != nid)
+    return [*audited(state, frontier, nid), *others]
+
+
+def locate(paths, binding, *, plan=None, state=None, frontier=None, older=None, ledger=None):
     """An implementation keeps its stops under its own event. Any other target keeps them for the plan."""
-    own = audited(state or load_json(paths["state"]),
-                  implementation_frontier(paths) if frontier is None else frontier, binding["node"])
+    plan, state = plan or load_json(paths["plan"]), state or load_json(paths["state"])
+    own = audited_version(plan, state, implementation_frontier(paths) if frontier is None else frontier,
+                          binding["node"])
     made = own[1]
     name, node = (hold_name(binding["plan_id"], binding["node"], event) for event in (made and made["event_id"], None))
     known, unexplained = [], []
@@ -303,7 +317,8 @@ def locate(paths, binding, *, state=None, frontier=None, older=None):
         for path, hold, until in older_stops(paths, attach=True) if older is None else older:
             if path.name != name and (hold == name or hold in (node, None) and (at is None or at.timestamp() <= until)):
                 (known if hold else unexplained).append(path)
-    return Check(binding, own, paths["meta"] / "model-runs" / "checks" / name, tuple(known), tuple(unexplained))
+    return Check(binding, own, paths["meta"] / "model-runs" / "checks" / name, tuple(known), tuple(unexplained),
+                 ledger or Ledger(paths, plan, state))
 
 
 def pending_holds(paths, plan, state, pending):
@@ -315,7 +330,7 @@ def pending_holds(paths, plan, state, pending):
     result = []
     for nid in sorted(pending):
         binding = audit_binding(plan, state, nid, baseline, assurance, frontier)
-        stop = locate(paths, binding, state=state, frontier=frontier, older=older).stop()
+        stop = locate(paths, binding, plan=plan, state=state, frontier=frontier, older=older).stop()
         if stop:
             result.append({"node": nid, "categories": stop.categories, "hold_sha256": stop.token})
     return result
