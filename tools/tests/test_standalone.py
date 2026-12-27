@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,13 +11,22 @@ import time
 import unittest
 from urllib.request import ProxyHandler, build_opener
 
-PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "pyramid-task"
-RESEARCH = "RESEARCH-101"
-WORK = (RESEARCH, "CONTRACT-102", "TASK-201", "GATE-290")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from standalone_fixture import RESEARCH, WORK, StandaloneProject, build_fixture, load
 
 
-def load(path):
-    return json.loads(path.read_bytes())
+def read_event(stream):
+    """Read a single bounded SSE frame from the loopback server."""
+    fields = {}
+    for _ in range(12):
+        line = stream.readline(65536)
+        if not line:
+            raise AssertionError("Event stream closed")
+        if line in (b"\n", b"\r\n"):
+            return fields["event"], json.loads(fields["data"])
+        key, _, value = line.decode("utf-8").partition(":")
+        fields[key] = value.strip()
+    raise AssertionError("Unterminated event")
 
 
 class Standalone(unittest.TestCase):
@@ -26,64 +34,10 @@ class Standalone(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.box = Path(temp.name).resolve()
-        self.root = self.box / "project"
-        self.root.mkdir()
-        self.meta = self.root / ".pyramid"
-        self.plugin = self.box / "plugin"
-        for folder in ("scripts", "assets", "schemas", "references", "skills", ".codex-plugin"):
-            shutil.copytree(PLUGIN / folder, self.plugin / folder,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        self.assets = self.plugin / "assets"
-        self.python = [sys.executable, "-E", "-s", "-S", "-B"]
-        self.command = [*self.python, self.plugin / "scripts/pyramid.py"]
-        # No inherited package paths, login configuration, service endpoints or host binaries.
-        self.env = {
-            "HOME": str(self.box), "PATH": str(self.box / "empty-bin"),
-            "PYRAMID_CHECKPOINT_DIR": str(self.box / "checkpoints"),
-            "PYRAMID_USAGE_DIR": str(self.box / "usage"), "PYRAMID_USAGE": "off",
-        }
-
-    def cli(self, *args, exit_code=0):
-        project = [] if "--usage" in args else ["--project", self.root]
-        formatting = ["--json"] if args[0] == "models" else ["--json", "--full"]
-        result = subprocess.run([*self.command, *args, *project, *formatting],
-                                env=self.env, cwd=self.root, capture_output=True, timeout=20)
-        self.assertEqual(exit_code, result.returncode, (args, result.stderr, result.stdout[:800]))
-        return json.loads(result.stdout)
-
-    def create(self):
-        self.cli("create", "--mode", "greenfield", "--actor", "planner",
-                 "--plan", self.assets / "example-plan.json")
-
-    def evidence(self, name, **payload):
-        path = self.box / name
-        path.write_text(json.dumps(payload), encoding="utf-8")
-        return path
-
-    def submit(self, task):
-        plan = load(self.assets / "example-plan.json")
-        node = next(n for n in plan["nodes"] if n["id"] == task)
-        result = self.evidence(
-            task + ".json", schema="agent-result-v1", task=task, outcome="implemented",
-            changed_files=[], checks=[], discovered_risks=[], suggested_graph_changes=[],
-            acceptance_evidence=[
-                dict(criterion=c["id"], result="passed", reference="synthetic-check.txt")
-                for c in node["acceptance_criteria"]
-            ],
-        )
-        self.cli("update", "--node", task, "--actor", "worker",
-                 "--status", "implemented", "--result", result)
-
-    def audit(self, task, outcome="pass"):
-        passed = outcome == "pass"
-        evidence = self.evidence(
-            task + "-" + outcome + ".json", schema="audit-result-v1", target=task,
-            result=outcome, affected_claims=[task], recommended_action="advance" if passed else "repair",
-            checks=[dict(id="fixture", result="passed" if passed else "failed",
-                         evidence=["synthetic-check.txt"])],
-        )
-        self.cli("audit", "--node", task, "--actor", "reviewer",
-                 "--result", outcome, "--evidence", evidence)
+        self.project = StandaloneProject(self.box)
+        self.root = self.project.root
+        self.meta = self.project.meta
+        self.cli = self.project.cli
 
     def checkpoint(self, version, lifecycle, ready):
         status = self.cli("inspect", "--status")
@@ -114,60 +68,81 @@ class Standalone(unittest.TestCase):
         self.assertEqual(records[-1][0]["context_id"], load(self.meta / "head.json")["context"]["id"])
 
     def lifecycle(self):
-        self.create()
+        stages = self.project.checkpoints()
+        self.assertEqual("active", next(stages)[0])
         self.checkpoint(1, "active", [RESEARCH])
-        self.assertTrue((self.root / "docs/tasks/INTENT.md").stat().st_size)
-        self.cli("inspect", "--parallel-ready", "--max-agents", "3")
-        args = ["--node", RESEARCH, "--actor", "worker"]
-        self.cli("take", *args)
-        self.cli("pause", *args, "--reason", "Synthetic interruption",
-                 "--handoff", self.assets / "example-handoff-draft.json")
+        plan = load(self.project.assets / "example-plan.json")
+        docs = self.root / "docs/tasks"
+        self.assertIn(plan["intent"]["statement"], (docs / "INTENT.md").read_text(encoding="utf-8"))
+        node = next(n for n in plan["nodes"] if n["id"] == RESEARCH)
+        task_path, = docs.glob(f"*/{RESEARCH}-*.md")
+        task_markdown = task_path.read_text(encoding="utf-8")
+        for text in (RESEARCH, node["title"], node["acceptance_criteria"][0]["description"]):
+            self.assertIn(text, task_markdown)
+
+        name, paused = next(stages)
+        self.assertEqual("paused", name)
         self.checkpoint(3, "active", [])
         self.assertEqual([RESEARCH], [n["id"] for n in self.cli("inspect", "--paused")["nodes"]])
-        self.cli("resume", *args)
-        self.submit(RESEARCH)
-        self.audit(RESEARCH, "fail")
+        draft = load(self.project.assets / "example-handoff-draft.json")
+        handoff = Path(paused["handoff"]["markdown"]).read_text(encoding="utf-8")
+        for text in (RESEARCH, "Synthetic interruption", draft["summary"], draft["next_steps"][0]):
+            self.assertIn(text, handoff)
+
+        self.assertEqual("failed", next(stages)[0])
         self.checkpoint(6, "active", [RESEARCH])
         failed = load(self.meta / "state.json")["nodes"][RESEARCH]
         self.assertEqual(("needs-rework", "failed"), (failed["execution"], failed["verification"]))
-        self.cli("close", "--actor", "owner", exit_code=2)
-        for task in WORK:
-            self.cli("take", "--node", task, "--actor", "worker")
-            self.submit(task)
-            self.audit(task)
-        self.audit("OUTCOME-010")
-        self.audit("INTENT-001")
-        closed = self.cli("close", "--actor", "owner")
+
+        name, closed = next(stages)
+        self.assertEqual("closed", name)
         self.assertEqual(6, self.checkpoint(21, "completed", [])["progress"]["verified"])
         self.assert_chain()
         self.assertTrue(self.cli("validate")["valid"])
         report = load(Path(closed["report"]))
         self.assertEqual(("pyramid-final-report-v1", "PLAN-001", 21),
                          (report["schema"], report["plan_id"], report["graph_version"]))
-        self.assertIn(report["title"], Path(closed["report_markdown"]).read_text(encoding="utf-8"))
+        markdown = Path(closed["report_markdown"]).read_text(encoding="utf-8")
+        for text in (report["title"], plan["intent"]["statement"],
+                     plan["intent"]["success_evidence"][0]["description"], *WORK):
+            self.assertIn(text, markdown)
         self.assertEqual("valid", self.cli("history", "--doctor")["status"])
         self.assertEqual(["completed"], [c["outcome"] for c in self.cli("history")["chronicles"]])
         html = self.cli("visualize")
         self.assertIn("history", html["views"])
         self.assertIn(report["title"], Path(html["output"]).read_text(encoding="utf-8"))
 
+    def test_retained_checkpoints(self):
+        for name, version in (("active", 1), ("paused", 3), ("failed", 6), ("closed", 21)):
+            with self.subTest(checkpoint=name):
+                directory = self.box / name
+                project = build_fixture(directory, name)
+                self.assertEqual(directory / "project", project.root)
+                self.assertEqual(version, project.cli("inspect", "--status")["context"]["graph_version"])
+                with self.assertRaises(ValueError):
+                    build_fixture(directory, "active")
+
     def test_lifecycle_usage_disabled(self):
         self.lifecycle()
         self.assertFalse((self.box / "usage").exists())
 
     def test_lifecycle_usage_local_only(self):
-        self.env["PYRAMID_USAGE"] = "on"
+        self.project.env["PYRAMID_USAGE"] = "on"
         self.lifecycle()
         self.assertGreater(self.cli("inspect", "--usage")["totals"]["invocations"], 0)
 
     def test_routed_activity_without_a_model_host(self):
         # Exercise the real models CLI, receipt publication and status query.
         # Only replace the external provider call. No network or hook is needed.
-        self.command = [*self.python, Path(__file__).resolve(), "--mock-host", self.plugin / "scripts"]
-        policy = self.evidence("policy.json", host="codex",
-                               roles={r: "mock-" + r for r in ("plan", "execute", "check", "advise")})
-        plan = self.evidence("plan.json", **load(self.assets / "example-plan.json"))
-        self.evidence("advise.json", draft="Review the validation boundary")
+        self.project.command = [
+            *self.project.python, Path(__file__).resolve(), "--mock-host", self.project.plugin / "scripts",
+        ]
+        policy = self.project.evidence(
+            "policy.json", host="codex",
+            roles={r: "mock-" + r for r in ("plan", "execute", "check", "advise")},
+        )
+        plan = self.project.evidence("plan.json", **load(self.project.assets / "example-plan.json"))
+        self.project.evidence("advise.json", draft="Review the validation boundary")
         output = self.box / "candidate.json"
         run = ["models", "run", "--host", "codex", "--input", plan, "--operation"]
         self.cli(*run, "plan", "--policy", policy, "--output", output)
@@ -178,12 +153,12 @@ class Standalone(unittest.TestCase):
         self.assertEqual(1, self.cli("inspect", "--status", RESEARCH)["model_activity"]["work"])
 
     def test_native_live_view_follows_publication(self):
-        self.create()
+        self.project.create()
         # Use the CLI's ephemeral port, with a bounded wait for the startup document.
         log = self.box / "live.json"
         with log.open("wb") as output, subprocess.Popen(
-            [*self.command, "visualize", "--live", "--project", self.root, "--json"],
-            stdout=output, cwd=self.root, env=self.env,
+            [*self.project.command, "visualize", "--live", "--project", self.root, "--json"],
+            stdout=output, cwd=self.root, env=self.project.env,
         ) as server:
             try:
                 deadline = time.monotonic() + 10
@@ -199,16 +174,19 @@ class Standalone(unittest.TestCase):
                 client = build_opener(ProxyHandler({}))
                 with client.open(url, timeout=3) as page:
                     self.assertEqual("text/html", page.headers.get_content_type())
-                self.cli("take", "--node", RESEARCH, "--actor", "worker")
-                target = load(self.meta / "head.json")["context"]
-                deadline = time.monotonic() + 8
-                while time.monotonic() < deadline:
-                    with client.open(url + "api/graph", timeout=3) as response:
-                        if json.load(response)["context"] == target:
-                            break
-                    time.sleep(.05)
-                else:
-                    self.fail("Native live view missed the commit")
+                with client.open(url + "events", timeout=8) as stream:
+                    self.assertEqual("text/event-stream", stream.headers.get_content_type())
+                    kind, initial = read_event(stream)
+                    self.assertEqual(("ready", 1), (kind, initial["graph_version"]))
+                    self.cli("take", "--node", RESEARCH, "--actor", "worker")
+                    target = load(self.meta / "head.json")["context"]
+                    kind, update = read_event(stream)
+                    self.assertEqual("graph", kind)
+                    self.assertGreater(update["sequence"], initial["sequence"])
+                    self.assertEqual((target["id"], target["graph_version"]),
+                                     (update["context_id"], update["graph_version"]))
+                with client.open(url + "api/graph", timeout=3) as response:
+                    self.assertEqual(target, json.load(response)["context"])
             finally:
                 server.terminate()
                 try:

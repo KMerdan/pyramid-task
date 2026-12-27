@@ -21,6 +21,26 @@ The reference is the 5.3.0 example plan at revision 1. These are checkpoints in 
 
 Compare the same expectations with local usage collection enabled and disabled. Each run checks the entire committed event sequence, the preceding event IDs and file digests, and agreement between the published head, graph and CLI context. Timestamps, digests, event and context IDs, temporary paths and the live port are local to each run.
 
-The live test checks the HTML response and a subsequent graph update over HTTP. The routing test replaces the provider call with a synthetic response, exercises the native receipt path and checks the node activity counter. No model or browser is required. Visual layout and real provider behavior require separate evidence.
+The live test subscribes to `/events` before taking a task. It checks the new `graph` event against the committed context and fetches the same publication from `/api/graph`. The lifecycle tests read the intent, task, pause handoff and final report Markdown and check their content. The routing test replaces the provider call with a synthetic response, exercises the native receipt path and checks the node activity counter. No model or browser is required. Visual layout and real provider behavior require separate evidence.
 
 The suite is also part of the existing maintainer test discovery command.
+
+## Retain a checkpoint
+
+Use `tools/standalone_fixture.py` from the repository root with a new or empty directory.
+The caller owns the directory and removes it when finished. The fixture uses only
+the files listed by the runtime pinning code, including `hosts/` and `.claude-plugin/`.
+
+```python
+from pathlib import Path
+from tools.standalone_fixture import build_fixture
+
+fixture = build_fixture(Path("sample-paused"), "paused")
+print(fixture.root)
+print(fixture.cli("inspect", "--status"))
+```
+
+Choose `active`, `paused`, `failed` or `closed`. Use `usage=True` to record local usage
+inside the fixture. The default disables collection. Use a different directory
+for each checkpoint. When validating the checkout, run
+`PYTHONDONTWRITEBYTECODE=1 python3 tools/validate_repository.py` to avoid local caches.
