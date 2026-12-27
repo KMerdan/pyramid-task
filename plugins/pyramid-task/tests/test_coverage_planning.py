@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +23,10 @@ from pyramid_core import (PyramidError, close_project, create_project,
                           restore_project, take_task, update_task, validate_plan)
 from pyramid_coverage_planning import planning_decision
 from pyramid_queries import inspect_project
+from pyramid_cold import offload
+from pyramid_packing import pack
+from pyramid_pack_io import package
+from pyramid_storage_transaction import MARKER
 from pyramid_files import load_json, write_json
 
 
@@ -113,12 +118,14 @@ class CoveragePlanningTests(unittest.TestCase):
             reset_project(self.root, self.candidate, "planner", "new plan")
         self.assertEqual(before, head.read_bytes())
 
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", self.root, "-c", "core.hooksPath=/dev/null",
+            "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+            env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
+            text=True).strip()
+
     def test_fixed_git_base_is_verified_and_preserved_through_restore(self):
-        def git(*args):
-            return subprocess.check_output(["git", "-C", self.root, "-c", "core.hooksPath=/dev/null",
-                "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
-                env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
-                text=True).strip()
+        git = self.git
         git("init", "-q")
         git("commit", "-q", "--allow-empty", "-m", "base")
         commit = git("rev-parse", "HEAD")
@@ -158,17 +165,72 @@ class CoveragePlanningTests(unittest.TestCase):
                 replan_project(self.root, self.candidate, "planner", "revise", True, True)
             self.assertEqual(before, head.read_bytes())
 
-    def test_read_only_status_warns_and_only_verified_work_can_advance(self):
+    def harness(self, plan):
         harness = test_verification.HarnessTests()
         harness.root = self.root
         harness.temp = self.tmp
-        harness.plan = self.gated
+        harness.plan = plan
         for name in ("src/operation-plan/schema.json", "src/contracts/rules.txt",
                      "src/executor/entry.py", "tests/contracts/example.txt", "proof-output/check.txt"):
             path = self.root / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_text("Synthetic evidence\n", encoding="utf-8")
         harness.artifact = self.root / 'proof-output/check.txt'
+        return harness
+
+    def cold_archive(self, plan):
+        harness = self.harness(plan)
+        self.create(plan)
+        # Model a prior coverage-verifying runtime only while completing the fixture.
+        # Exercise actual archive, packing, offload and restore without mocks.
+        with patch("pyramid_results.coverage_blockers", new=lambda *_: []), \
+                patch("pyramid_state.coverage_blockers", new=lambda *_: []):
+            harness.complete()
+            close_project(self.root, "owner")
+        write_json(self.candidate, dict(self.plan, plan_id="PLAN-SECOND"))
+        archive = reset_project(self.root, self.candidate, "owner", "next")["previous_archive"]
+        # The most recent completed archive is reserved for rollback.
+        harness.complete()
+        close_project(self.root, "owner")
+        write_json(self.candidate, dict(self.plan, plan_id="PLAN-THIRD"))
+        reset_project(self.root, self.candidate, "owner", "next")
+        # Storage checks external references, including harness run IDs, as files.
+        for name in (self.root / ".pyramid/archives").iterdir():
+            for item in load_project(name)[2]["nodes"].values():
+                for proof in item["last_audit"]["proofs"]:
+                    write_json(self.root / proof["run"]["id"], proof["run"])
+        pack(self.root, archive)
+        backup = shutil.copytree(package(self.root, archive), self.files / "backup")
+        preview = offload(self.root, archive, backup)
+        offload(self.root, archive, backup, apply=True, expected=preview["expected"], exclusive=True)
+        self.assertFalse((self.root / ".pyramid/archives" / archive).exists())
+        return archive
+
+    def test_cold_restore_enforces_the_current_repository_floor(self):
+        archive = self.cold_archive(dict(self.plan, coverage_gate="off"))
+        write_json(self.root / ".pyramid-coverage.json", {"coverage_gate": self.policy})
+        head = self.root / ".pyramid/head.json"
+        before = head.read_bytes()
+        with self.assertRaisesRegex(PyramidError, "repository minimum"):
+            restore_project(self.root, archive, "owner", "recover")
+        self.assertEqual(before, head.read_bytes())
+        self.assertEqual("PLAN-THIRD", load_project(self.root)[1]["plan_id"])
+        self.assertFalse((self.root / MARKER).exists())
+
+    def test_cold_restore_resolves_changed_baseline_in_the_actual_worktree(self):
+        self.git("init", "-q")
+        (self.root / ".gitignore").write_text(".pyramid/local-v1/\n", encoding="utf-8")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        policy = dict(self.policy, scope="changed", base=self.git("rev-parse", "HEAD"))
+        archive = self.cold_archive(dict(self.gated, coverage_gate=policy))
+        self.git("commit", "-q", "--allow-empty", "-m", "later")
+        result = restore_project(self.root, archive, "owner", "recover")
+        self.assertEqual(archive, result["restored_from"])
+        self.assertEqual(policy, load_project(self.root)[1]["coverage_gate"])
+        self.assertFalse((self.root / MARKER).exists())
+
+    def test_read_only_status_warns_and_only_verified_work_can_advance(self):
+        harness = self.harness(self.gated)
         preview = new_intent_project(self.root, self.candidate, "planner", "new plan", mode="greenfield")
         self.assertIn("coverage-verifying runtime", " ".join(preview["warnings"]))
         self.assertIn("warnings", self.create(self.gated))

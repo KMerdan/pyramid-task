@@ -464,7 +464,8 @@ def restore_project(
     if validation_errors:
         raise PyramidError("Archived plan is invalid:\n- " + "\n- ".join(validation_errors))
     paths = project_paths(project)
-    check_coverage_decision(paths["root"], source_plan)
+    # Cold restores stage metadata under .pyramid. Policy and Git belong to the live worktree.
+    check_coverage_decision(_origin or root, source_plan)
     current_archive: dict[str, Any] | None = None
     if paths["plan"].exists():
         _, current_plan, current_state = ports.read_project(project)
