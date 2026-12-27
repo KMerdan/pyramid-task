@@ -52,7 +52,7 @@ class Stop:
     """Everything outstanding for one implementation. The token authorizes one request for it."""
     record: dict
     token: str
-    notes: tuple = ()  # Files to inspect before deciding.
+    notes: tuple = ()  # Files to inspect and what else to know before deciding.
 
     @property
     def categories(self):

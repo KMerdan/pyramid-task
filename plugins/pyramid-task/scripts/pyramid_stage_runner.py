@@ -2,6 +2,7 @@
 import os
 import tempfile
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from pyramid_audit_rules import refusal
@@ -13,7 +14,7 @@ from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
 from pyramid_model_receipts import keep_earlier, kept, load_receipt, receipt_path, verified_run
 from pyramid_open_findings import beside_findings
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, PacketTooLarge
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output, requested_packet
 from pyramid_state import canonical_sha256, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
@@ -47,7 +48,7 @@ def direct_check(paths, operation, nid, budget, binding, memory, instructions, o
             raise PyramidError("A Check is already running for this task")
         with project_lock(paths):
             check = locate(paths, binding)
-            stop = check.stop()
+            stop = next_request(paths, check.stop(), binding, memory, budget)
             approval = authorize(stop, retry_denied, approval_reference, resume=WAITING)
         result = send_check(paths, check, stop, approval, budget, memory, instructions, check.candidate, worker=worker,
                             **kwargs)
@@ -57,6 +58,26 @@ def direct_check(paths, operation, nid, budget, binding, memory, instructions, o
         raise PyramidError(f"Check completed. Its candidate is saved as {check.candidate}. "
                            f"Cannot write --output: {exc}") from exc
     return beside_findings(paths, {nid: {**result, "output": str(output)}})[nid]
+
+
+def next_request(paths, stop, binding, memory, budget, asked=()):
+    """The stop with a note about the record that the next request adds, unless the stop itself names that record.
+
+    An approval is spent before anything is sent. So the budget must hold this packet before anybody decides on it.
+    """
+    if not stop:
+        return None
+    named = stop.record.get("context_recovery")
+    try:
+        _, added = requested_packet(paths["root"], binding, budget, memory, named, *asked)
+    except PacketTooLarge as exc:
+        raise CheckStopped(str(exc), stop) from exc
+    if not added or added == named:
+        return stop
+    request = added["request"]
+    part = " ".join(f"{kind} {request[kind]}" for kind in ("key", "index") if kind in request)
+    return replace(stop, notes=(*stop.notes, f"The next request of a scan also contains the {part} of "
+                                             f"{request['source']}, because a completed Check asked for it."))
 
 
 def requested_context(paths, binding):
@@ -239,6 +260,8 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 ready = offered(answered(paths["root"], results, binding, memory, budget))
                 if ready or refused:
                     return ready or waiting()
+                asked = [done["model_run"].get("context_recovery") for done in results]
+                stop = next_request(paths, stop, binding, memory, budget, asked)
             except (PyramidError, OSError) as exc:
                 raise CheckStopped(str(exc), stop) if stop else exc
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
@@ -250,8 +273,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             encoding="utf-8")
         try:
             result = send_check(paths, check, stop, approval, budget, memory, instruction, output, worker=run_worker,
-                                scan=True, asked=[done["model_run"].get("context_recovery") for done in results],
-                                problems=problems)
+                                scan=True, asked=asked, problems=problems)
         except (PyramidError, OSError) as exc:
             return interrupted(exc)
         if not result:

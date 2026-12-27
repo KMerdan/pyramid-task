@@ -49,7 +49,7 @@ A direct audit and an automatic Check share a local record for the same implemen
 - After a refusal (`denied: true`), review the current recipient and payload with the owner.
 - If the outcome is `unconfirmed`, check whether the host already ran the request and fix any write error.
 - After a `context-request`, review the requested record and preview the next packet with `models preflight --operation audit`. If the error then says that one context retry is available, the worker asked for a second record. Another approval alone sends the same packet. Add the missing evidence to the `--input` of the next authorized direct audit.
-- In each case above follow the [one-time retry procedure](model-routing.md#automatic-check-after-implementation) with the current `hold_sha256` and a new approval reference. An authorization covers one attempt, even if nothing was sent.
+- In each case above follow the [one-time retry procedure](model-routing.md#automatic-check-after-implementation) with the current `hold_sha256` and a new approval reference. An authorization covers one attempt, even if nothing was sent. Only a budget that cannot hold the packet leaves it unspent.
 - After an approval timeout without a refusal, verify the earlier outcome and authority before requesting a targeted `models pending-checks --host HOST --project ROOT --node NODE`.
 - For missing proof without a refusal, gather fresh evidence and prepare an authorized `models run --operation audit`.
 - If an audit completed but could not write `--output`, use the saved candidate named in the error. Do not send it again.
