@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,14 @@ from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths, write_json
 from pyramid_interruptions import interruption
 from pyramid_model_receipts import receipt_path
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, encode_context
 from pyramid_state import canonical_sha256
 from pyramid_verification import MAX_OBSERVATION_ARTIFACTS
 from test_reselection_workflows import NODE, SIBLING, answer
 
 ENTRIES = ("automatic", "direct")
+# A receipt of 5.4 names the version that the Check got. For one of 5.3 something else must prove it.
+OUTDATED = "has changed since this Check was sent|Nothing proves that this result concerns"
 OUTCOME, GATE = "OUTCOME-010", "GATE-290"
 REFUSALS = {"approval denied": "denied",
             "approval denied: private source disclosure": "disclosure",
@@ -200,6 +204,17 @@ class CheckCase(flows.WorkflowCase):
             change(plan)
         out = self.t.worker(plan, "replan", host=host)[0]
         self.cli("replan", "--plan", out, "--actor", "planner", "--reason", "unrelated", "--apply")
+
+    def amend(self, node=SIBLING):
+        """Claim one task and give it one more context file. That starts a new plan revision."""
+        self.cli("take", "--node", node, "--actor", "worker")
+        (self.t.root / "notes.txt").write_text("context")
+        proposal = self.t.files / "amendment.json"
+        write_json(proposal, {"schema": "pyramid-amendment-v1", "task": node, "reason": "needed context",
+                              "add_write_paths": [], "add_context_paths": ["notes.txt"],
+                              "boundary_review": "No change of authority."})
+        token = self.cli("amend", "--proposal", proposal, "--actor", "worker", "--preview")["amendment_id"]
+        self.cli("amend", "--proposal", proposal, "--actor", "worker", "--apply", "--expected-amendment", token)
 
     def archive(self):
         return self.cli("archive", "--actor", "owner", "--reason", "save")["archive_id"]
@@ -682,28 +697,34 @@ class Gates(CheckCase):
                     self.assertEqual("pass", self.accept(GATE, check)["status"])
 
     def test_result_is_accepted_only_for_the_version_that_it_audited(self):
-        """The guard does not tell the versions apart, but the receipt does. A receipt of 5.3 names none."""
+        """The guard does not tell the versions apart. Not even a missing or failed new Check brings the old result back."""
         with self.host("offline"):
             self.implemented(GATE)
-        verdicts = {"pass": answer, "fail": finds_a_defect}
-        for entry, first, older in self.cases(product(ENTRIES, verdicts, (False, True))):
-            with self.subTest(entry=entry, first=first, older=older):
+        verdicts = {"pass": supplies_proof, "fail": finds_a_defect}
+        cases = product(ENTRIES, verdicts, (False, True), (False, True), ("offline", "other verdict"))
+        for entry, first, older, submitted, reply in self.cases(cases):
+            with self.subTest(entry=entry, first=first, older=older, submitted=submitted, new=reply):
                 with self.host(verdicts[first]):
                     earlier = self.attempt(entry, node=GATE)
                 if older:
                     self.as_5_3_receipt(earlier["model_run"])
-                self.reopen(GATE)
+                if submitted:
+                    self.accept(GATE, earlier, first)
+                if not submitted or first == "pass":
+                    self.reopen(GATE)
                 second = {"pass": "fail", "fail": "pass"}[first]
-                with self.host(verdicts[second]):
+                with self.host("offline" if reply == "offline" else verdicts[second]) as host:
                     current = self.implemented(GATE)
+                    self.assertEqual([GATE], host.nodes)
                 before = self.ledger()
-                if older:
-                    self.assertEqual(first, self.accept(GATE, earlier, first)["status"])
-                    continue
-                with self.assertRaisesRegex(PyramidError, f"{GATE} has changed since"):
+                with self.assertRaisesRegex(PyramidError, OUTDATED):
                     self.accept(GATE, earlier, first)
                 self.assertEqual(before, self.ledger())
-                self.assertEqual(second, self.accept(GATE, current, second)["status"])
+                self.assertEqual("pending", load_json(self.paths["state"])["nodes"][GATE]["verification"])
+                self.assertEqual(earlier["model_run"]["output_sha256"],
+                                 canonical_sha256(load_json(Path(earlier["output"]))))
+                if reply != "offline":
+                    self.assertEqual(second, self.accept(GATE, current, second)["status"])
 
     def test_result_is_not_accepted_after_a_failure_marked_its_gate_at_risk(self):
         """A failed outcome makes the verification below it stale. Every scan already asked for a new Check then."""
@@ -742,18 +763,49 @@ class Gates(CheckCase):
         with self.older_runtime():
             archive = self.archive()
             self.restore(archive)
-        with self.host():
-            earlier = self.implemented(GATE)["model_run"]
-        for older in self.cases((False, True)):
-            with self.subTest(older=older), self.host() as host:
+        with self.host(needs_proof):
+            earlier = self.implemented(GATE)
+        run, name = earlier["model_run"], Path(earlier["output"]).relative_to(self.t.root)
+        for older, reply in self.cases(product((False, True), (needs_proof, answer))):
+            with self.subTest(older=older, reply=reply.__name__), self.host(reply, "offline") as host:
                 if older:
-                    self.as_5_3_receipt(earlier)
+                    self.as_5_3_receipt(run)
+                kept = load_json(self.t.root / name), load_json(self.receipt(run))
                 with self.older_runtime():
                     self.restore(archive)
                 check = self.implemented(GATE)
-                self.assertEqual(earlier["stage_context_sha256"], check["model_run"]["stage_context_sha256"])
-                self.assertEqual(("ready", [] if older else [GATE]), (check["status"], host.nodes))
-                self.assertEqual("pass", self.accept(GATE, check)["status"])
+                self.assertEqual(run["stage_context_sha256"], check["model_run"]["stage_context_sha256"])
+                self.assertEqual(("ready", [GATE]), (check["status"], host.nodes))
+                self.assertEqual(kept[0], load_json(self.t.root / name))
+                self.assertIn(kept[1], [load_json(path) for path in self.receipt(run).parent.glob("*.json")])
+                again = self.pending("--node", GATE)
+                self.assertEqual(("ready", check["model_run"], [GATE]), (again["status"], again["model_run"], host.nodes))
+                if reply is answer:
+                    with self.assertRaisesRegex(PyramidError, OUTDATED):
+                        self.accept(GATE, {"output": self.t.root / name, "model_run": run}, "fail")
+                self.assertEqual("pass" if reply is answer else "pending",
+                                 self.accept(GATE, check, "pass" if reply is answer else "fail")["status"])
+
+    def test_equal_result_of_another_version_keeps_the_earlier_receipt(self):
+        """A receipt is named after the binding and the result. A new Check that returns the same result needs both."""
+        with self.host():
+            earlier = self.implemented(GATE)
+        for older in self.cases((False, True)):
+            with self.subTest(older=older):
+                if older:
+                    self.as_5_3_receipt(earlier["model_run"])
+                path = self.receipt(earlier["model_run"])
+                saved = path.read_bytes()
+                self.reopen(GATE)
+                with self.host() as host:
+                    check = self.implemented(GATE)
+                    self.assertEqual([GATE], host.nodes)
+                self.assertEqual(path, self.receipt(check["model_run"]))
+                self.assertEqual(1, [file.read_bytes() for file in path.parent.glob("*.json")].count(saved))
+                accepted = self.accept(GATE, check)
+                self.assertEqual(("pass", check["model_run"]),
+                                 (accepted["status"], accepted["event"]["payload"]["model_run"]))
+                self.assertEqual([], self.cli(*self.args())["dropped_notes"])
 
     def test_restored_version_still_finds_its_own_result(self):
         """A 5.3 restore can bring an earlier version back. Its result was not overwritten by that of a later one."""
@@ -830,6 +882,14 @@ class AddedContext(CheckCase):
              "confidence": "high", "freshness": "Repository observation", "supports": [NODE], "contradicts": []}
             for i in range(24)]
 
+    def packet(self, budget, recovery=None):
+        return routing.runner.active_binding(self.t.root, "audit", NODE, budget, recovery=recovery)[1]
+
+    def budgets(self):
+        """The default, others with the same content, and the largest one with another content."""
+        size = len(encode_context(self.packet(DEFAULT_CONTEXT_BYTES)))
+        return DEFAULT_CONTEXT_BYTES, DEFAULT_CONTEXT_BYTES + 1, size, size - 1
+
     def test_completed_audit_is_not_repeated_by_a_sweep(self):
         """An explicit or authorized result does not depend on the packet that produced it."""
         results = ("offline", "direct"), ("approval denied", "direct"), ("approval denied", "automatic")
@@ -847,15 +907,114 @@ class AddedContext(CheckCase):
                     self.assertEqual(("ready", [NODE, SIBLING]), (ready["status"], host.nodes))
                     self.assertEqual("pass", self.accept(NODE, ready)["status"])
 
-    def test_automatic_candidate_counts_only_for_the_packet_it_answered(self):
-        """Equal answers to two packets share one receipt. It proves the last one."""
+    def test_budget_repeats_a_completed_check_only_for_another_content(self):
+        """Each packet is sent once, also when its answers are equal or the budget returns to an earlier value."""
+        for replies in self.cases(((), (answer, finds_a_defect))):
+            with self.subTest(equal=not replies), self.host(*replies) as host:
+                self.submit(self.work())
+                sent = set()
+                default, *others = self.budgets()
+                for budget in (default, *others, *others, default):
+                    packet = canonical_sha256(self.packet(budget))
+                    sent.add(packet)
+                    check = self.pending("--context-bytes", budget)
+                    self.assertEqual(("ready", packet), (check["status"], check["model_run"]["stage_context_sha256"]))
+                    self.assertEqual(len(sent), len(host.sent), f"another request with budget {budget}")
+                self.assertEqual([2, 2], [len(sent), len({prompt for _, prompt in host.sent})])
+
+    def test_budget_never_releases_a_refused_check(self):
+        """Neither another budget nor another content does. One approval sends one request, whatever its budget."""
+        self.implement("approval denied")
+        for used in self.cases(self.budgets()):
+            with self.subTest(budget=used), self.host() as host:
+                for budget, entry in product(self.budgets(), ENTRIES):
+                    self.assertTrue(self.attempt(entry, "--context-bytes", budget)["interruption"]["denied"])
+                self.assertEqual([], host.nodes)
+                approval = self.approval(self.hold())
+                self.assertEqual("ready", self.attempt("automatic", *approval, "--context-bytes", used)["status"])
+                for budget, entry in product(self.budgets(), ENTRIES):
+                    self.attempt(entry, *approval, "--context-bytes", budget)
+                    self.assertEqual("ready", self.pending("--context-bytes", budget)["status"])
+                self.assertEqual([NODE], host.nodes)
+
+    def test_refusal_of_another_packet_leaves_the_completed_check_usable(self):
+        """The refused packet stays stopped. The one that was answered needs no request."""
+        self.implement(answer)
+        *same, other = self.budgets()
+        with self.host("approval denied"):
+            self.assertTrue(self.pending("--context-bytes", other)["interruption"]["denied"])
+        with self.host() as host:
+            for _ in range(2):
+                for budget in same:
+                    check = self.pending("--context-bytes", budget)
+                    self.assertEqual(("ready", True), (check["status"], check["interruption"]["denied"]))
+                self.assertEqual("waiting", self.pending("--context-bytes", other)["status"])
+            self.assertEqual([], host.nodes)
+            self.attempt("automatic", *self.approval(self.hold()), "--context-bytes", other)
+            self.assertEqual([NODE], host.nodes)
+
+    def test_added_record_that_no_longer_fits_repeats_no_request(self):
+        """The host would get the same packet and ask for the same record. The report names the budget instead."""
+        self.implement()
+        size = budget_report(self.packet(DEFAULT_CONTEXT_BYTES), 0)["minimum"]
+        omitted = next(entry for entry in self.packet(size)["background"] if "value" not in entry)
+        with self.assertRaisesRegex(PyramidError, "requires at least") as error:
+            self.packet(size, {"status": "needs_context", **omitted, "key": "claim"})
+        enough = int(re.search(r"at least (\d+)", str(error.exception))[1])
+        self.assertEqual(self.packet(enough), self.packet(enough - 1))
+        with self.host(*[wants_context] * 9) as host:
+            first = self.pending("--context-bytes", enough)
+            self.assertEqual(("ready", 2), (first["status"], len(host.sent)))
+            self.assertIn("resolved_context", sections(host.sent[1][1]))
+        for refused in self.cases((False, True)):
+            if refused:
+                with self.host("approval denied"):
+                    self.direct("--context-bytes", enough)
+            before = self.ledger()
+            with self.subTest(refused=refused), self.host(*[wants_context] * 9) as host:
+                for budget in (enough, enough - 1, enough - 2, enough):
+                    check = self.pending("--context-bytes", budget)
+                    self.assertEqual(refused, check.get("interruption", {}).get("denied", False))
+                    if budget == enough:
+                        self.assertEqual(("ready", first["model_run"]), (check["status"], check["model_run"]))
+                    else:
+                        self.assertEqual("waiting" if refused else "retryable", check["status"])
+                        self.assertIn(f"requires at least {enough} ", str(check))
+                self.assertEqual([], host.sent)
+                self.assertEqual(before, self.ledger())
+                self.assertEqual("pass", self.accept(NODE, check)["status"])
+
+    def test_equal_answer_to_an_earlier_packet_needs_its_receipt(self):
+        """The receipt of the later packet replaced it. A damaged copy costs one request and stops nothing."""
         with self.host() as host:
             self.submit(self.work())
-            self.pending("--context-bytes", 40000)
-            self.assertEqual(2, len({prompt for _, prompt in host.sent}))
-            check = self.pending()
-        _, packet = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
-        self.assertEqual(canonical_sha256(packet), check["model_run"]["stage_context_sha256"])
+            default, *_, other = self.budgets()
+            run = self.pending("--context-bytes", other)["model_run"]
+            kept, = self.receipt(run).parent.glob("*.*.json")
+            for damaged in (False, True):
+                if damaged:
+                    kept.write_text("{")
+                check = self.pending("--context-bytes", default)
+                self.assertEqual(("ready", 3 if damaged else 2), (check["status"], len(host.sent)))
+                self.assertEqual(canonical_sha256(self.packet(default)), check["model_run"]["stage_context_sha256"])
+
+    def test_older_result_of_a_gate_names_the_packet_that_was_sent_first(self):
+        """That proves its version. A damaged record of the added excerpt proves nothing, and the audit says so."""
+        self.cover()
+        with self.host(wants_context, wants_context):
+            check = self.implemented(GATE)
+        self.as_5_3_receipt(check["model_run"])
+        path = self.receipt(check["model_run"]).relative_to(self.t.root)
+        run = load_json(self.t.root / path)
+        damaged = None, {}, 5, "text", ["x"], {**run["context_recovery"], "base_context_sha256": ["x"]}
+        for shape in self.cases((run["context_recovery"], *damaged)):
+            with self.subTest(shape=str(shape)[:60]):
+                write_json(self.t.root / path, {**run, "context_recovery": shape})
+                if shape in damaged:
+                    with self.assertRaisesRegex(PyramidError, OUTDATED):
+                        self.accept(GATE, check)
+                else:
+                    self.assertEqual("pass", self.accept(GATE, check)["status"])
 
     def test_damaged_record_of_added_context_is_checked_again(self):
         """Valid JSON can still be damaged. Then nobody can tell which packet the result answered."""
@@ -1114,17 +1273,6 @@ class OlderRecords(CheckCase):
                      routing.PLUGIN / "assets/example-handoff-draft.json")
             self.cli("resume", "--node", SIBLING, "--actor", "worker", "--accept-stale")
 
-        def amend():
-            claim()
-            target = self.t.root / "notes.txt"
-            target.write_text("context")
-            proposal = self.t.files / "amendment.json"
-            write_json(proposal, {"schema": "pyramid-amendment-v1", "task": SIBLING, "reason": "needed context",
-                                  "add_write_paths": [], "add_context_paths": ["notes.txt"],
-                                  "boundary_review": "No change of authority."})
-            token = self.cli("amend", "--proposal", proposal, "--actor", "worker", "--preview")["amendment_id"]
-            self.cli("amend", "--proposal", proposal, "--actor", "worker", "--apply", "--expected-amendment", token)
-
         def expand():
             proposal = load_json(routing.PLUGIN / "assets/example-expansion.json")
             proposal["base_graph_version"] = load_json(self.paths["state"])["graph_version"]
@@ -1139,7 +1287,7 @@ class OlderRecords(CheckCase):
                 self.assertEqual([SIBLING], host.nodes)
             self.reopen(SIBLING)
 
-        changes = {"claim": claim, "pause": pause, "amend": amend, "expand": expand, "reopen": reopen,
+        changes = {"claim": claim, "pause": pause, "amend": self.amend, "expand": expand, "reopen": reopen,
                    "replan twice": lambda: (self.replan(), self.replan()), "restore": lambda: self.restore(self.archive()),
                    "next intent": lambda: self.restore(self.next_intent()), "reselect": lambda: (self.move(), self.change("abcd"))}
         for name in self.cases(changes):

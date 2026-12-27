@@ -5,13 +5,18 @@ import shutil
 import unittest
 from itertools import product
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import jsonschema
 import test_check_authorization as checks
+import pyramid_check_legacy
+import pyramid_storage
+import pyramid_task_commands
 from pyramid_errors import PyramidError
-from pyramid_files import load_json, write_json
-from test_check_authorization import GATE, NODE, OUTCOME, SIBLING, answer, finds_a_defect, needs_proof
+from pyramid_files import load_json, utc_now, write_json
+from pyramid_state import invalidate_dependent_claims
+from test_check_authorization import (GATE, NODE, OUTCOME, OUTDATED, SIBLING, answer, finds_a_defect, needs_proof,
+                                      supplies_proof)
 
 INTENT = "INTENT-001"
 
@@ -201,7 +206,7 @@ class CheckResults(FindingCase):
                 self.assertEqual([], self.dropped())
 
     def test_submitted_result_retires_the_others_of_its_node(self):
-        """The preview lists what `audit` still accepts. A receipt of 5.3 does not tell what a verdict changed."""
+        """The preview lists what `audit` still accepts, whichever version saved the receipt."""
         verdicts = (answer, "pass"), (finds_a_defect, "fail"), (needs_proof, "fail")
         cases = (case for case in product((NODE, GATE, OUTCOME), verdicts, (False, True))
                  if case[:2] != (OUTCOME, verdicts[2]))  # Only executable work can wait for proof.
@@ -220,15 +225,10 @@ class CheckResults(FindingCase):
                 self.assertEqual(2, len(self.listed()))
                 self.accept(node, first, verdict)
                 before = self.ledger()
-                # A failed outcome also resets the gate below it, which every receipt can tell.
-                if older and (node == GATE or (node, verdict) == (OUTCOME, "pass")):
-                    self.assertEqual([waiting], self.listed())
-                    self.assertEqual("fail", self.accept(node, second, "fail")["status"])
-                else:
-                    self.assertEqual([], self.listed())
-                    with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{node} has changed since"):
-                        self.accept(node, second, "fail")
-                    self.assertEqual(before, self.ledger())
+                self.assertEqual([], self.listed())
+                with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{OUTDATED}"):
+                    self.accept(node, second, "fail")
+                self.assertEqual(before, self.ledger())
 
     def test_result_stays_valid_while_nothing_changes_its_node(self):
         """Notes, further Checks and a failed audit of the whole intent concern neither a gate nor an outcome."""
@@ -248,18 +248,17 @@ class CheckResults(FindingCase):
                 self.assertEqual("pass", self.accept(node, check)["status"])
 
     def test_result_of_an_earlier_version_is_closed(self):
-        """The versions of a gate share one binding. A receipt of 5.3 cannot tell them apart, so its finding stays."""
+        """The versions of a gate share one binding. The receipt or the packet tells them apart."""
         for node, older in self.cases(product((NODE, GATE), (False, True))):
             with self.subTest(node=node, older=older):
                 self.reach(node)
                 check = self.check(node, with_note("first version"))
                 if older:
                     self.as_5_3_receipt(check["model_run"])
-                first = [(node, "audit", "first version")] if older and node == GATE else []
                 self.reopen(node)
-                self.assertEqual(first, self.listed())
+                self.assertEqual([], self.listed())
                 self.check(node, with_note("second version"))
-                self.assertCountEqual([*first, (node, "audit", "second version")], self.listed())
+                self.assertEqual([(node, "audit", "second version")], self.listed())
 
     def test_replaced_result_keeps_its_finding(self):
         """Both results can still be submitted. The receipt keeps what the replaced file said."""
@@ -360,6 +359,288 @@ class CheckResults(FindingCase):
                 code, data = self.main(*self.args())
                 self.assertEqual(2, code)
                 self.assertIn(str(self.folder), data["error"])
+
+
+class OlderResults(FindingCase):
+    """A receipt of 5.3 names no version. The binding, or the packet together with the ledger, must prove it."""
+
+    def saved(self, node=GATE, entry="direct", note="saved by 5.3"):
+        """A result with one finding and the receipt of 5.3."""
+        with self.host(with_note(note, supplies_proof)):
+            check = self.attempt(entry, node=node)
+        self.as_5_3_receipt(check["model_run"])
+        return check
+
+    def implement_gate(self):
+        with self.host("offline"):
+            self.implemented(GATE)
+
+    def rework(self, node=GATE):
+        self.reopen(node)
+        self.implement_gate() if node == GATE else self.accept(node, self.check(node))
+
+    def rework_below(self):
+        """The gate keeps its implementation and waits for a new Check."""
+        self.reopen("TASK-201")
+        with self.host(answer, "offline"):
+            self.accept("TASK-201", self.implemented("TASK-201"))
+
+    def review(self, node=GATE):
+        self.t.count += 1
+        self.report("review", node, f"opinion {self.t.count}")
+
+    def verdict(self, node, reply, result):
+        with self.host(reply):
+            self.accept(node, self.direct(node=node), result)
+
+    def branch(self):
+        """A 5.3 restore starts no generation, so everything done after two of them has the same binding."""
+        with self.older_runtime():
+            self.saved_archive = getattr(self, "saved_archive", None) or self.archive()
+            self.restore(self.saved_archive)
+
+    def commit(self):
+        """Git tracks the ledger and leaves the receipts where they are."""
+        self.committed = self.t.files / f"committed-{self.t.root.name}"
+        shutil.copytree(self.paths["meta"], self.committed, ignore=shutil.ignore_patterns("model-runs"))
+
+    def checkout(self):
+        """Another Git branch replaces the ledger. No event records that."""
+        shutil.move(self.paths["meta"] / "model-runs", self.committed)
+        shutil.rmtree(self.paths["meta"])
+        shutil.move(self.committed, self.paths["meta"])
+
+    def lose_event(self):
+        """A merge or a copy can lose a part of the ledger. The head was then published again without it."""
+        min(self.paths["events"].glob("*.json"), key=lambda path: load_json(path)["graph_version"]).unlink()
+        head = load_json(self.paths["head"])
+        head["files"]["events"] = pyramid_storage._collection_sha256(self.paths["events"])
+        write_json(self.paths["head"], head)
+
+    def another(self, plan, node, name):
+        """A copy of a node with its own title and criteria."""
+        copy = json.dumps(next(n for n in plan["nodes"] if n["id"] == node)).replace(node, name).replace("AC-", "AC-8")
+        return {**json.loads(copy), "title": f"Another {name}"}
+
+    def assert_counts(self, accepted, node, check):
+        """The preview lists a result exactly while `audit` accepts it. A refusal changes no file."""
+        def listed():
+            return [entry for entry in self.listed() if entry[2:] == ("saved by 5.3",)]
+
+        self.assertEqual([(node, "audit", "saved by 5.3")] if accepted else [], listed())
+        if accepted:
+            self.assertEqual("pass", self.accept(node, check)["status"])
+            self.assertEqual([], listed())
+        before = self.ledger()
+        # The guard of a gate or an outcome stays the same.
+        with self.assertRaisesRegex(PyramidError, OUTDATED if node in (GATE, OUTCOME) else "Stale audit guard"):
+            self.accept(node, check)
+        self.assertEqual(before, self.ledger())
+        if not accepted:
+            claimed = load_json(self.paths["state"])["nodes"][node]["execution"] == "working"
+            reply, result = (finds_a_defect, "fail") if claimed else (supplies_proof, "pass")
+            with self.host(reply):
+                self.assertEqual(result, self.accept(node, self.direct(node=node), result)["status"])
+
+    def follow(self, node, histories):
+        """Each history is a list of steps. One of them saves the result."""
+        for name in self.cases(histories):
+            with self.subTest(history=name):
+                accepted, steps = histories[name]
+                self.saved_archive = None
+                check, = filter(None, [step() for step in steps])
+                self.assert_counts(accepted, node, check)
+
+    def test_result_counts_while_nothing_changes_its_node(self):
+        """An upgrade costs no Check then."""
+        def rejected_intent(node):
+            self.verdict(INTENT, finds_a_defect, "fail")
+
+        sources = (NODE, "automatic"), (GATE, "automatic"), *product((NODE, GATE, OUTCOME, INTENT), ("direct",))
+        for (node, entry), change in self.cases(product(sources, (None, self.review, rejected_intent))):
+            if change is rejected_intent and node == INTENT:
+                continue
+            with self.subTest(node=node, entry=entry, change=change and change.__name__):
+                self.reach(node)
+                if node in (NODE, GATE):
+                    with self.host("offline"):
+                        self.implemented(node)
+                check = self.saved(node, entry)
+                if change:
+                    change(node)
+                elif entry == "automatic":
+                    with self.host() as host:
+                        self.assertEqual(("ready", []), (self.pending("--node", node)["status"], host.nodes))
+                self.assert_counts(True, node, check)
+
+    def test_result_of_a_gate_counts_only_for_the_version_that_it_audited(self):
+        """The guard contains the work below the gate only. 5.3 also audits a gate that nobody has implemented yet."""
+        def claim():
+            self.claimed = self.cli("take", "--node", GATE, "--actor", "worker")["packet"]
+
+        def finish():
+            with self.host("offline"):
+                self.submit(self.t.worker(self.t.result(GATE, self.claimed), "work", GATE)[0], GATE)
+
+        def release():
+            self.cli("update", "--node", GATE, "--actor", "worker", "--status", "release")
+
+        def reject():
+            self.verdict(GATE, finds_a_defect, "fail")
+
+        def accept_below():
+            self.verdict("TASK-201", answer, "pass")  # It changes the guard of the gate and not the gate.
+
+        def miss_proof():
+            self.verdict(GATE, needs_proof, "fail")
+
+        def reject_outcome():
+            self.verdict(OUTCOME, finds_a_defect, "fail")
+
+        self.cover()
+        work, saved, rework, rework_below, review = (self.implement_gate, self.saved, self.rework, self.rework_below,
+                                                     self.review)
+        self.follow(GATE, {
+            "after a rework": (True, [work, rework, saved]),
+            "after a failed audit": (True, [work, reject, work, saved]),
+            "after a missing proof": (True, [work, miss_proof, saved]),
+            "after a finding": (True, [work, review, saved]),
+            "after other work in a restored project": (True, [self.branch, rework_below, work, saved]),
+            "after a replan of a restored project": (True, [self.branch, self.replan, work, saved]),
+            "before the work": (False, [saved, work]),
+            "during the work": (False, [claim, saved, release, work]),
+            "before a rework": (False, [work, saved, rework]),
+            "before a missing proof": (False, [work, saved, miss_proof]),
+            "before the outcome failed": (False, [work, rework_below, saved, reject_outcome]),
+            # The packet would now contain both findings. 5.3 did not save which of them the Check got.
+            "between two findings": (False, [work, review, saved, review]),
+            # Both versions have the same result and the same failed audit, and so the same packet.
+            "before the same failed audit": (False, [work, reject, work, saved, reject, work]),
+            "right after a new guard": (False, [work, reject, work, accept_below, saved, reject, work]),
+            "during the claim before": (False, [work, reject, claim, saved, finish, reject, claim]),
+            "on another branch": (False, [self.branch, work, saved, self.branch, work]),
+            "in a restored project": (False, [self.branch, work, saved]),
+            "on another Git branch": (False, [work, rework_below, self.commit, rework, saved, self.checkout]),
+            "with a lost event": (False, [work, saved, self.lose_event])})
+
+    def test_result_of_an_outcome_counts_only_before_its_next_verdict(self):
+        """Nobody implements an outcome, and an accepted verdict does not change the guard."""
+        def accept_another():
+            self.verdict(OUTCOME, answer, "pass")
+
+        self.reach(OUTCOME)
+        self.follow(OUTCOME, {
+            "unchanged": (True, [self.saved_outcome]),
+            "between two findings": (False, [lambda: self.review(OUTCOME), self.saved_outcome, lambda: self.review(OUTCOME)]),
+            "before another verdict": (False, [self.saved_outcome, accept_another]),
+            "on another branch": (False, [self.branch, self.saved_outcome, self.branch]),
+            "with a lost event": (False, [self.saved_outcome, self.lose_event])})
+
+    def saved_outcome(self):
+        return self.saved(OUTCOME)
+
+    def test_result_is_not_proven_by_a_packet_that_cannot_be_built(self):
+        """5.3 can have used a larger budget than the default one."""
+        self.cover()
+        self.implement_gate()
+        check = self.saved()
+        for budget in self.cases((1000, pyramid_check_legacy.DEFAULT_CONTEXT_BYTES)):
+            with self.subTest(budget=budget), patch.object(pyramid_check_legacy, "DEFAULT_CONTEXT_BYTES", budget):
+                self.assert_counts(budget > 1000, GATE, check)
+
+    def add_task_beside_gate(self, plan):
+        plan["nodes"] += [self.another(plan, "TASK-201", "TASK-202"), self.another(plan, GATE, "GATE-900")]
+        plan["edges"] += [{"from": OUTCOME, "to": "GATE-900", "type": "validated-by"},
+                          *({"from": node, "to": OUTCOME, "type": "contributes-to"} for node in ("TASK-202", "GATE-900")),
+                          *({"from": "GATE-900", "to": node, "type": "validation-requires"} for node in ("TASK-202", GATE))]
+
+    def test_scope_drift_of_a_task_beside_a_gate_retires_its_result(self):
+        """It puts the outcome and both of its gates at risk."""
+        def drift(paths, plan, state, node, result, actor):
+            return ["DRIFT-1"], invalidate_dependent_claims(plan, state, node, "Unexpected files", timestamp=utc_now())
+
+        self.replan(change=self.add_task_beside_gate)
+        self.cover()
+        self.implement_gate()
+        self.rework_below()
+        check = self.saved()
+        for drifted in self.cases((False, True)):
+            with self.subTest(drifted=drifted), self.host(*["offline"] * 9):
+                with patch.object(pyramid_task_commands, "_record_scope_drift", drift if drifted else lambda *_: ([], [])):
+                    self.implemented("TASK-202")
+                self.assert_counts(not drifted, GATE, check)
+
+    def test_plan_revision_does_not_separate_two_branches(self):
+        """An amendment changes only its own task, so the gate beside it gets the binding of the other branch again."""
+        def amend():
+            self.amend("TASK-202")
+            self.cli("update", "--node", "TASK-202", "--actor", "worker", "--status", "release")
+
+        self.replan(change=self.add_task_beside_gate)
+        self.cover()
+        work = self.implement_gate
+        self.follow(GATE, {
+            "on another branch": (False, [self.branch, amend, work, self.saved, self.branch, amend, work]),
+            "without a restore": (True, [work, amend, self.saved])})
+
+    def test_binding_proves_a_task_and_the_intent_without_the_ledger(self):
+        for node in self.cases((NODE, INTENT)):
+            with self.subTest(node=node):
+                self.reach(node)
+                if node == NODE:
+                    self.implement()
+                check = self.saved(node)
+                self.lose_event()
+                self.assert_counts(True, node, check)
+
+    def test_preview_reads_a_long_ledger_once(self):
+        """An upgraded project can have many such receipts. Nearly all of them were submitted long ago."""
+        def cost():
+            ledger, packet = (Mock(wraps=getattr(pyramid_check_legacy, name))
+                              for name in ("event_chain_validation_errors", "active_binding"))
+            with patch.multiple(pyramid_check_legacy, event_chain_validation_errors=ledger, active_binding=packet):
+                return sorted(entry[2] for entry in self.listed()), ledger.call_count, packet.call_count
+
+        self.reach(GATE)
+        self.implement_gate()
+        self.accept(GATE, self.saved(note="submitted"))
+        self.assertEqual(([], 1, 0), cost())
+        self.rework()
+        for note in ("first", "second"):
+            self.saved(note=note)
+        self.assertEqual((["first", "second"], 1, 1), cost())
+
+    def test_rework_of_a_gate_beside_an_outcome_retires_its_result(self):
+        """A gate can validate an outcome and contribute to something else. The guard of the outcome leaves it out."""
+        def move_gate(plan):
+            plan["nodes"].append(self.another(plan, GATE, "GATE-900"))
+            plan["edges"] = [{**edge, "to": INTENT} if (edge["from"], edge["type"]) == (GATE, "contributes-to") else edge
+                             for edge in plan["edges"]]
+            plan["edges"] += [{"from": "GATE-900", "to": INTENT, "type": "contributes-to"},
+                              {"from": INTENT, "to": "GATE-900", "type": "validated-by"},
+                              *({"from": "GATE-900", "to": node, "type": "validation-requires"} for node in (OUTCOME, GATE))]
+
+        def reject(node):
+            self.verdict(node, finds_a_defect, "fail")
+
+        def rework(start):
+            start(GATE)
+            with self.host(supplies_proof):
+                self.accept(GATE, self.implemented(GATE))
+
+        self.replan(change=move_gate)
+        self.reach(OUTCOME)
+        rework(reject)
+        # The same once more leaves the gate as it was, and so the packet of the outcome.
+        for older, start in self.cases(product((False, True), (None, self.reopen, reject))):
+            with self.subTest(older=older, start=start and start.__name__):
+                with self.host(with_note("saved by 5.3")):
+                    check = self.direct(node=OUTCOME)
+                if older:
+                    self.as_5_3_receipt(check["model_run"])
+                if start:
+                    rework(start)
+                self.assert_counts(not start, OUTCOME, check)
 
 
 class PacketSizes(FindingCase):
