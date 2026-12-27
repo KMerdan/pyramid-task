@@ -100,8 +100,8 @@ def worker_notes(paths, plan, state, baseline, assurance, receipts):
 def current_checks(paths, plan, state, baseline, assurance, nodes):
     """Each node with its present version and the binding of its next Check, but without its stops."""
     frontier, ledger = implementation_frontier(paths), Ledger(paths, plan, state)
-    return {nid: locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan, state=state,
-                        frontier=frontier, older=(), ledger=ledger) for nid in nodes}
+    return {nid: locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), frontier=frontier,
+                        older=(), ledger=ledger) for nid in nodes}
 
 
 def unsubmitted_checks(paths, plan, state, checks, receipts, submitted):

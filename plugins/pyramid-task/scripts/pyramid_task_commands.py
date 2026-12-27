@@ -557,7 +557,7 @@ def update_task(
 
 def outdated(nid, receipt):
     if "audited_sha256" in receipt:
-        problem = f"{nid} has changed since this Check was sent, for example by a rework or another verdict."
+        problem = f"{nid} has changed since this Check was sent, for example by a rework, another verdict or a restore."
     else:
         problem = (f"Nothing proves that this result concerns {nid} as it is now. 5.3 did not save which version it "
                    "sent. The result and its receipt stay as history.")

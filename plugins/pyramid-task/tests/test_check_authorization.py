@@ -898,8 +898,9 @@ class Gates(CheckCase):
                                  (accepted["status"], accepted["event"]["payload"]["model_run"]))
                 self.assertEqual([], self.cli(*self.args())["dropped_notes"])
 
-    def test_restored_version_still_finds_its_own_result(self):
-        """A 5.3 restore can bring an earlier version back. Neither the result nor an equal one of a later version hides it."""
+    def test_restore_retires_every_earlier_result(self):
+        """It brings back the records of an earlier version, not its files. 5.3 starts no generation for a restore, so
+        the gate and its binding are the same as before. An equal later result makes no difference."""
         with self.host("offline"):
             self.implemented(GATE)
         with self.older_runtime():
@@ -914,12 +915,13 @@ class Gates(CheckCase):
                     self.attempt(entry, node=GATE)
                 with self.older_runtime():
                     self.restore(archive)
+                with self.assertRaisesRegex(PyramidError, OUTDATED):
+                    self.accept(GATE, earlier)
                 with self.host() as host:
                     check = self.pending("--node", GATE)
-                    self.assertEqual(([], "ready", earlier["model_run"]), (host.nodes, check["status"], check["model_run"]))
-                accepted = self.accept(GATE, check)
-                self.assertEqual(("pass", earlier["model_run"]),
-                                 (accepted["status"], accepted["event"]["payload"]["model_run"]))
+                    self.assertEqual(("ready", [GATE]), (check["status"], host.nodes))
+                self.assertEqual(earlier["model_run"]["binding"], check["model_run"]["binding"])
+                self.assertEqual("pass", self.accept(GATE, check)["status"])
 
     def test_damaged_result_of_an_earlier_version_explains_nothing(self):
         """The next version gets its first Check. Nothing is repeated, so its report names no file."""
@@ -951,26 +953,33 @@ class Gates(CheckCase):
             self.assertEqual("pass", self.accept(GATE, ready)["status"])
 
     def test_result_is_not_offered_for_a_version_made_meanwhile(self):
-        """Another session can rework the gate during the request, or while the result is being saved."""
+        """Another session can rework or restore the gate during the request, or while the result is being saved."""
         with self.host("offline"):
             self.implemented(GATE)
         publish = routing.runner.publish_check
+        with self.older_runtime():
+            archive = self.archive()
+            self.restore(archive)
 
         def rework():
             self.reopen(GATE)
             self.submit(self.work(GATE), GATE)
 
+        def restore():
+            with self.older_runtime():
+                self.restore(archive)
+
         def during_the_request(*request):
-            rework()
+            change()
             return answer(*request)
 
         def before_saving(*args):
             with patch.object(routing.runner, "publish_check", publish):
-                rework()
+                change()
             return publish(*args)
 
-        for entry, saving in self.cases(product(ENTRIES, (False, True))):
-            with self.subTest(entry=entry, saving=saving):
+        for change, entry, saving in self.cases(product((rework, restore), ENTRIES, (False, True))):
+            with self.subTest(change=change.__name__, entry=entry, saving=saving):
                 with self.host(answer if saving else during_the_request), \
                         patch.object(routing.runner, "publish_check", before_saving if saving else publish):
                     self.assertNotEqual("ready", self.attempt(entry, node=GATE).get("status"))

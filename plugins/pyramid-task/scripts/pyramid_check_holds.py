@@ -292,17 +292,17 @@ def audited(state, frontier, nid):
     return [state["nodes"][nid], frontier.get(nid)]
 
 
-def audited_version(plan, state, frontier, nid):
+def audited_version(ledger, frontier, nid):
     """The audited node, and whatever else its result depends on that the binding leaves out."""
+    plan, state = ledger.plan, ledger.state
     others = (audited(state, frontier, other) for other in beyond_guard(plan, node_map(plan)[nid]) if other != nid)
-    return [*audited(state, frontier, nid), *others]
+    return [*audited(state, frontier, nid), *others, *([ledger.restored] if ledger.restored else [])]
 
 
 def locate(paths, binding, *, plan=None, state=None, frontier=None, older=None, ledger=None):
     """An implementation keeps its stops under its own event. Any other target keeps them for the plan."""
-    plan, state = plan or load_json(paths["plan"]), state or load_json(paths["state"])
-    own = audited_version(plan, state, implementation_frontier(paths) if frontier is None else frontier,
-                          binding["node"])
+    ledger = ledger or Ledger(paths, plan or load_json(paths["plan"]), state or load_json(paths["state"]))
+    own = audited_version(ledger, implementation_frontier(paths) if frontier is None else frontier, binding["node"])
     made = own[1]
     name, node = (hold_name(binding["plan_id"], binding["node"], event) for event in (made and made["event_id"], None))
     known, unexplained = [], []
@@ -311,8 +311,7 @@ def locate(paths, binding, *, plan=None, state=None, frontier=None, older=None, 
         for path, hold, until in older_stops(paths, attach=True) if older is None else older:
             if path.name != name and (hold == name or hold in (node, None) and (at is None or at.timestamp() <= until)):
                 (known if hold else unexplained).append(path)
-    return Check(binding, own, paths["meta"] / "model-runs" / "checks" / name, tuple(known), tuple(unexplained),
-                 ledger or Ledger(paths, plan, state))
+    return Check(binding, own, paths["meta"] / "model-runs" / "checks" / name, tuple(known), tuple(unexplained), ledger)
 
 
 def pending_holds(paths, plan, state, pending):
@@ -320,11 +319,11 @@ def pending_holds(paths, plan, state, pending):
     if not pending or not any(".hold." in path.name for path in listed(folder)):
         return []
     _, baseline, assurance = load_assurance_bundle(paths, plan)
-    frontier, older = implementation_frontier(paths), older_stops(paths)
+    frontier, older, ledger = implementation_frontier(paths), older_stops(paths), Ledger(paths, plan, state)
     result = []
     for nid in sorted(pending):
         binding = audit_binding(plan, state, nid, baseline, assurance, frontier)
-        stop = locate(paths, binding, plan=plan, state=state, frontier=frontier, older=older).stop()
+        stop = locate(paths, binding, frontier=frontier, older=older, ledger=ledger).stop()
         if stop:
             result.append({"node": nid, "categories": stop.categories, "hold_sha256": stop.token})
     return result

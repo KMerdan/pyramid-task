@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from pyramid_audit_rules import refusal
-from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited_version,
-                                 authorize, beside, locate, older_stops)
+from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, authorize, beside,
+                                 locate, older_stops)
 from pyramid_errors import PyramidError, described
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
@@ -126,7 +126,7 @@ def publish_check(paths, check, candidate, output, scan):
                 if (plan["plan_id"] != binding["plan_id"]
                         or state.get("selection_generation") != binding.get("selection_generation")
                         or not pending_nodes(plan, state, binding["node"])
-                        or check.own != audited_version(plan, state, implementation_frontier(paths), binding["node"])):
+                        or check.own != locate(paths, binding, plan=plan, state=state, older=()).own):
                     return False
             os.replace(candidate, output)
             return True

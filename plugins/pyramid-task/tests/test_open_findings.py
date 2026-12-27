@@ -784,8 +784,8 @@ class OlderResults(FindingCase):
             self.assertEqual("pass", self.accept(node, check)["status"])
             self.assertEqual([], listed())
         before = self.ledger()
-        # The guard of a gate or an outcome stays the same.
-        with self.assertRaisesRegex(PyramidError, OUTDATED if node in (GATE, OUTCOME) else "Stale audit guard"):
+        # An accepted result changes the guard of a task and the intent.
+        with self.assertRaisesRegex(PyramidError, "Stale audit guard" if accepted and node in (NODE, INTENT) else OUTDATED):
             self.accept(node, check)
         self.assertEqual(before, self.ledger())
         if not accepted:
@@ -937,15 +937,51 @@ class OlderResults(FindingCase):
             "on another branch": (False, [self.branch, amend, work, self.saved, self.branch, amend, work]),
             "without a restore": (True, [work, amend, self.saved])})
 
-    def test_binding_proves_a_task_and_the_intent_without_the_ledger(self):
+    def test_binding_proves_a_task_and_the_intent_unless_the_project_was_restored(self):
+        """After a second restore of the same archive the ledger looks as it did after the first."""
         for node in self.cases((NODE, INTENT)):
+            def saved():
+                return self.saved(node)
+
+            def work():
+                self.implement() if node == NODE else self.verdict(OUTCOME, answer, "pass")
+
+            def save_impact():
+                """A brownfield project can save its impact record again. The event names the intent and changes no node."""
+                pyramid_storage.commit_event(self.paths, load_json(self.paths["state"]), actor="owner", node=INTENT,
+                                             event_type="assurance.impact-updated", before=None, after=None)
+
+            self.reach(node)
+            self.follow(node, {
+                "with a lost event": (True, [work, saved, self.lose_event]),
+                "in a restored project": (False, [work, self.branch, saved]),
+                "in a restored project with a new event of the plan": (False, [work, self.branch, saved, save_impact]),
+                "after work in a restored project": (True, [self.branch, work, saved]),
+                "after a replan of a restored project": (True, [self.branch, self.replan, work, saved])})
+
+    def test_restore_retires_the_results_of_every_node(self):
+        """5.3 can restore the same archive again after a Check. The node and its binding are then as they were. This
+        archive contains an earlier restore."""
+        for node in self.cases((NODE, GATE, OUTCOME, INTENT)):
             with self.subTest(node=node):
                 self.reach(node)
-                if node == NODE:
-                    self.implement()
-                check = self.saved(node)
-                self.lose_event()
-                self.assert_counts(True, node, check)
+                if node in (NODE, GATE):
+                    with self.host("offline"):
+                        self.implemented(node)
+                for _ in range(2):
+                    self.saved_archive = None
+                    self.branch()
+                with self.host(with_note("before", supplies_proof), with_note("after", supplies_proof)):
+                    earlier = self.direct(node=node)
+                    self.assertEqual([(node, "audit", "before")], self.listed())
+                    self.branch()
+                    self.assertEqual([], self.listed())
+                    with self.assertRaisesRegex(PyramidError, OUTDATED):
+                        self.accept(node, earlier)
+                    later = self.direct(node=node)
+                self.assertEqual(earlier["model_run"]["binding"], later["model_run"]["binding"])
+                self.assertEqual([(node, "audit", "after")], self.listed())
+                self.assert_offered(node, later)
 
     def test_damaged_receipt_of_another_branch_hides_no_finding_silently(self):
         """Two versions of a gate can have an equal result. After a Git switch only the receipt kept beside the later
@@ -976,19 +1012,19 @@ class OlderResults(FindingCase):
     def test_preview_reads_a_long_ledger_once(self):
         """An upgraded project can have many such receipts. Nearly all of them were submitted long ago."""
         def cost():
-            ledger, packet = (Mock(wraps=getattr(pyramid_check_legacy, name))
-                              for name in ("event_chain_validation_errors", "active_binding"))
-            with patch.multiple(pyramid_check_legacy, event_chain_validation_errors=ledger, active_binding=packet):
-                return sorted(entry[2] for entry in self.listed()), ledger.call_count, packet.call_count
+            names = "listed", "event_chain_validation_errors", "active_binding"
+            calls = {name: Mock(wraps=getattr(pyramid_check_legacy, name)) for name in names}
+            with patch.multiple(pyramid_check_legacy, **calls):
+                return sorted(entry[2] for entry in self.listed()), *(calls[name].call_count for name in names)
 
         self.reach(GATE)
         self.implement_gate()
         self.accept(GATE, self.saved(note="submitted"))
-        self.assertEqual(([], 1, 0), cost())
+        self.assertEqual(([], 1, 1, 0), cost())
         self.rework()
         for note in ("first", "second"):
             self.saved(note=note)
-        self.assertEqual((["first", "second"], 1, 1), cost())
+        self.assertEqual((["first", "second"], 1, 1, 1), cost())
 
     def test_rework_of_a_gate_beside_an_outcome_retires_its_result(self):
         """A gate can validate an outcome and contribute to something else. The guard of the outcome leaves it out."""
