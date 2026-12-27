@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_assurance_io import detect_repository_mode
+from pyramid_coverage_planning import check_coverage_decision
+from pyramid_coverage_policy import coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_model_receipts import verified_run
 from pyramid_files import _file_sha256
@@ -196,6 +198,7 @@ def reset_project(
     if errors:
         raise PyramidError("Candidate reset plan is invalid:\n- " + "\n- ".join(errors))
     paths, current, state = ports.read_project(project)
+    check_coverage_decision(paths["root"], candidate)
     model_run = verified_run(paths, candidate, "plan", candidate)
     manifest, current_baseline, _ = load_assurance_bundle(paths, current)
     next_mode = manifest["mode"] if mode == "auto" else mode
@@ -254,6 +257,7 @@ def reset_project(
     compiled = ports.compile_project(project)
     return {
         "status": "reset",
+        **({"warnings": warnings} if (warnings := coverage_blockers(candidate)) else {}),
         "previous_archive": archived["archive_id"],
         "event": event,
         "plan_id": candidate["plan_id"],
@@ -281,6 +285,7 @@ def _new_intent_material(
         raise PyramidError("Candidate new-intent plan is invalid:\n- " + "\n- ".join(errors))
 
     paths = project_paths(project)
+    check_coverage_decision(paths["root"], candidate)
     verified_run(paths, candidate, "plan", candidate)
     route = ports.transition_route(project)
     current: dict[str, Any] | None = None
@@ -344,7 +349,7 @@ def _new_intent_material(
             *(["a new incomplete brownfield baseline and assurance bundle requiring assess and impact"] if mode_transition else []),
         ],
         "blockers": copy.deepcopy(route["blockers"]),
-        "warnings": copy.deepcopy(route["warnings"]),
+        "warnings": copy.deepcopy(route["warnings"]) + coverage_blockers(candidate),
         "approval_required": approval_required,
         "new_intent_sha256": canonical_sha256(material),
     }
@@ -459,6 +464,8 @@ def restore_project(
     if validation_errors:
         raise PyramidError("Archived plan is invalid:\n- " + "\n- ".join(validation_errors))
     paths = project_paths(project)
+    # Cold restores stage metadata under .pyramid. Policy and Git belong to the live worktree.
+    check_coverage_decision(_origin or root, source_plan)
     current_archive: dict[str, Any] | None = None
     if paths["plan"].exists():
         _, current_plan, current_state = ports.read_project(project)

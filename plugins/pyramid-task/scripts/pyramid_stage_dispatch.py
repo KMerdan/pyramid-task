@@ -4,6 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from pyramid_coverage_policy import coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_disclosure import compare_decision, describe, draft_context, draft_prompt, local_count, redact
 from pyramid_activity import record_stage
@@ -290,6 +291,14 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
     if initial:
         if not isinstance(artifact.get("plan_id"), str) or not artifact["plan_id"].strip():
             raise PyramidError("Planning output must be a candidate plan with a plan_id")
+        # Preserve the coordinator's decision even if Plan forgot the field.
+        # Never let a model invent a command, lower the bar or widen exclusions.
+        if "coverage_gate" in artifact and artifact["coverage_gate"] != base_memory.get("coverage_gate"):
+            raise PyramidError("Planning output changed the approved coverage gate")
+        if "coverage_gate" in base_memory:
+            artifact["coverage_gate"] = base_memory["coverage_gate"]
+            if isinstance(artifact["coverage_gate"], dict) and artifact.get("schema_version") == 2:
+                artifact["schema_version"] = 3
         artifact["model_policy"] = policy
         errors = validate_plan(artifact)
         if enabled and errors:
@@ -342,6 +351,8 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
             save_notes(paths, receipt, peers)
         record_stage(paths, binding, raw, focused=bool(focus))
     result = {"output": str(output), "model_run": receipt}
+    if initial and (warnings := coverage_blockers(artifact)):
+        result["warnings"] = warnings
     if peers:
         result["reconciliation"] = {"status": "draft-only" if operation == "work" else "advisory",
                                     "observations": peers}

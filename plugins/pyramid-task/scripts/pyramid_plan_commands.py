@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from pyramid_assurance_contracts import PROJECT_FORMAT_VERSION
 from pyramid_change_io import _invalidate_assurance_for_change
+from pyramid_coverage_planning import check_coverage_decision, repository_coverage_blockers
+from pyramid_coverage_policy import coverage_applies, coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_model_receipts import verified_run
 from pyramid_state import task_mutation_guard
@@ -50,7 +52,7 @@ from pyramid_topology import prepare_replan, protected_intent
 from pyramid_changes import invalidate_changed_tasks
 from pyramid_validation import validate_plan
 from pyramid_verification import contracts as verification_contracts
-from pyramid_verification import replan_proof_bindings
+from pyramid_verification import replan_proof_bindings, uses_harness
 from typing import Any
 import copy
 
@@ -72,6 +74,7 @@ def create_project(
     errors = validate_plan(plan)
     if errors:
         raise PyramidError("Candidate plan is invalid:\n- " + "\n- ".join(errors))
+    check_coverage_decision(paths["root"], plan)
     manifest, baseline, assurance = _prepare_new_project_bundle(
         paths, plan, actor, mode, baseline_path, assurance_path
     )
@@ -127,6 +130,7 @@ def create_project(
     compiled = ports.compile_project(project)
     return {
         "status": "created",
+        **({"warnings": warnings} if (warnings := coverage_blockers(plan)) else {}),
         "project": str(paths["root"]),
         "mode": manifest["mode"],
         "project_format_version": PROJECT_FORMAT_VERSION,
@@ -278,7 +282,7 @@ def expand_project(
     }
 
 
-def _replan_impact(current, merged, diff, actor, reason):
+def _replan_impact(current, merged, state, diff, actor, reason):
     """Use the same contract closure for preview and locked publication."""
     current_nodes = node_map(current)
     merged_nodes = node_map(merged)
@@ -287,7 +291,7 @@ def _replan_impact(current, merged, diff, actor, reason):
         or _semantic_node(current_nodes[nid]) != _semantic_node(merged_nodes[nid])
         or claim_relations(current, nid) != claim_relations(merged, nid)
     }
-    if merged.get("schema_version") == 2:
+    if uses_harness(merged):
         for nid, node in merged_nodes.items():
             if node["selection"] != "primary":
                 continue
@@ -312,7 +316,13 @@ def _replan_impact(current, merged, diff, actor, reason):
             (global_change or node["kind"] == "intent" or revised.intersection(node["source_requirements"]))
         )
     stale_claims = set(changed_contracts)
-    for nid in changed_contracts:
+    if isinstance(merged.get("coverage_gate"), dict) and merged["coverage_gate"] != current.get("coverage_gate"):
+        # Existing passes cannot attest a new threshold. Keep task ownership
+        # and implementation proofs intact when only the gate changes.
+        stale_claims.update(nid for nid, node in merged_nodes.items()
+                            if coverage_applies(merged, node)
+                            and state["nodes"].get(nid, {}).get("verification") == "passed")
+    for nid in sorted(stale_claims):
         stale_claims.update(dependent_claims(current, nid))
         stale_claims.update(dependent_claims(merged, nid))
     affected = changed_contracts | set(diff["changed_nodes"]) | set(diff["superseded_nodes"])
@@ -336,8 +346,9 @@ def replan_project(
     check_expected_version(old, state, expected_version)
     require_active(state, "replan")
     merged, diff = prepare_replan(old, candidate, allow_intent_change)
+    check_coverage_decision(paths["root"], merged)
     if not apply:
-        _, stale, affected, metadata = _replan_impact(old, merged, diff, actor, reason)
+        _, stale, affected, metadata = _replan_impact(old, merged, state, diff, actor, reason)
         manifest, _, assurance = load_assurance_bundle(paths, old)
         inspections = (invalidate_changed_tasks(assurance, affected, "Preview")
                        if manifest and manifest.get("mode") == "brownfield" and assurance is not None else [])
@@ -346,6 +357,7 @@ def replan_project(
             "invalidated_claims": sorted(stale),
             "stale_inspections": sorted(inspections),
             "status": "preview",
+            **({"warnings": warnings} if (warnings := coverage_blockers(merged)) else {}),
             "graph_version": state["graph_version"],
             "context": context_identity(old, state),
             "diff": diff,
@@ -356,13 +368,14 @@ def replan_project(
         require_active(state, "replan")
         model_run = verified_run(paths, current, "replan", candidate, guard=context_identity(current, state)["id"])
         merged, diff = prepare_replan(current, candidate, allow_intent_change)
+        check_coverage_decision(paths["root"], merged)
         before = {"revision": current["revision"], "graph_version": state["graph_version"]}
         merged_nodes = node_map(merged)
         proof_bindings = replan_proof_bindings(paths["root"], current, merged, state)
         timestamp = ports.clock()
         next_states: dict[str, Any] = {}
         changed_contracts, stale_claims, affected_tasks, metadata = _replan_impact(
-            current, merged, diff, actor, reason)
+            current, merged, state, diff, actor, reason)
         for nid, node in merged_nodes.items():
             if nid not in state["nodes"]:
                 next_states[nid] = ports.initial_state(node, timestamp)
@@ -423,6 +436,7 @@ def replan_project(
         "event": event,
         "diff": diff,
         "stale_inspections": stale_inspections,
+        **({"warnings": warnings} if (warnings := coverage_blockers(merged)) else {}),
         **compiled,
     }
 
@@ -484,7 +498,7 @@ def close_project(
                 **compiled,
             }
         manifest, baseline, assurance = load_assurance_bundle(paths, plan)
-        errors = completion_errors(
+        errors = repository_coverage_blockers(paths["root"], plan) + completion_errors(
             plan,
             state,
             baseline,

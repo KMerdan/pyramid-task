@@ -4,7 +4,7 @@ No command/facade imports; underlying artifact/input validation retains its orde
 """
 from __future__ import annotations
 from pyramid_errors import PyramidError
-from pyramid_verification import normalize_proofs, proof_readiness, VerificationError
+from pyramid_verification import uses_harness, normalize_proofs, proof_readiness, VerificationError
 from pyramid_graph import node_map, edges_from, edges_to, AUDIT_BLOCKING
 
 
@@ -16,7 +16,7 @@ def _normalize_proofs(paths, plan, state, nid, payload):
 
 
 def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
-    if plan.get("schema_version") != 2:
+    if not uses_harness(plan):
         return []
     selected = set(targets) if targets is not None else {
         node["id"] for node in plan["nodes"] if node["selection"] == "primary"
@@ -26,7 +26,7 @@ def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
 
 
 def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):
-    if plan.get("schema_version") != 2:
+    if not uses_harness(plan):
         return []
     nodes = node_map(plan)
     seen, pending = {node["id"]}, [node["id"]]

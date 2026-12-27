@@ -15,7 +15,7 @@ from pyramid_graph import node_map, availability
 from pyramid_history import rebuild_history_index, history_summary, HistoryError
 from pyramid_projection import (graph_snapshot, prepare_graph_nodes, task_summary,
     node_doc_path, render_node_markdown, render_intent_markdown, batch_documents, render_project_readme)
-from pyramid_verification import render_guide
+from pyramid_verification import uses_harness, render_guide
 
 
 def _compile_project_locked(project: str | Path, *, allow_archived: bool = False, read_project=load_project, clock=utc_now, text_writer=write_projection_text) -> dict[str, Any]:
@@ -55,7 +55,7 @@ def _compile_project_locked(project: str | Path, *, allow_archived: bool = False
     )
 
     paths["docs"].mkdir(parents=True, exist_ok=True)
-    if plan.get("schema_version") == 2:
+    if uses_harness(plan):
         text_writer(paths["docs"] / "DEVELOPMENT_HARNESS.md", render_guide(plan))
     for node in plan["nodes"]:
         path = node_doc_path(paths, node)

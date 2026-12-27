@@ -8,7 +8,8 @@ from pyramid_lean import Checker, contract_text, block_count
 from pyramid_verification import contracts, _artifact, VerificationError
 
 FORMAT = """Acceptance enabled. Add a third wrapper field "acceptance" beside candidate and formulas.
-Use schema_version 2. Leave lean_acceptance out of candidate (runtime fills it).
+Use schema_version 3 for a hard coverage gate and 2 otherwise.
+Leave lean_acceptance out of candidate (runtime fills it).
 Keep gate criteria OUT of formulas. Return acceptance exactly as
 {"inputs":["a"],"gates":{"AC-901":"!a b; a !b"},"evidence":{"GATE-901/EV-901":"!a b; a !b"}}.
 List all independent input atoms in signature order. Use shared output atoms.

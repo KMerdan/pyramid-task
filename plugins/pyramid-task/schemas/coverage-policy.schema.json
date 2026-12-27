@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/coverage-policy.schema.json",
+  "title": "Repository line coverage rule in .pyramid-coverage.json",
+  "description": "A standing rule never contains base. Each changed-line plan fixes its own commit in its coverage_gate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["coverage_gate"],
+  "properties": {
+    "coverage_gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "minimum", "format", "include", "exclude", "command"],
+      "properties": {
+        "scope": {"enum": ["changed", "project"]},
+        "minimum": {"type": "integer", "minimum": 1, "maximum": 100},
+        "format": {"enum": ["coverage-json", "lcov"]},
+        "include": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+        "exclude": {"type": "array", "maxItems": 64, "uniqueItems": true,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+        "command": {"type": "array", "minItems": 2, "maxItems": 64,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 1024},
+                    "allOf": [
+                      {"contains": {"pattern": "[{]report[}]"}, "maxContains": 1},
+                      {"contains": {"pattern": "[{]junit[}]"}, "maxContains": 1}
+                    ]}
+      }
+    }
+  }
+}
