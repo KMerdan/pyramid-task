@@ -1381,7 +1381,10 @@ class SharedPacket(CheckCase):
             self.direct(*self.approval(self.hold()), "--context-bytes", other)
         for entry in self.cases(ENTRIES):
             with self.subTest(entry=entry), self.host() as host:
-                self.attempt(entry, *self.approval(self.hold()), "--context-bytes", other)
+                report = self.pending("--context-bytes", other)
+                self.assertEqual("source", report["interruption"]["context_recovery"]["request"]["key"])
+                self.assertNotIn("The next request", json.dumps(report))
+                self.attempt(entry, *self.approval(report), "--context-bytes", other)
                 self.assertEqual([self.digest(other, "source")], self.digests(host))
 
     def test_any_saved_result_names_the_record(self):

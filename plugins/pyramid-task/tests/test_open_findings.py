@@ -10,14 +10,15 @@ from unittest.mock import Mock, patch
 
 import jsonschema
 import test_check_authorization as checks
+import pyramid_audit_rules
 import pyramid_check_legacy
 import pyramid_storage
 import pyramid_task_commands
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, utc_now, write_json
 from pyramid_state import canonical_sha256, invalidate_dependent_claims
-from test_check_authorization import (GATE, NODE, OUTCOME, OUTDATED, SIBLING, answer, asks_for, finds_a_defect,
-                                      needs_proof, supplies_proof)
+from test_check_authorization import (ENTRIES, GATE, NODE, OUTCOME, OUTDATED, SIBLING, answer, asks_for, finds_a_defect,
+                                      needs_proof, routing, supplies_proof)
 
 INTENT = "INTENT-001"
 
@@ -79,7 +80,9 @@ class FindingCase(checks.CheckCase):
     def assert_names_every_finding(self, node, report):
         """Beside its own result it tells what the preview lists for the node, and where to read that."""
         files = [*self.folder.glob("*.json"), *(self.paths["meta"] / "model-runs").glob("*.json")]
-        text = " ".join([*report.get("blockers", ()), report.get("reason", "")])
+        reason = report.get("reason", "")
+        self.assertEqual("Another result of this version" in reason, "Inspect them before you submit a result" in reason)
+        text = " ".join([*report.get("blockers", ()), reason])
         for entry in self.dropped():
             digest = entry.get("output_sha256") or entry.get("refused", {}).get("output_sha256")
             if (entry["node"], entry.get("operation")) != (node, "audit") or \
@@ -365,6 +368,32 @@ class CheckResults(FindingCase):
             self.assertEqual(("ready", check["model_run"], []), (ready["status"], ready["model_run"], host.nodes))
             self.assertRegex(ready["reason"], f"Cannot list every other result of this version.*{folder}")
 
+    def test_report_of_a_running_check_names_nothing(self):
+        """The session that runs it reports the result together with all other findings."""
+        self.implement()
+        reports = []
+
+        def attempt(*request):
+            reports.append(self.pending())
+            return answer(*request)
+
+        with self.host(with_note("first"), attempt):
+            self.direct()
+            self.direct()
+        self.assertEqual([("running", None)], [(report["status"], report.get("reason")) for report in reports])
+
+    def test_unreadable_result_is_not_called_a_finding(self):
+        """Nobody knows what it says. The report names the file and the damage."""
+        self.implement()
+        with self.host(with_note("first"), answer):
+            first, check = self.direct()["model_run"]["output_sha256"], self.direct()["model_run"]
+        damaged, = (path for path in self.folder.glob("*.json") if canonical_sha256(load_json(path)) == first)
+        damaged.write_text("{")
+        with self.host() as host:
+            report = self.pending()
+            self.assertEqual(("ready", check, []), (report["status"], report["model_run"], host.nodes))
+        self.assertRegex(report["reason"], f"Another result of this version cannot be used. .*{damaged}")
+
     def test_report_of_an_outdated_result_names_nothing_of_the_next_version(self):
         """Another session can rework the first task while the same scan checks the second one."""
         for node in (NODE, SIBLING):
@@ -383,6 +412,24 @@ class CheckResults(FindingCase):
         self.assertEqual([(NODE, "ready", None), (SIBLING, "ready", None)],
                          [(entry["node"], entry["status"], entry.get("reason")) for entry in reports])
         self.assertEqual([(NODE, "audit", "next version")], self.listed())
+
+    def test_report_of_an_outdated_gate_names_nothing_of_the_next_version(self):
+        """The binding of a gate is the same after a rework. Another session can make one before the report is complete."""
+        self.cover()
+        with self.host("offline"):
+            self.implemented(GATE)
+        report = routing.runner.beside_findings
+
+        def meanwhile(paths, reports):
+            with patch.object(routing.runner, "beside_findings", report):
+                self.reopen(GATE)
+                self.check(GATE, with_note("next version", supplies_proof))
+            return report(paths, reports)
+
+        with self.host(with_note("first version")), patch.object(routing.runner, "beside_findings", meanwhile):
+            outdated = super(FindingCase, self).direct(node=GATE)
+        self.assertEqual([(GATE, "audit", "next version")], self.listed())
+        self.assertNotIn("reason", outdated)
 
     def test_damaged_receipt_is_reported_until_its_result_is_submitted(self):
         """A later equal result takes the name of the receipt. The earlier one stays beside it and counts on its own."""
@@ -685,7 +732,19 @@ class BoundProofs(FindingCase):
                 saved, = (path for path in self.folder.glob("*.json") if load_json(path).get("target") == NODE)
                 receipt, = (run for run in map(load_json, (self.paths["meta"] / "model-runs").glob("*.json"))
                             if run.get("output_sha256") == canonical_sha256(load_json(saved)))
-                self.assert_refused(NODE, {"output": str(saved), "model_run": receipt})
+                reason = self.assert_refused(NODE, {"output": str(saved), "model_run": receipt})
+                if len(path) < 5000:  # Python 3.14 calls a name that is too long a missing file.
+                    self.assertEqual(path != "../outside", "Missing or out-of-project artifact" in reason)
+
+    def test_unexpected_value_in_an_answer_is_refused_with_a_reason(self):
+        """Nobody can list every value that a model may write. Whatever the rules cannot handle is an invalid result."""
+        self.implement()
+        for verdict, reply in self.cases((("pass", answer), ("fail", finds_a_defect))):
+            with self.subTest(verdict=verdict):
+                with self.host(with_note("odd", reply)):
+                    check = self.direct()
+                with patch.object(pyramid_audit_rules, "_validate_audit_result", side_effect=KeyError("odd")):
+                    self.assertIn("Invalid audit result. KeyError: 'odd'", self.assert_refused(NODE, check, verdict))
 
     def test_result_that_no_file_can_hold_is_refused_everywhere(self):
         """An earlier version could save a deeper result than Python can copy. Now none is saved."""
@@ -982,6 +1041,26 @@ class OlderResults(FindingCase):
                 self.assertEqual(earlier["model_run"]["binding"], later["model_run"]["binding"])
                 self.assertEqual([(node, "audit", "after")], self.listed())
                 self.assert_offered(node, later)
+
+    def test_version_of_another_branch_finds_its_own_result(self):
+        """Git brings back the files of the work together with their records. Neither the result nor an equal one of the
+        other branch hides it."""
+        self.cover()
+        self.implement_gate()
+        for entry, later in self.cases(product(ENTRIES, (needs_proof, answer))):
+            with self.subTest(entry=entry, equal=later is answer):
+                self.commit()
+                with self.host(answer, later):
+                    earlier = self.attempt(entry, node=GATE)
+                    self.rework()
+                    self.attempt(entry, node=GATE)
+                self.checkout()
+                with self.host() as host:
+                    check = self.pending("--node", GATE)
+                    self.assertEqual(([], "ready", earlier["model_run"]), (host.nodes, check["status"], check["model_run"]))
+                accepted = self.accept(GATE, check)
+                self.assertEqual(("pass", earlier["model_run"]),
+                                 (accepted["status"], accepted["event"]["payload"]["model_run"]))
 
     def test_damaged_receipt_of_another_branch_hides_no_finding_silently(self):
         """Two versions of a gate can have an equal result. After a Git switch only the receipt kept beside the later
