@@ -60,7 +60,7 @@ Inspect a stopped Check with `models pending-checks --host HOST --project ROOT -
 
 An authorized result answers that request and stays ready until submitted. It does not withdraw the refusal. When a model change, restore, replan or another change to the task or the work it covers retires the candidate, the next send needs another decision.
 
-`audit` accepts a result only while its node is as it was when the Check was sent. After a rework or an accepted verdict, run a new Check. Do the same when a failure, a reopening or scope drift elsewhere has marked the node at risk, or when a gate that only validates an outcome has changed. When several results of one node are ready, read all of them before submitting one, because that retires the others.
+`audit` accepts a result only while its node is as it was when the Check was sent. After a rework or an accepted verdict, run a new Check. Do the same when a failure, a reopening or scope drift elsewhere has marked the node at risk, or when a gate that only validates an outcome has changed. Several results can concern the same version of a node, and submitting one retires the others. So the `reason` in the report of every scan and direct audit names the others with findings, also those that `audit` would refuse. Read them before you submit a result.
 
 A 5.3.0 receipt does not record that state. The guard proves it for a task and the intent. For a gate or an outcome, the ledger and the packet of the Check must prove it. Otherwise `audit` asks for a new Check. Never edit the receipt to get around this. The refused result and its receipt stay as history.
 

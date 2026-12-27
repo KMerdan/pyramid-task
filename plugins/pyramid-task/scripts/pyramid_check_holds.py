@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from pyramid_check_legacy import Ledger, archive_state, archives, implementations
-from pyramid_errors import PyramidError, described
+from pyramid_errors import PyramidError, described, sentences
 from pyramid_files import fcntl, listed, load_json, parse_time, project_lock, utc_now, write_json
 from pyramid_graph import node_map
 from pyramid_interruptions import ACTIONS, diagnose, interruption
@@ -76,7 +76,7 @@ class Stop:
 
 def beside(stop, *problems):
     """What to report with a completed Check: the stop that remains and the files to inspect."""
-    reason = " ".join(filter(None, (*problems, *(stop.notes if stop else ()))))
+    reason = sentences(*problems, *(stop.notes if stop else ()))
     return {**({"reason": reason} if reason else {}), **(stop.report if stop else {})}
 
 

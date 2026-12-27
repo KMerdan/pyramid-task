@@ -12,6 +12,7 @@ from pyramid_files import load_json, project_lock, project_paths
 from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
 from pyramid_model_receipts import keep_earlier, kept, load_receipt, receipt_path, verified_run
+from pyramid_open_findings import beside_findings
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output, requested_packet
 from pyramid_state import canonical_sha256, require_active
@@ -55,7 +56,7 @@ def direct_check(paths, operation, nid, budget, binding, memory, instructions, o
     except (PyramidError, OSError) as exc:
         raise PyramidError(f"Check completed. Its candidate is saved as {check.candidate}. "
                            f"Cannot write --output: {exc}") from exc
-    return {**result, "output": str(output)}
+    return beside_findings(paths, {nid: {**result, "output": str(output)}})[nid]
 
 
 def requested_context(paths, binding):
@@ -169,9 +170,13 @@ def automatic_checks(paths, plan, check, memory):
 
 
 def refused_by_audit(paths, plan, state, nid, output):
-    """Another scan would get the same answer, so only an explicit audit with other evidence helps."""
     problem = refusal(paths, plan, state, nid, load_json(Path(output)))
-    return problem and f"Submit an explicit audit. The saved result {output} would be refused: {problem}"
+    return problem and f"The saved result {output} would be refused: {problem}"
+
+
+def audit_again(problems):
+    """Another scan would get the same answer, so only an explicit audit with other evidence helps."""
+    return [f"Submit an explicit audit. {problem}" for problem in problems]
 
 
 def answered(project, results, binding, memory, budget):
@@ -204,15 +209,16 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             def waiting(blockers=()):
                 """Whatever else a Check waits for, its report names the saved stop and the files to inspect."""
                 return {"status": "waiting", **(stop.report if stop else {}),
-                        "blockers": [*refused.values(), *blockers, *(stop.notes if stop else ())]}
+                        "blockers": [*audit_again(refused.values()), *blockers, *(stop.notes if stop else ())]}
 
             def offered(results):
                 """The first completed result that `audit` accepts. It needs no other request, even if a later one stopped."""
                 for done in () if retry_denied else results:
-                    problem = refused.get(done["output"]) or refused_by_audit(paths, plan, state, nid, done["output"])
+                    digest = done["model_run"]["output_sha256"]
+                    problem = refused.get(digest) or refused_by_audit(paths, plan, state, nid, done["output"])
                     if not problem:
                         return {**done, **beside(stop)}
-                    refused[done["output"]] = problem
+                    refused[digest] = problem
                 return None
 
             ready = offered(ready_checks(paths, plan, check, check.candidate))
@@ -252,7 +258,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             return {"status": "superseded"}
         with project_lock(paths):
             problem = refused_by_audit(paths, plan, state, nid, output)
-        return {**({"status": "waiting", "blockers": [problem]} if problem else
+        return {**({"status": "waiting", "blockers": audit_again([problem])} if problem else
                    {"status": "ready", "output": str(output), "model_run": result["model_run"]}),
                 **{key: result[key] for key in ("reason", "interruption", "hold_sha256") if key in result}}
 
@@ -286,18 +292,17 @@ def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None
         if nid and nid not in state["nodes"]:
             raise PyramidError(f"Unknown node: {nid}")
         targets = pending_nodes(plan, state, nid)
-    checks = []
+    reports = {}
     for target in targets:
         try:
-            result = run_check(paths, plan["plan_id"], policy_hash, target, budget,
-                               targeted=expected_policy is None and nid is not None, generation=generation,
-                               retry_denied=retry_denied, approval_reference=approval_reference)
+            reports[target] = run_check(paths, plan["plan_id"], policy_hash, target, budget,
+                                        targeted=expected_policy is None and nid is not None, generation=generation,
+                                        retry_denied=retry_denied, approval_reference=approval_reference)
         except Exception as exc:  # Whatever went wrong here concerns this node only.
             if retry_denied:
                 raise
-            result = interrupted(exc)
-        checks.append({"node": target, **result})
-    return checks
+            reports[target] = interrupted(exc)
+    return [{"node": target, **report} for target, report in beside_findings(paths, reports).items()]
 
 
 def checks_after_commit(project, event, nid=None, budget=DEFAULT_CONTEXT_BYTES):

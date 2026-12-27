@@ -184,6 +184,10 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
     return record
 
 
+def kept_name(name, content):
+    return f"{name}.{canonical_sha256(content)[:16]}"
+
+
 def keep_earlier(path):
     """Save a file beside itself before another Check replaces it.
 
@@ -193,7 +197,7 @@ def keep_earlier(path):
         earlier = load_json(path)
     except (PyramidError, OSError):
         return  # There is none, or it proves nothing.
-    write_json(path.with_name(f"{path.stem}.{canonical_sha256(earlier)[:16]}.json"), earlier)
+    write_json(path.with_name(kept_name(path.stem, earlier) + ".json"), earlier)
 
 
 def kept(path):
