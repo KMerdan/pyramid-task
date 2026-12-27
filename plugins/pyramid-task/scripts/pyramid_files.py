@@ -52,6 +52,23 @@ def load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def present(path: Path) -> bool:
+    """Since Python 3.14 `exists` also says no when nobody can tell. This raises the error."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def listed(folder: Path, suffix: str = "") -> list[Path]:
+    """The files of a folder that can be missing. `glob` also finds nothing in one that cannot be read."""
+    try:
+        return [folder / name for name in sorted(os.listdir(folder)) if name.endswith(suffix)]
+    except FileNotFoundError:
+        return []
+
+
 def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))

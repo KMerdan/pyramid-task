@@ -4,7 +4,7 @@ All notable changes follow semantic versioning. Serialized task graph and state 
 
 ## [5.4.0](docs/releases/5.4.0.md) — 2026-12-20
 
-- Move an active intent to another host or to other models with `models reselect`. Approval covers the exact preview. The switch preserves denied Checks and resource claims, retires old receipts and recovers interrupted writes.
+- Move an active intent to another host or to other models with `models reselect`. Approval covers the exact preview, which lists every open finding that the switch retires. The switch preserves denied Checks and resource claims, retires old receipts and recovers interrupted writes.
 - Require one explicit decision per Check request after a refusal, an unknown outcome or a request for more context. The same rule covers direct audits and automatic Checks, and it survives replans, restores and upgrades from 5.3.0.
 
 ## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20

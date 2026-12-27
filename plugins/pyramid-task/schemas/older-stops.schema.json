@@ -6,7 +6,7 @@
   "properties": {
     "schema": {"const": "pyramid-older-stops-v1"},
     "archives": {
-      "description": "Local archives that were searched. Another archive can explain more. One that could not be read keeps the digest of its file names, sizes and times. It is read again when they change.",
+      "description": "Local archives that were searched. Another archive can explain more. One that could not be read keeps a digest of the names, sizes and times of the files that the search needs. It is searched again when they change.",
       "type": "object", "propertyNames": {"minLength": 1},
       "additionalProperties": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-f0-9]{64}$"}]}
     },

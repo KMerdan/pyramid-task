@@ -1,9 +1,14 @@
 """Bind accepted host outputs to the active intent, operation and scoped guard."""
+import re
+from contextlib import contextmanager
+
 from pyramid_errors import PyramidError
-from pyramid_files import load_json, write_json
+from pyramid_files import load_json, present, write_json
 from pyramid_model_policy import route
 from pyramid_results import continuation_errors
 from pyramid_state import canonical_sha256
+
+DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
 def run_binding(plan, operation, node=None, guard=None, *, state=None):
@@ -65,29 +70,50 @@ def save_notes(paths, receipt, peers):
         write_json(path, receipt)
 
 
-def read_notes(paths, binding, saved):
-    grouped = saved.get("schema") == "pyramid-note-set-v1"
-    if grouped:
-        digests = saved.get("outputs")
-        if (saved.get("binding_sha256") != canonical_sha256(binding) or not isinstance(digests, dict)
-                or len(digests) < 2):
-            raise PyramidError("Invalid parallel notes index")
-    else:
-        digests = [saved.get("output_sha256")]
+def saved_notes(paths, binding):
+    """The outputs whose notes count for this binding, each with the digest of its notes."""
+    path = notes_path(paths, binding)
+    if not present(path):
+        return {}
+    saved = load_json(path)
+    if saved.get("schema") != "pyramid-note-set-v1":
         if saved.get("binding") != binding:
-            raise PyramidError("Stage notes do not match their verified model run")
-    for digest in digests:
-        if not isinstance(digest, str) or len(digest) != 64:
-            raise PyramidError("Invalid notes digest")
-        record = load_json(receipt_path(paths, binding, digest))
-        if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
-                or record.get("output_sha256") != digest or not isinstance(record.get("continuation_notes"), list)
-                or continuation_errors(record)
-                or (grouped and canonical_sha256(record["continuation_notes"]) != digests[digest])
-                or (not grouped and record["continuation_notes"] != saved.get("continuation_notes"))):
-            raise PyramidError("Stage notes do not match their verified model run")
+            raise PyramidError(f"Stage notes do not match their verified model run: {path}")
+        return {str(saved.get("output_sha256")): canonical_sha256(saved.get("continuation_notes"))}
+    outputs = saved.get("outputs")
+    if (saved.get("binding_sha256") != canonical_sha256(binding) or not isinstance(outputs, dict)
+            or len(outputs) < 2):
+        raise PyramidError(f"Invalid parallel notes index: {path}")
+    return outputs
+
+
+def load_receipt(paths, binding, digest):
+    """The proof that the selected model returned this output, with the findings that it keeps."""
+    path = receipt_path(paths, binding, digest)
+    record = load_json(path)
+    version = record.get("audited_sha256")
+    if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
+            or record.get("output_sha256") != digest or continuation_errors(record)
+            or not isinstance(record.get("failed_checks", []), list)
+            or version is not None and not DIGEST.fullmatch(str(version))):
+        raise PyramidError(f"Model run receipt does not match the selected model and output: {path}")
+    try:
         check_observation(binding, record.get("observation"))
-        yield {"operation": binding["operation"], "output_sha256": digest, "notes": record["continuation_notes"]}
+    except PyramidError as exc:
+        raise PyramidError(f"{exc}: {path}") from exc
+    return record
+
+
+def read_notes(paths, binding, digest, notes_sha256):
+    record = load_receipt(paths, binding, digest)
+    if "continuation_notes" not in record or canonical_sha256(record["continuation_notes"]) != notes_sha256:
+        raise PyramidError("Stage notes do not match their verified model run: "
+                           f"{receipt_path(paths, binding, digest)}")
+    return {"operation": binding["operation"], "output_sha256": digest, "notes": record["continuation_notes"]}
+
+
+def failed_checks(output):
+    return [check for check in output["checks"] if check["result"] == "failed"]
 
 
 def helper_path(paths, output):
@@ -95,21 +121,35 @@ def helper_path(paths, output):
     return paths["meta"] / "model-runs" / "helpers" / (canonical_sha256(str(output)) + ".json")
 
 
-def current_worker_notes(paths, plan, nid, guard, state):
-    """Only verified, same-scope intermediate findings can cross a worker boundary."""
+def current_worker_notes(paths, plan, nid, guard, state, *, report=False):
+    """Only verified, same-scope intermediate findings can cross a worker boundary.
+
+    A worker must not start without one, so a finding that cannot be read is an error.
+    A `report` names it and still lists the others.
+    """
     node = next((n for n in plan["nodes"] if n["id"] == nid), None)
     notes = []
+
+    @contextmanager
+    def reported(**source):
+        try:
+            yield
+        except (PyramidError, OSError) as exc:
+            if not report:
+                raise
+            notes.append({**source, "unreadable": str(exc)})
+
     for operation in (("advise", "review", "work") if node else ("advise", "review")):
         binding = run_binding(plan, operation, node, guard, state=state)
-        path = notes_path(paths, binding)
-        if not path.exists():
-            continue
-        notes.extend(read_notes(paths, binding, load_json(path)))
+        with reported(operation=operation):
+            for digest, notes_sha256 in saved_notes(paths, binding).items():
+                with reported(operation=operation, output_sha256=digest):
+                    notes.append(read_notes(paths, binding, digest, notes_sha256))
     return notes
 
 
 def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None,
-               retry_approval=None):
+               retry_approval=None, audited=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -132,6 +172,9 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
         record["context_recovery"] = recovery
     if notes is not None:
         record["continuation_notes"] = notes
+    if audited is not None:
+        # A later Check can replace the result file. What is still open stays here, with the version it concerns.
+        record.update(audited_sha256=audited, failed_checks=failed_checks(output))
     write_json(receipt_path(paths, binding, digest), record)
     return record
 

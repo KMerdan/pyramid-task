@@ -83,7 +83,7 @@ def send_check(paths, check, stop, approval, budget, memory, instructions, outpu
         attempt = Attempt(paths, check, stop, approval, memory, budget)
         with attempt as gate:
             result = dispatch_stage(paths, "audit", binding["node"], budget, binding, memory, instructions, candidate,
-                                    worker=gate(worker), retry_approval=approval,
+                                    worker=gate(worker), retry_approval=approval, audited=check.version,
                                     recovery=check.requested_context(stop, memory), **kwargs)
             published = publish_check(paths, check, candidate, output, scan)
     return {**result, **attempt.remaining()} if published else None
@@ -122,8 +122,11 @@ def ready_check(paths, plan, binding, output):
 def current_packet(project, run, binding, memory, budget):
     """An automatic candidate is reused only for the packet that would be sent now."""
     recovery = run.get("context_recovery")
-    if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
-        _, memory = active_binding(project, "audit", binding["node"], budget, recovery=recovery["request"])
+    try:
+        if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
+            _, memory = active_binding(project, "audit", binding["node"], budget, recovery=recovery["request"])
+    except (PyramidError, KeyError, TypeError, AttributeError):
+        return False  # The receipt is damaged, so nobody can tell which packet it answered.
     return run.get("stage_context_sha256") == canonical_sha256(memory)
 
 

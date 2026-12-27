@@ -9,7 +9,7 @@ from contextlib import suppress
 from itertools import product
 
 from pyramid_errors import PyramidError
-from pyramid_files import load_json, project_paths
+from pyramid_files import listed, load_json, project_paths
 from pyramid_model_receipts import run_binding
 from pyramid_state import _covered_assurance_tasks, audit_mutation_guard, canonical_sha256, lifecycle_state
 from pyramid_storage import implementation_frontier, implementation_record, load_assurance_bundle
@@ -23,12 +23,15 @@ def archives(paths):
 
 
 def archive_state(paths, archive):
-    """The names, sizes and times of its files. They change when an unreadable archive is repaired."""
-    folder, found = paths["archives"] / archive, []
-    for path in sorted(folder.rglob("*")):
+    """The sizes and times of what `recorded` reads. They change when an unreadable archive is repaired."""
+    inside, found = project_paths(paths["archives"] / archive), []
+    read = [inside[key] for key in ("plan", "state", "project", "baseline", "assurance")]
+    with suppress(OSError):
+        read += listed(inside["events"], ".json")
+    for path in read:
         with suppress(OSError):
-            item = path.lstat()
-            found.append([str(path.relative_to(folder)), item.st_size, item.st_mtime_ns, item.st_ctime_ns])
+            item = path.stat()
+            found.append([path.name, item.st_size, item.st_mtime_ns, item.st_ctime_ns])
     return canonical_sha256(found)
 
 
@@ -51,7 +54,7 @@ def recorded(paths):
         return
     _, baseline, assurance = load_assurance_bundle(paths)
     nodes = {node["id"]: node for node in plan["nodes"]}
-    events = [load_json(path) for path in paths["events"].glob("*.json")]
+    events = [load_json(path) for path in listed(paths["events"], ".json")]
     # Archiving records the lifecycle under which earlier Checks ran.
     lifecycles = [lifecycle_state(state), *(e["before"] for e in events if e["type"] == "plan.archived")]
     frontier = implementation_frontier(paths)

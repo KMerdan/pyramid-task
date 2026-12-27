@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pyramid_check_legacy import archive_state, archives, implementations
 from pyramid_errors import PyramidError
-from pyramid_files import fcntl, load_json, parse_time, project_lock, utc_now, write_json
+from pyramid_files import fcntl, listed, load_json, parse_time, project_lock, utc_now, write_json
 from pyramid_graph import node_map
 from pyramid_interruptions import ACTIONS, diagnose, interruption
 from pyramid_local import durable, sync_if_supported
@@ -134,7 +134,7 @@ def merge(first, other):
 def older_files(folder):
     """The time of each 5.3 stop by file name. Its records have no identity. Neither has a file that nobody can read."""
     found = {}
-    for path in folder.glob("*.hold.json") if folder.is_dir() else ():
+    for path in listed(folder, ".hold.json"):
         try:
             if "hold_id" in load_json(path):
                 continue
@@ -244,6 +244,10 @@ class Check:
         return self.hold.with_suffix(".pending")
 
     @property
+    def version(self):
+        return canonical_sha256(self.own)
+
+    @property
     def candidate(self):
         """An explicit or approved result stays valid until its subject changes, whatever packet produced it."""
         return self.hold.with_name(canonical_sha256(["submission", self.binding, self.own]) + ".json")
@@ -304,7 +308,7 @@ def locate(paths, binding, *, state=None, frontier=None, older=None):
 
 def pending_holds(paths, plan, state, pending):
     folder = paths["meta"] / "model-runs" / "checks"
-    if not pending or not folder.is_dir() or not any(folder.glob("*.hold.*")):
+    if not pending or not any(".hold." in path.name for path in listed(folder)):
         return []
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier, older = implementation_frontier(paths), older_stops(paths)

@@ -153,7 +153,8 @@ def read_artifact(text):
 
 def dispatch_stage(paths, operation, nid, budget, selection, memory, instructions, output, *, worker, policy=None,
                    preflight=False, review_base=None, review_keep=(), recipient=None, classes=(),
-                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, recovery=None):
+                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, recovery=None,
+                   audited=None):
     project = paths["root"]
     initial = operation == "plan"
     base_memory = memory
@@ -348,7 +349,7 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                         "prompt_sha256": prompt_sha, "proposal": raw}
             notes = None
         receipt = record_run(paths, binding, artifact, observed, stage_context_sha256=canonical_sha256(memory), notes=notes,
-                             recovery=recovery, lean=report, retry_approval=retry_approval)
+                             recovery=recovery, lean=report, retry_approval=retry_approval, audited=audited)
         publish_output(output, artifact)
         if nid and operation in ("review", "advise") and not draft and not focus:
             write_json(helper_path(paths, output), {"schema": "pyramid-helper-output-v1",

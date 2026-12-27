@@ -94,7 +94,15 @@ A replan preserves the four selections. Use `models reselect` only when the owne
 | `awaiting_check` | The next automatic Check runs on the new Check model. |
 | `held_checks` | Count of pending implementations with a saved stop. A refused one still counts when its authorized result was never submitted. The separate `holds` list identifies them. Read the new `hold_sha256` after the change before authorizing a send. |
 
-`dropped_notes` lists every open finding by `node` and `operation`, as the next worker would receive it in `worker_notes`. A finding about the whole intent has the node `null`. The change retires these findings together with the old outputs. The new models do not receive them, so show the owner each entry before the decision. An `unreadable` entry stands for all saved findings of its node when one of them cannot be read. It does not block the change.
+`dropped_notes` lists every open finding with its `node`. The change retires these findings together with the old outputs. The new models do not receive them, so show the owner each entry before the decision.
+
+| Entry | Meaning |
+|---|---|
+| `operation` is `advise`, `review` or `work` | The `notes` that the next worker would receive in `worker_notes`. A finding about the whole intent has the node `null`. |
+| `operation` is `audit` | The `notes` and `failed_checks` of a completed Check that was never submitted, for a task, gate, outcome or intent. It answers the current version of its node. An earlier result stays in the list when a later Check replaces its file. |
+| `unreadable` | Names a file or folder that cannot be read or trusted. The node is `null` when nobody can tell it. The entry does not block the change and hides no other finding. Inspect the file first, because it can contain one. |
+
+A 5.3.0 receipt does not tell which version of a gate, outcome or intent the Check answered. Its findings stay in the list until that result is submitted. The preview fails when the names of the saved results or stops cannot be listed.
 
 The change is one `plan.models-reselected` event. The revision, contracts, claims, verification, mutation guards and confirmed Lean scope stay as they are. Each switch and each restore of a routed archive starts a new selection generation identified by its event ID. Restoring even the same archive twice requires fresh receipts, Check candidates and disclosure decisions. Ask again before the first send. Existing verification decisions and receipts in the restored history remain intact.
 
