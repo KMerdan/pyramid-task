@@ -1,4 +1,5 @@
 """The findings that the preview of a model change lists. The owner decides with all of them in view."""
+import hashlib
 import json
 import os
 import shutil
@@ -14,9 +15,9 @@ import pyramid_storage
 import pyramid_task_commands
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, utc_now, write_json
-from pyramid_state import invalidate_dependent_claims
-from test_check_authorization import (GATE, NODE, OUTCOME, OUTDATED, SIBLING, answer, finds_a_defect, needs_proof,
-                                      supplies_proof)
+from pyramid_state import canonical_sha256, invalidate_dependent_claims
+from test_check_authorization import (GATE, NODE, OUTCOME, OUTDATED, SIBLING, answer, asks_for, finds_a_defect,
+                                      needs_proof, supplies_proof)
 
 INTENT = "INTENT-001"
 
@@ -59,6 +60,31 @@ class FindingCase(checks.CheckCase):
             check = self.direct(node=node) if node in (OUTCOME, INTENT) else self.implemented(node)
             self.assertEqual([node], host.nodes)
         return check
+
+    def scans(self, node, *flags):
+        entries = self.main("models", "pending-checks", "--host", "codex", *flags)[1]["stage_checks"]
+        jsonschema.validate(entries, self.schema("stage-checks"))
+        return [entry for entry in entries if entry["node"] == node]
+
+    def assert_refused(self, node, check, verdict="pass"):
+        """No model is asked again while the packet stays the same, and the owner still sees what the result found."""
+        before, digest = self.ledger(), check["model_run"]["output_sha256"]
+        with self.assertRaises((PyramidError, OSError)) as refused:
+            self.accept(node, check, verdict)
+        self.assertEqual(before, self.ledger())
+        reason, result = str(refused.exception), load_json(Path(check["output"]))
+        with self.host() as host:
+            for flags in ((), ("--node", node), ("--node", node, "--context-bytes", 100_000)):
+                reports = [(entry["status"], any(reason in text for text in entry["blockers"]))
+                           for entry in self.scans(node, *flags)]
+                self.assertEqual([("waiting", True)] * (node in (NODE, GATE)), reports)  # Others have no automatic Check.
+            self.assertNotIn(node, host.nodes)
+        entry, = (entry for entry in self.dropped() if digest in json.dumps(entry))
+        failed = [c for c in result["checks"] if c["result"] == "failed"]
+        self.assertEqual({"node": node, "operation": "audit", "notes": result["continuation_notes"],
+                          "refused": {"output_sha256": digest, "reason": reason},
+                          **({"failed_checks": failed} if failed else {})}, entry)
+        return reason
 
 
 class WorkerNotes(FindingCase):
@@ -261,13 +287,35 @@ class CheckResults(FindingCase):
                 self.assertEqual([(node, "audit", "second version")], self.listed())
 
     def test_replaced_result_keeps_its_finding(self):
-        """Both results can still be submitted. The receipt keeps what the replaced file said."""
+        """Both results can still be submitted, so both files stay. Without a file the receipt keeps what it said."""
         self.implement()
         with self.host(with_note("first", finds_a_defect), with_note("second")) as host:
             self.direct()
             self.direct()
             self.assertEqual([NODE] * 2, host.nodes)
-        self.assertCountEqual([(NODE, "audit", "first", "link"), (NODE, "audit", "second")], self.listed())
+        findings = [(NODE, "audit", "first", "link"), (NODE, "audit", "second")]
+        self.assertCountEqual(findings, self.listed())
+        saved = [path for path in self.folder.glob("*.json") if "continuation_notes" in load_json(path)]
+        self.assertEqual(2, len(saved))
+        for path in saved:
+            path.write_text("{")
+        self.assertCountEqual(findings, self.listed())
+        self.assertEqual([NODE] * 2, [node for node, _ in self.problems()])
+        for path in saved:
+            path.unlink()
+        self.assertCountEqual(findings, self.listed())
+
+    def test_result_without_a_receipt_ends_with_the_next_check(self):
+        """Nobody can submit it. The preview names the file until another Check replaces it."""
+        self.implement()
+        for entry in self.cases(checks.ENTRIES):
+            with self.subTest(entry=entry), self.host(with_note("unproven"), with_note("proven")):
+                self.receipt(self.attempt(entry)["model_run"]).unlink()
+                (node, problem), = self.problems()
+                self.assertEqual((NODE, []), (node, self.listed()))
+                self.assertIn("No receipt proves", problem)
+                self.attempt(entry)
+                self.assertEqual(([(NODE, "audit", "proven")], []), (self.listed(), self.problems()))
 
     def test_check_that_finishes_after_the_preview_invalidates_the_approval(self):
         self.implement()
@@ -359,6 +407,172 @@ class CheckResults(FindingCase):
                 code, data = self.main(*self.args())
                 self.assertEqual(2, code)
                 self.assertIn(str(self.folder), data["error"])
+
+
+def says(note="finding", **values):
+    """A complete answer with these values."""
+    def replied(*request):
+        text, observed = answer(*request)
+        return json.dumps({**json.loads(text), "continuation_notes": [note], **values}), observed
+    return replied
+
+
+class RefusedResults(FindingCase):
+    """A result can concern its node as it is now and still not pass `audit`. Every scan and the preview say the same."""
+
+    def reject(self, node):
+        """A Check finds a defect. Repeat what that invalidates, so that the next Check of the node can count."""
+        self.reach(node)
+        self.accept(node, self.check(node, finds_a_defect), "fail")
+        for below in (GATE, OUTCOME)[:(NODE, GATE, OUTCOME, INTENT).index(node) - 1] if node in (OUTCOME, INTENT) else ():
+            with self.host():
+                if load_json(self.paths["state"])["nodes"][below]["verification"] != "passed":
+                    self.accept(below, self.pending("--node", GATE) if below == GATE else self.direct(node=OUTCOME))
+
+    def assert_offered(self, node, check, verdict="pass", status="pass"):
+        """Only its digest at the top of an entry says that a result can be submitted."""
+        digest = check["model_run"]["output_sha256"]
+        self.assertEqual([digest] * (node in (NODE, GATE)),
+                         [entry["model_run"]["output_sha256"] for entry in self.scans(node, "--node", node)])
+        self.assertIn(digest, [entry.get("output_sha256") for entry in self.dropped()])
+        self.assertEqual(status, self.accept(node, check, verdict)["status"])
+
+    def test_pass_that_ignores_a_failed_check_is_offered_nowhere(self):
+        """The automatic Check of a rework and any explicit audit. Fresh evidence settles it."""
+        for node in self.cases((NODE, GATE, OUTCOME, INTENT)):
+            with self.subTest(node=node):
+                self.reject(node)
+                if node in (NODE, GATE):
+                    with self.host(says("automatic")) as host:
+                        report = self.implemented(node)
+                        self.assertEqual([node], host.nodes)
+                    saved, = (path for path in self.folder.glob("*.json") if str(path) in report["blockers"][0])
+                    receipt = next(r for r in map(load_json, (self.paths["meta"] / "model-runs").glob("*.json"))
+                                   if r.get("output_sha256") == canonical_sha256(load_json(saved)))
+                    self.assertIn("unresolved check link",
+                                  self.assert_refused(node, {"output": str(saved), "model_run": receipt}))
+                with self.host(says("explicit"), says("settled", checks=[
+                        {"id": "link", "result": "passed", "evidence": ["bound"]}])):
+                    self.assert_refused(node, self.direct(node=node))
+                    settled = self.direct(node=node)
+                self.assert_offered(node, settled)
+
+    def test_result_that_can_never_be_submitted_is_offered_nowhere(self):
+        """Also without any earlier verdict, and before the work below the node is verified."""
+        defect = {"id": "link", "result": "failed", "evidence": ["unbound"]}
+        unknown = {**defect, "failure_class": "proof_gap", "source": "check", "criterion": "AC-0", "resume_when": "bound",
+                   "missing_facts": ["digest"]}
+        proofs = [{"requirement": "EVREQ-0", "reuse_run": "RUN-0"}]
+        self.cover()
+        for node, (reason, verdict, values) in self.cases(product((GATE, OUTCOME), (
+                ("Unknown criterion", "fail", {"checks": [unknown]}),
+                ("cannot publish passing proof runs", "fail", {"checks": [defect], "proofs": proofs}),
+                ("Invalid harness proof", "pass", {"proofs": proofs}),
+                ("prerequisites are not satisfied", "pass", {})))):
+            if node == GATE and not values:
+                continue  # Its prerequisites are what the automatic Check waits for.
+            with self.subTest(node=node, reason=reason):
+                if node == GATE:
+                    with self.host("offline"):
+                        self.implemented(GATE)
+                with self.host(says(result=verdict, **values)):
+                    check = self.direct(node=node)
+                self.assertIn(reason, self.assert_refused(node, check, verdict))
+
+    def test_later_refused_result_hides_no_earlier_one(self):
+        """Whichever Check returned the one that counts. No model is asked again."""
+        self.reject(NODE)
+        keeps = says("still broken", result="fail", checks=[{
+            "id": "link", "result": "failed", "failure_class": "implementation_defect", "evidence": ["unbound"],
+            "source": "check", "criterion": "AC-101-01", "resume_when": "bind receipt", "missing_facts": ["digest"]}])
+        for automatic in self.cases((True, False)):
+            with self.subTest(automatic=automatic), self.host(*([keeps] if automatic else ["offline", keeps]), says()) as host:
+                first = self.implemented(NODE)
+                if not automatic:
+                    first = self.direct()
+                self.assert_refused_beside(first, self.direct())
+                self.assertEqual([NODE] * (2 if automatic else 3), host.nodes)
+                self.assert_offered(NODE, first, "fail", "fail")
+
+    def assert_refused_beside(self, first, second):
+        ready, = self.scans(NODE)
+        self.assertEqual(("ready", first["model_run"]), (ready["status"], ready["model_run"]))
+        with self.assertRaisesRegex(PyramidError, "unresolved check link"):
+            self.accept(NODE, second)
+
+    def test_refused_answer_to_an_approved_request_keeps_the_stop(self):
+        """The decision is spent. The next request needs another one, whoever sends it."""
+        self.reject(NODE)
+        self.refuse()
+        for entry in self.cases(checks.ENTRIES):
+            with self.subTest(entry=entry), self.host(says(), supplies_proof) as host:
+                self.attempt(entry, *self.approval(self.hold()))
+                report, = self.scans(NODE)
+                self.assertEqual(("waiting", True, self.hold()["hold_sha256"]),
+                                 (report["status"], report["interruption"]["denied"], report["hold_sha256"]))
+                self.assertIn("unresolved check link", report["blockers"][0])
+                self.assertIn("error", self.direct())
+                self.assertEqual([NODE], host.nodes)
+                self.attempt(entry, *self.approval(report, "another"))
+                self.assertEqual("ready", self.pending()["status"])
+
+    def test_unreadable_proof_refuses_only_its_result(self):
+        """`audit` ends with the same file error. Every other finding stays visible."""
+        self.implement()
+        self.report("review", SIBLING, "another task")
+        with self.host(says()):
+            check = self.direct()
+        with patch("pyramid_audit_rules._normalize_proofs", side_effect=PermissionError("in use")):
+            self.assertEqual("in use", self.assert_refused(NODE, check))
+            self.assertIn((SIBLING, "review", "another task"), self.listed())
+
+
+class BoundProofs(FindingCase):
+    """A plan whose tasks name the inputs of their proof."""
+
+    def prepare(self, plan):
+        plan["schema_version"] = 2
+        for node in plan["nodes"]:
+            node["agent"]["evidence_outputs"] = ["proof-output/**"]
+            node["required_evidence"][0]["verification"] = {
+                "criteria": [c["id"] for c in node["acceptance_criteria"]], "method": "review", "procedure": "Inspect it",
+                "inputs": [f"inputs/{node['id']}.txt"], "observations": ["internal"], "environment": "fixture",
+                "not_applicable": {"external": "No interface", "visual": "Nothing is rendered"}}
+
+    def work(self, node=NODE, host="codex"):
+        for name in (f"inputs/{node}.txt", "proof-output/check.txt"):
+            (self.t.root / name).parent.mkdir(exist_ok=True)
+            (self.t.root / name).write_text(name)
+        packet = self.cli("take", "--node", node, "--actor", "worker")["packet"]
+        proof, = self.cli("inspect", "--harness", node)["proof_templates"]
+        artifact = self.t.root / "proof-output/check.txt"
+        for seen in proof["run"]["observations"]:
+            seen.update(result="passed", summary="It matches", reviewer="fixture", artifacts=[{
+                "path": "proof-output/check.txt", "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest()}])
+        result = {**self.t.result(node, packet), "acceptance_evidence": [], "proofs": [proof]}
+        return self.t.worker(result, "work", node, host=host)[0]
+
+    def test_result_counts_again_when_its_proof_does(self):
+        """Every view reads the inputs of the proof as `audit` does, so a repair needs no other Check."""
+        self.implement()
+        with self.host(says()) as host:
+            check = self.direct()
+            source = self.t.root / f"inputs/{NODE}.txt"
+            proven = source.read_text()
+            source.write_text("changed")
+            self.assertIn("candidate inputs changed", self.assert_refused(NODE, check))
+            source.write_text(proven)
+            self.assertEqual("ready", self.pending()["status"])
+            self.assertEqual([check["model_run"]["output_sha256"]], [e.get("output_sha256") for e in self.dropped()])
+            self.assertEqual("pass", self.accept(NODE, check)["status"])
+            self.assertEqual([NODE], host.nodes)
+
+    def test_malformed_run_in_an_answer_stops_no_command(self):
+        """Only the proof contract says what a run contains. A worker can return anything there."""
+        self.implement()
+        for run in self.cases(({"id": []}, {"id": {}}, {}, [], None, "RUN-0")):
+            with self.subTest(run=run), self.host(says(proofs=[{"requirement": "EVREQ-101-01", "run": run}])):
+                self.assertIn("Invalid harness proof", self.assert_refused(NODE, self.direct()))
 
 
 class OlderResults(FindingCase):
@@ -534,6 +748,8 @@ class OlderResults(FindingCase):
             "between two findings": (False, [lambda: self.review(OUTCOME), self.saved_outcome, lambda: self.review(OUTCOME)]),
             "before another verdict": (False, [self.saved_outcome, accept_another]),
             "on another branch": (False, [self.branch, self.saved_outcome, self.branch]),
+            # The ledger of this branch ends before the verdict, so only the packet can tell.
+            "on another Git branch": (False, [self.commit, accept_another, self.saved_outcome, self.checkout]),
             "with a lost event": (False, [self.saved_outcome, self.lose_event])})
 
     def saved_outcome(self):
@@ -653,6 +869,27 @@ class PacketSizes(FindingCase):
             self.attempt("automatic", "--context-bytes", 40000)
             self.assertEqual([NODE] * 2, host.nodes)
         self.assertCountEqual([(NODE, "audit", "first", "link"), (NODE, "audit", "second")], self.listed())
+
+
+class SharedPacket(FindingCase):
+    prepare = checks.SharedPacket.prepare
+    packet = checks.SharedPacket.packet
+    budgets = checks.SharedPacket.budgets
+
+    def test_results_for_the_same_first_packet_are_all_listed(self):
+        """A receipt of 5.3 has no failed checks, so a later result may not replace the file that names them."""
+        self.implement()
+        most, claim, _ = self.budgets()
+        for older in self.cases((False, True)):
+            with self.subTest(older=older):
+                for budget, note, reply, sent in ((most, "first", finds_a_defect, 2), (claim, "second", needs_proof, 1)):
+                    with self.host(*[asks_for("claim", with_note(note, reply))] * 2) as host:
+                        check = self.pending("--context-bytes", budget)
+                        self.assertEqual(("ready", sent), (check["status"], len(host.sent)))
+                    if older:
+                        self.as_5_3_receipt(check["model_run"])
+                self.assertCountEqual([(NODE, "audit", note, "link") for note in ("first", "second")], self.listed())
+                self.assertEqual([], self.problems())
 
 
 if __name__ == "__main__":

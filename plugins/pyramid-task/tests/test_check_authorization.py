@@ -24,6 +24,7 @@ import test_reselection_workflows as flows
 import pyramid_check_holds
 import pyramid_check_legacy
 import pyramid_files
+import pyramid_model_receipts
 import pyramid_storage
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths, write_json
@@ -49,14 +50,26 @@ def sections(prompt):
     return json.loads(prompt.split("\nStage context:\n")[-1])
 
 
-def wants_context(binding, prompt, project):
-    """Ask for the first record the packet only references, unless it was supplied."""
-    memory = sections(prompt)
-    if "resolved_context" in memory:
-        return answer(binding, prompt, project)
-    entry = next(e for e in memory["background"] if "value" not in e and "value_from" not in e)
-    _, observed = answer(binding, prompt, project)
-    return json.dumps({"status": "needs_context", **entry, "key": "claim"}), dict(observed, session="first")
+def asks_for(key, reply=answer):
+    """Ask for one field of the first record that the packet only references. Reply once it was supplied."""
+    def worker(binding, prompt, project):
+        memory = sections(prompt)
+        if "resolved_context" in memory:
+            return reply(binding, prompt, project)
+        entry = next(e for e in memory["background"] if "value" not in e and "value_from" not in e)
+        _, observed = answer(binding, prompt, project)
+        return json.dumps({"status": "needs_context", **entry, "key": key}), dict(observed, session="first")
+    return worker
+
+
+wants_context = asks_for("claim")
+
+
+def damaged_requests(saved):
+    """Valid JSON that does not tell what the worker asked for."""
+    request, known = saved["request"], {key: saved[key] for key in ("base_context_sha256", "observation")}
+    requests = (None, {}, 5, "text", [], {**request, "source": ["x"]}, {**request, "key": 5}, {**request, "sha256": None})
+    return (None, {}, 5, "text", ["x"], {"request": request}, known, *({**known, "request": other} for other in requests))
 
 
 def needs_proof(binding, prompt, project):
@@ -446,28 +459,55 @@ class Decisions(CheckCase):
                 self.assertEqual(1, self.held())
 
     def test_damaged_candidate_or_receipt_is_checked_again(self):
-        """Neither proves a Check any more. Accepting other work must not fail because of it."""
-        with self.host():
-            run = self.submit(self.work())["stage_checks"][0]
-        saved = Path(run["output"]), receipt_path(self.paths, run["model_run"]["binding"], run["model_run"]["output_sha256"])
-        contents = (b"", b"{", b"\xff", b'{"a": ' + b"9" * 5000 + b"}", b"[" * 100_000, b'{"a": "\\ud800"}')
-        for path, content in self.cases(product([p.relative_to(self.t.root) for p in saved], contents)):
-            with self.subTest(path=path.parent.name, content=content[:20]), self.host() as host:
-                (self.t.root / path).write_bytes(content)
-                check, = self.pass_sibling()["stage_checks"]
-                self.assertEqual(("ready", [SIBLING, NODE]), (check["status"], host.nodes))
-
-    def test_answer_with_half_a_character_is_invalid_output(self):
-        """JSON can contain it, but no file and no digest can. The next request needs no decision."""
+        """Neither proves a Check any more. The report names the file. Accepting other work must not fail because of it."""
         self.implement()
-        for entry, escaped in self.cases(product(ENTRIES, (True, False))):
-            def half(*request):
-                text, observed = answer(*request)
-                artifact = {**json.loads(text), "continuation_notes": ["\ud83d"]}
-                return json.dumps(artifact, ensure_ascii=escaped), observed
+        contents = (b"", b"{", b"\xff", b'{"a": ' + b"9" * 5000 + b"}", b"[" * 100_000, b'{"a": "\\ud800"}')
+        damages = *product(("candidate", "receipt"), contents), ("candidate", b'{"a": 1}'), ("receipt", b"{}"), ("receipt", None)
+        for entry, (file, content) in self.cases(product(ENTRIES, damages)):
+            with self.subTest(entry=entry, file=file, content=str(content)[:20]), self.host() as host:
+                run = self.attempt(entry)["model_run"]
+                candidate = Path(self.pending()["output"])
+                damaged = candidate if file == "candidate" else self.receipt(run)
+                damaged.unlink() if content is None else damaged.write_bytes(content)
+                check, = self.pass_sibling()["stage_checks"]
+                self.assertEqual(("ready", [NODE, SIBLING, NODE]), (check["status"], host.nodes))
+                for name in (damaged.name, candidate.name):
+                    self.assertIn(name, check["reason"])
+                jsonschema.validate([check], self.schema("stage-checks"))
+                self.assertNotIn("reason", self.pending())
+                self.assertEqual([NODE, SIBLING, NODE], host.nodes)
 
-            with self.subTest(entry=entry, escaped=escaped), self.host(half) as host:
-                self.assertIn("Worker output", json.dumps(self.attempt(entry)))
+    def test_damaged_receipt_is_not_reported_as_rework(self):
+        """The message names the file that nobody can rely on. A new Check replaces it."""
+        with self.host():
+            check = self.submit(self.work())["stage_checks"][0]
+        run = check["model_run"]
+        path = self.receipt(run).relative_to(self.t.root)
+        damages = ({"audited_sha256": "xyz"}, {"audited_sha256": 5}, {"audited_sha256": run["audited_sha256"][:-1]},
+                   {"failed_checks": "none"}, {"continuation_notes": "none"}, {"observation": None}, {"binding": {}})
+        for damage in self.cases(damages):
+            with self.subTest(**damage), self.host() as host:
+                write_json(self.t.root / path, {**run, **damage})
+                before = self.ledger()
+                with self.assertRaisesRegex(PyramidError, f"(receipt|observation).*{path.name}"):
+                    self.accept(NODE, check)
+                self.assertEqual(before, self.ledger())
+                again = self.pending()
+                self.assertEqual(("ready", [NODE], True), (again["status"], host.nodes, path.name in again["reason"]))
+                self.assertEqual("pass", self.accept(NODE, again)["status"])
+
+    def test_malformed_answer_is_invalid_output(self):
+        """JSON can contain half a character, but no file and no digest can. The next request needs no decision."""
+        self.implement()
+        lists = dict.fromkeys(("impact_ids", "inspection_ids", "finding_ids", "limitations", "scope_review"), [])
+        half = {"continuation_notes": ["\ud83d"]}
+        for entry, (values, escaped) in self.cases(product(ENTRIES, ((half, True), (half, False), ({"assurance": lists}, True)))):
+            def malformed(*request):
+                text, observed = answer(*request)
+                return json.dumps({**json.loads(text), **values}, ensure_ascii=escaped), observed
+
+            with self.subTest(entry=entry, values=list(values), escaped=escaped), self.host(malformed) as host:
+                self.assertRegex(json.dumps(self.attempt(entry)), "Worker output|Invalid audit output")
                 self.assertEqual({}, self.records())
                 self.assertIn("model_run", self.attempt(entry))
                 self.assertEqual([NODE] * 2, host.nodes)
@@ -808,23 +848,38 @@ class Gates(CheckCase):
                 self.assertEqual([], self.cli(*self.args())["dropped_notes"])
 
     def test_restored_version_still_finds_its_own_result(self):
-        """A 5.3 restore can bring an earlier version back. Its result was not overwritten by that of a later one."""
+        """A 5.3 restore can bring an earlier version back. Neither the result nor an equal one of a later version hides it."""
         with self.host("offline"):
             self.implemented(GATE)
         with self.older_runtime():
             archive = self.archive()
             self.restore(archive)
-        with self.host(answer, "offline", needs_proof):
-            earlier = self.direct(node=GATE)
-            self.reopen(GATE)
+        for entry, later in self.cases(product(ENTRIES, (needs_proof, answer))):
+            with self.subTest(entry=entry, equal=later is answer):
+                with self.host(answer, "offline", later):
+                    earlier = self.attempt(entry, node=GATE)
+                    self.reopen(GATE)
+                    self.implemented(GATE)
+                    self.attempt(entry, node=GATE)
+                with self.older_runtime():
+                    self.restore(archive)
+                with self.host() as host:
+                    check = self.pending("--node", GATE)
+                    self.assertEqual(([], "ready", earlier["model_run"]), (host.nodes, check["status"], check["model_run"]))
+                accepted = self.accept(GATE, check)
+                self.assertEqual(("pass", earlier["model_run"]),
+                                 (accepted["status"], accepted["event"]["payload"]["model_run"]))
+
+    def test_damaged_result_of_an_earlier_version_explains_nothing(self):
+        """The next version gets its first Check. Nothing is repeated, so its report names no file."""
+        with self.host("offline") as host:
             self.implemented(GATE)
             self.direct(node=GATE)
-        with self.older_runtime():
-            self.restore(archive)
-        with self.host() as host:
-            check = self.pending("--node", GATE)
-            self.assertEqual(([], "ready", earlier["model_run"]), (host.nodes, check["status"], check["model_run"]))
-        self.assertEqual("pass", self.accept(GATE, check)["status"])
+            Path(self.pending()["output"]).write_text("{")
+            self.reopen(GATE)
+            check = self.implemented(GATE)
+            self.assertEqual(("ready", [GATE] * 3), (check["status"], host.nodes))
+            self.assertNotIn("reason", check)
 
     def test_gate_waits_for_evidence_until_a_result_supplies_it(self):
         """A submitted result is not offered again. A new one stays ready until it is submitted."""
@@ -986,16 +1041,21 @@ class AddedContext(CheckCase):
 
     def test_equal_answer_to_an_earlier_packet_needs_its_receipt(self):
         """The receipt of the later packet replaced it. A damaged copy costs one request and stops nothing."""
-        with self.host() as host:
+        with self.host():
             self.submit(self.work())
             default, *_, other = self.budgets()
             run = self.pending("--context-bytes", other)["model_run"]
-            kept, = self.receipt(run).parent.glob("*.*.json")
-            for damaged in (False, True):
-                if damaged:
+        for damage in self.cases((None, "text", "folder")):
+            with self.subTest(damage=damage), self.host() as host:
+                kept, = self.receipt(run).parent.glob("*.*.json")
+                if damage == "text":
                     kept.write_text("{")
+                elif damage:  # Reading it fails with an error of the system.
+                    kept.unlink()
+                    kept.mkdir()
                 check = self.pending("--context-bytes", default)
-                self.assertEqual(("ready", 3 if damaged else 2), (check["status"], len(host.sent)))
+                self.assertEqual(("ready", 1 if damage else 0), (check["status"], len(host.sent)))
+                self.assertEqual(bool(damage), kept.name in check.get("reason", ""))
                 self.assertEqual(canonical_sha256(self.packet(default)), check["model_run"]["stage_context_sha256"])
 
     def test_older_result_of_a_gate_names_the_packet_that_was_sent_first(self):
@@ -1022,12 +1082,7 @@ class AddedContext(CheckCase):
             self.submit(self.work())
             run = self.pending()["model_run"]
         path = receipt_path(self.paths, run["binding"], run["output_sha256"]).relative_to(self.t.root)
-        saved = run["context_recovery"]
-        request = saved["request"]
-        requests = (None, {}, 5, "text", [], {**request, "source": ["x"]}, {**request, "key": 5}, {**request, "sha256": None})
-        shapes = (None, {}, 5, "text", ["x"], {"request": request}, {"base_context_sha256": saved["base_context_sha256"]},
-                  *({**saved, "request": other} for other in requests))
-        for refused, shape in self.cases(product((False, True), shapes)):
+        for refused, shape in self.cases(product((False, True), damaged_requests(run["context_recovery"]))):
             with self.subTest(refused=refused, shape=str(shape)[:60]):
                 if refused:
                     with self.host("approval denied"):
@@ -1036,6 +1091,39 @@ class AddedContext(CheckCase):
                 with self.host() as host:
                     self.assertEqual("waiting" if refused else "ready", self.pending()["status"])
                     self.assertEqual([] if refused else [NODE], host.nodes)
+
+    def test_damaged_request_in_a_stop_starts_the_check_again(self):
+        """Each decision sends the packet that the preview shows. No decision is spent on a record nobody can name."""
+        self.refuse()
+        with self.host(wants_context):
+            self.direct(*self.approval(self.pending()))
+        (name, stop), = self.records().items()
+        for shape, entry in self.cases(product(damaged_requests(stop["context_recovery"]), ENTRIES)):
+            with self.subTest(shape=str(shape)[:60], entry=entry), self.host(wants_context) as host:
+                write_json(self.folder / name, {**stop, "context_recovery": shape})
+                for sent, added in ((1, False), (2, True)):
+                    size = self.preflight()["context_bytes"]
+                    self.attempt(entry, *self.approval(self.pending()))
+                    self.assertEqual(sent, len(host.sent))
+                    packet = sections(host.sent[-1][1])
+                    self.assertEqual((added, size), ("resolved_context" in packet, len(encode_context(packet).encode())))
+                self.assertEqual("ready", self.pending()["status"])
+
+    def test_saved_request_counts_only_for_its_packet_and_model(self):
+        """Another packet or model starts from the beginning. The preview shows what the next decision sends."""
+        self.refuse()
+        with self.host(wants_context):
+            self.direct(*self.approval(self.pending()))
+        default, *_, other = self.budgets()
+        cases = ("abcd", default, True), ("ebcd", default, True), ("abcd", other, False), ("abed", default, False)
+        for (roles, budget, added), entry in self.cases(product(cases, ENTRIES)):
+            with self.subTest(roles=roles, budget=budget, entry=entry), self.host() as host:
+                if roles != "abcd":
+                    self.change(roles)
+                size = self.preflight("--context-bytes", budget)["context_bytes"]
+                self.attempt(entry, *self.approval(self.hold()), "--context-bytes", budget)
+                packet, = (sections(prompt) for _, prompt in host.sent)
+                self.assertEqual((added, size), ("resolved_context" in packet, len(encode_context(packet).encode())))
 
     def test_one_decision_covers_one_request_when_context_is_added(self):
         self.refuse()
@@ -1083,6 +1171,159 @@ class AddedContext(CheckCase):
                 self.assertEqual(sent, len(host.sent))
         self.assertEqual(["approval-timeout"], self.hold()["categories"])
         self.assert_blocked()
+
+
+class SharedPacket(CheckCase):
+    """One record is too large for the first packet, so many budgets share that packet. A part of the record can be
+    added later, and with a small budget it takes the place of another record."""
+
+    def prepare(self, plan):
+        plan["evidence"].append({"id": "EV-100", "claim": "detail " * 430, "source": "log " * 150, "confidence": "high",
+                                 "freshness": "Repository observation", "supports": [NODE], "contradicts": []})
+
+    def packet(self, budget, key=None):
+        def build(recovery=None):
+            return routing.runner.active_binding(self.t.root, "audit", NODE, budget, recovery=recovery)[1]
+
+        if key is None:
+            return build()
+        omitted, = (entry for entry in build()["background"] if "value" not in entry)
+        return build({"status": "needs_context", **omitted, "key": key})
+
+    def budgets(self):
+        """The largest that shares the packet, then the largest at which each field takes the place of another record."""
+        most = len(encode_context(self.packet(DEFAULT_CONTEXT_BYTES))) - 1
+        return most, *(len(encode_context(self.packet(most, key))) - 1 for key in ("claim", "source"))
+
+    def walk(self):
+        """A budget that just holds the packet with the claim, and what the owner switches to after it."""
+        _, claim, _ = self.budgets()
+        return claim + 1, claim, claim - 1, claim + 1, claim, claim + 1
+
+    def digest(self, *args):
+        return canonical_sha256(self.packet(*args))
+
+    def digests(self, host):
+        return [canonical_sha256(sections(prompt)) for _, prompt in host.sent]
+
+    def test_first_packet_is_sent_only_once(self):
+        """The packet with the added record differs. Only that one is sent again, and each keeps its own result."""
+        self.implement()
+        walk = self.walk()
+        first, = {self.digest(budget) for budget in walk}
+        full, less, still_less = (self.digest(budget, "claim") for budget in walk[:3])
+        self.assertEqual([2, less], [len({full, less}), still_less])
+        for replies in self.cases(((answer, answer), (needs_proof, answer), (answer, finds_a_defect))):
+            with self.subTest(equal=replies[0] is replies[1]), \
+                    self.host(wants_context, *(asks_for("claim", reply) for reply in replies)) as host:
+                saved, sent = {}, [first]
+                for budget in walk:
+                    packet = full if budget == walk[0] else less
+                    sent += [packet] if packet not in sent else []
+                    check = self.pending("--context-bytes", budget)
+                    run = saved.setdefault(packet, check["model_run"])
+                    self.assertEqual(("ready", run, sent), (check["status"], check["model_run"], self.digests(host)))
+                    self.assertEqual([packet, "first"], [run["stage_context_sha256"],
+                                                         run["context_recovery"]["observation"]["session"]])
+                    self.assertEqual(run["output_sha256"], canonical_sha256(load_json(Path(check["output"]))))
+                verdict = load_json(Path(check["output"]))["result"]
+                self.assertEqual("pass" if verdict == "pass" else "pending", self.accept(NODE, check, verdict)["status"])
+
+    def test_stopped_packet_with_the_record_is_all_that_follows(self):
+        """A worker already answered the first packet. A direct audit has its own instructions, so it starts there."""
+        self.implement()
+        enough, other, *_ = self.walk()
+        first, less = self.digest(other), self.digest(other, "claim")
+        with self.host(wants_context, wants_context):
+            done = self.pending("--context-bytes", enough)["model_run"]
+        follow_up = {"offline": (), "approval request timed out": ("--node", NODE), "approval denied": None}
+        for (stop, flags), entry in self.cases(product(follow_up.items(), ENTRIES)):
+            with self.subTest(stop=stop, entry=entry), self.host(stop) as host:
+                self.pending("--context-bytes", other)
+                self.assertEqual([less], self.digests(host))
+                if stop != "offline":
+                    self.assertEqual("waiting", self.pending("--context-bytes", other)["status"])
+                ready = self.pending("--context-bytes", enough)
+                self.assertEqual(("ready", done, 1), (ready["status"], ready["model_run"], len(host.sent)))
+                if flags is None:
+                    flags = "--node", NODE, *self.approval(self.hold())
+                if entry == "direct":
+                    self.assertEqual(self.preflight("--context-bytes", other)["context_bytes"],
+                                     len(encode_context(self.packet(other)).encode()))
+                    self.direct(*flags[2:], "--context-bytes", other)
+                else:
+                    self.pending(*flags, "--context-bytes", other)
+                self.assertEqual([less, first if entry == "direct" else less], self.digests(host))
+                self.assertEqual("ready", self.pending("--context-bytes", other)["status"])
+                self.assertEqual(2, len(host.sent))
+
+    def test_decision_sends_the_record_under_review(self):
+        """A direct audit asked for another record than the completed Check, and the preview shows that one."""
+        self.implement()
+        enough, other, *_ = self.walk()
+        with self.host(wants_context, wants_context, "approval denied", asks_for("source")):
+            self.pending("--context-bytes", enough)
+            self.direct("--context-bytes", other)
+            self.direct(*self.approval(self.hold()), "--context-bytes", other)
+        for entry in self.cases(ENTRIES):
+            with self.subTest(entry=entry), self.host() as host:
+                self.attempt(entry, *self.approval(self.hold()), "--context-bytes", other)
+                self.assertEqual([self.digest(other, "source")], self.digests(host))
+
+    def test_any_saved_result_names_the_record(self):
+        """One damaged receipt costs the packet that it proved. Only without any other the first one is sent again."""
+        self.implement()
+        enough, other, *_ = self.walk()
+        first, full, less = self.digest(other), self.digest(enough, "claim"), self.digest(other, "claim")
+        with self.host(wants_context, wants_context, asks_for("claim", finds_a_defect)):
+            runs = [self.pending("--context-bytes", budget)["model_run"] for budget in (enough, other)]
+        cases = ((runs[:1], enough, [full]), (runs[1:], other, [less]), (runs, enough, [first, full]),
+                 (runs, other, [first, less]))
+        for damaged, budget, expected in self.cases(cases):
+            with self.subTest(damaged=len(damaged), budget=budget), self.host(*[wants_context] * 2) as host:
+                for run in damaged:
+                    write_json(self.receipt(run), {**run, "context_recovery": {**run["context_recovery"], "request": {}}})
+                self.assertEqual("ready", self.pending("--context-bytes", budget)["status"])
+                self.assertEqual(expected, self.digests(host))
+
+    def test_damaged_earlier_result_costs_only_its_own_packet(self):
+        """The report names the file. The result that took its place still counts."""
+        self.implement()
+        enough, other, *_ = self.walk()
+        with self.host(wants_context, wants_context, asks_for("claim", finds_a_defect)):
+            for budget in (enough, other):
+                later = self.pending("--context-bytes", budget)["model_run"]
+        kept, = self.folder.glob("*.*.json")
+        kept.write_text("{")
+        with self.host(wants_context) as host:
+            check = self.pending("--context-bytes", enough)
+            self.assertEqual(("ready", True), (check["status"], kept.name in check["reason"]))
+            check = self.pending("--context-bytes", other)
+            self.assertEqual(("ready", later), (check["status"], check["model_run"]))
+            self.assertEqual([self.digest(enough, "claim")], self.digests(host))
+
+    def test_result_of_another_packet_stays_when_nothing_is_sent(self):
+        """The result is saved again before its file gets a new one. Without that nothing is sent."""
+        self.implement()
+        most, claim, _ = self.budgets()
+        with self.host(wants_context, wants_context):
+            done = self.pending("--context-bytes", most)
+        keep = Path(done["output"]).stem + "."
+        write = pyramid_files.write_json
+
+        def full(path, data):
+            if path.name.startswith(keep) and path.name != keep + "json":
+                raise OSError("No space left on device")
+            return write(path, data)
+
+        with patch.object(pyramid_model_receipts, "write_json", full), self.host() as host:
+            self.assertIn("No space left", str(self.pending("--context-bytes", claim)))
+            self.assertEqual([], host.sent)
+        with self.host("offline") as host:
+            for budget, status in ((most, "ready"), (claim, "retryable"), (most, "ready")):
+                check = self.pending("--context-bytes", budget)
+                self.assertEqual(status, check["status"])
+            self.assertEqual((1, done["model_run"]), (len(host.sent), check["model_run"]))
 
 
 class OlderRecords(CheckCase):
