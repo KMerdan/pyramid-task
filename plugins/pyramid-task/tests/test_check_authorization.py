@@ -739,6 +739,27 @@ class AddedContext(CheckCase):
         _, packet = routing.runner.active_binding(self.t.root, "audit", NODE, 49152)
         self.assertEqual(canonical_sha256(packet), check["model_run"]["stage_context_sha256"])
 
+    def test_damaged_record_of_added_context_is_checked_again(self):
+        """Valid JSON can still be damaged. Then nobody can tell which packet the result answered."""
+        with self.host(wants_context):
+            self.submit(self.work())
+            run = self.pending()["model_run"]
+        path = receipt_path(self.paths, run["binding"], run["output_sha256"]).relative_to(self.t.root)
+        saved = run["context_recovery"]
+        request = saved["request"]
+        requests = (None, {}, 5, "text", [], {**request, "source": ["x"]}, {**request, "key": 5}, {**request, "sha256": None})
+        shapes = (None, {}, 5, "text", ["x"], {"request": request}, {"base_context_sha256": saved["base_context_sha256"]},
+                  *({**saved, "request": other} for other in requests))
+        for refused, shape in self.cases(product((False, True), shapes)):
+            with self.subTest(refused=refused, shape=str(shape)[:60]):
+                if refused:
+                    with self.host("approval denied"):
+                        self.direct()
+                write_json(self.t.root / path, {**run, "context_recovery": shape})
+                with self.host() as host:
+                    self.assertEqual("waiting" if refused else "ready", self.pending()["status"])
+                    self.assertEqual([] if refused else [NODE], host.nodes)
+
     def test_one_decision_covers_one_request_when_context_is_added(self):
         self.refuse()
         for entry in self.cases(ENTRIES):
@@ -885,6 +906,48 @@ class OlderRecords(CheckCase):
                     self.pending()
                 self.assertGreater(ledgers.call_count, 0)
                 self.assert_blocked()
+
+    def unexplained_refusal(self):
+        """A 5.3 refusal that neither the ledger nor the only archive explains. Return the folder of the archive."""
+        self.refuse()
+        self.as_older_record().rename(self.folder / ("0" * 64 + ".hold.json"))
+        self.restore(self.archive())
+        self.lose_owners("lost")
+        return next(self.paths["archives"].iterdir())
+
+    def test_unreadable_archive_is_examined_only_where_it_can_be_repaired(self):
+        """Every command looks at it again. The rest of an archive can be large and explains no stop."""
+        archive = self.unexplained_refusal()
+        ledger = archive / ".pyramid"
+        (ledger / "state.json").write_text("{")
+        self.pending()
+        seen, stat = set(), Path.stat
+        with patch.object(pyramid_check_legacy, "recorded", wraps=pyramid_check_legacy.recorded) as read, \
+                patch.object(Path, "stat", lambda path, **flags: seen.add(path.name) or stat(path, **flags)):
+            (archive / "extra").mkdir()
+            (archive / "extra/report.txt").write_text("large")
+            self.assertEqual("waiting", self.pending()["status"])
+            self.assertEqual(0, read.call_count)
+            self.assertNotIn("report.txt", seen)
+            files = [ledger / f"{name}.json" for name in ("plan", "state", "project", "baseline", "assurance")]
+            for path in (*files, min((ledger / "events").iterdir())):
+                with self.subTest(changed=path.name):
+                    read.reset_mock()
+                    with path.open("a") as file:
+                        file.write("\n")
+                    self.pending()
+                    self.assertGreater(read.call_count, 0)
+
+    def test_archive_whose_events_cannot_be_listed_is_read_again(self):
+        """`Path.glob` finds nothing in such a folder. The archive is unreadable, not empty."""
+        events = self.unexplained_refusal() / ".pyramid/events"
+        self.addCleanup(events.chmod, 0o700)
+        events.chmod(0o300)
+        self.pending()
+        events.chmod(0o700)
+        with patch.object(pyramid_check_legacy, "recorded", wraps=pyramid_check_legacy.recorded) as read:
+            self.pending()
+            self.assertGreater(read.call_count, 0)
 
     def test_older_denial_survives_an_unrelated_replan(self):
         self.refuse()
@@ -1054,7 +1117,13 @@ class OlderRecords(CheckCase):
             self.replan(OUTCOME)
             self.pending()
 
-        changes = {"none": self.pending, "5.3 replan": older_replan, "replan": replan,
+        def rework_below():
+            self.reopen("TASK-201")
+            with self.host() as host:
+                self.accept("TASK-201", self.implemented("TASK-201"))
+                self.assertEqual(["TASK-201"], host.nodes)
+
+        changes = {"none": self.pending, "5.3 replan": older_replan, "replan": replan, "work below": rework_below,
                    "restore": lambda: self.restore(first), "model change": self.move}
         for name, how in self.cases(product(changes, ("kept", "lost", "damaged"))):
             with self.subTest(change=name, owners=how):
