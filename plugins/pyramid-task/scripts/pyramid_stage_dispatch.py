@@ -9,7 +9,7 @@ from pyramid_disclosure import compare_decision, describe, draft_context, draft_
 from pyramid_activity import record_stage
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_review import check_proof_bundle, check_size, focused_review
-from pyramid_files import load_json, project_lock, write_json
+from pyramid_files import load_json, parse_json, project_lock, write_json
 from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
@@ -143,7 +143,7 @@ def read_artifact(text):
         lines = body.splitlines()
         if len(lines) >= 3 and lines[0] in ("```", "```json") and lines[-1] == "```":
             body = "\n".join(lines[1:-1])
-        artifact = json.loads(body)
+        artifact = parse_json(body)
     except (ValueError, TypeError) as exc:
         raise PyramidError("Worker output was not a JSON object; retry with precise output instructions") from exc
     if not isinstance(artifact, dict):

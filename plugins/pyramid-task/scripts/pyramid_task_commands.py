@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
+from pyramid_check_holds import audited
 from pyramid_diagnosis import pending_reason
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
@@ -591,7 +592,8 @@ def audit_node(
         model_run = {}
         if "model_policy" in plan:
             guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
-            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
+            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard,
+                                     canonical_sha256(audited(state, frontier, nid)))
         submitted_checks = evidence.get("checks")
         if result_value == "pass":
             evidence = _normalize_proofs(paths, plan, state, nid, evidence)

@@ -70,10 +70,10 @@ def save_notes(paths, receipt, peers):
         write_json(path, receipt)
 
 
-def saved_notes(paths, binding):
+def saved_notes(paths, binding, required=False):
     """The outputs whose notes count for this binding, each with the digest of its notes."""
     path = notes_path(paths, binding)
-    if not present(path):
+    if not required and not present(path):
         return {}
     saved = load_json(path)
     if saved.get("schema") != "pyramid-note-set-v1":
@@ -121,11 +121,11 @@ def helper_path(paths, output):
     return paths["meta"] / "model-runs" / "helpers" / (canonical_sha256(str(output)) + ".json")
 
 
-def current_worker_notes(paths, plan, nid, guard, state, *, report=False):
+def current_worker_notes(paths, plan, nid, guard, state, *, proven=None):
     """Only verified, same-scope intermediate findings can cross a worker boundary.
 
-    A worker must not start without one, so a finding that cannot be read is an error.
-    A `report` names it and still lists the others.
+    A worker must not start without one, so a finding that cannot be read is an error. A report names the file
+    and lists everything else. It passes what the receipts have `proven`: by binding, the same as `saved_notes`.
     """
     node = next((n for n in plan["nodes"] if n["id"] == nid), None)
     notes = []
@@ -135,16 +135,19 @@ def current_worker_notes(paths, plan, nid, guard, state, *, report=False):
         try:
             yield
         except (PyramidError, OSError) as exc:
-            if not report:
+            if proven is None:
                 raise
             notes.append({**source, "unreadable": str(exc)})
 
     for operation in (("advise", "review", "work") if node else ("advise", "review")):
         binding = run_binding(plan, operation, node, guard, state=state)
+        outputs = (proven or {}).get(canonical_sha256(binding), {})
         with reported(operation=operation):
-            for digest, notes_sha256 in saved_notes(paths, binding).items():
-                with reported(operation=operation, output_sha256=digest):
-                    notes.append(read_notes(paths, binding, digest, notes_sha256))
+            # Only this index tells which of them a later answer settled.
+            outputs = saved_notes(paths, binding, required=bool(outputs))
+        for digest, notes_sha256 in outputs.items():
+            with reported(operation=operation, output_sha256=digest):
+                notes.append(read_notes(paths, binding, digest, notes_sha256))
     return notes
 
 
@@ -179,7 +182,7 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
     return record
 
 
-def verified_run(paths, plan, operation, output, node=None, guard=None):
+def verified_run(paths, plan, operation, output, node=None, guard=None, audited=None):
     if (operation in ("plan", "work", "audit", "expand", "replan") and isinstance(output, dict)
             and output.get("schema") == "pyramid-draft-v1"):
         raise PyramidError("Draft output cannot be submitted. Obtain a full-context result.")
@@ -199,6 +202,10 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
     if (record.get("schema") != "pyramid-model-run-v1" or record.get("binding") != binding
             or record.get("output_sha256") != digest):
         raise PyramidError("Model run receipt does not match the selected model and output")
+    # The guard of a gate, outcome or intent covers only the work below it. A receipt of 5.3 names no version.
+    if audited and record.get("audited_sha256", audited) != audited:
+        raise PyramidError(f"{node['id']} has changed since this Check was sent, for example by a rework or another "
+                           "verdict. Run models run --operation audit with the current packet.")
     if operation in ("plan", "replan", "expand") and plan["model_policy"].get("lean"):
         report = record.get("lean")
         if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):

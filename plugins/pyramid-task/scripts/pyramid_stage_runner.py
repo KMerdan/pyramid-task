@@ -107,14 +107,14 @@ def publish_check(paths, check, candidate, output, scan):
         raise UnpublishedCheck(f"Check ran but its candidate could not be saved: {exc}") from exc
 
 
-def ready_check(paths, plan, binding, output):
-    """A saved candidate counts only with the receipt of the current binding."""
+def ready_check(paths, plan, binding, output, version):
+    """A saved candidate counts only with the receipt of the current binding and version."""
     if not output.exists():
         return None
     node = next(node for node in plan["nodes"] if node["id"] == binding["node"])
     try:
         return {"status": "ready", "output": str(output),
-                **verified_run(paths, plan, "audit", load_json(output), node, binding["guard"])}
+                **verified_run(paths, plan, "audit", load_json(output), node, binding["guard"], version)}
     except PyramidError:
         return None
 
@@ -152,7 +152,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                         "blockers": [*blockers, *(stop.notes if stop else ())]}
 
             # A completed candidate needs no other request, even if a later one stopped.
-            ready = None if retry_denied else ready_check(paths, plan, check.binding, check.candidate)
+            ready = None if retry_denied else ready_check(paths, plan, check.binding, check.candidate, check.version)
             if ready:
                 return {**ready, **beside(stop)}
             # A diagnosed obligation needs an explicit, evidence-bearing Check
@@ -169,7 +169,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             if memory["audit_blockers"]:
                 return waiting(memory["audit_blockers"])
             automatic = check.candidate.with_name(canonical_sha256([binding, memory]) + ".json")
-            ready = None if retry_denied else ready_check(paths, plan, binding, automatic)
+            ready = None if retry_denied else ready_check(paths, plan, binding, automatic, check.version)
             if ready and current_packet(paths["root"], ready["model_run"], binding, memory, budget):
                 return {**ready, **beside(stop)}
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.

@@ -60,6 +60,8 @@ Inspect a stopped Check with `models pending-checks --host HOST --project ROOT -
 
 An authorized result answers that request and stays ready until submitted. It does not withdraw the refusal. When a model change, restore, replan or another change to the task or the work it covers retires the candidate, the next send needs another decision.
 
+`audit` accepts a result only while its node is as it was when the Check was sent. After a rework or an accepted verdict, run a new Check. Do the same when failed or reopened work elsewhere has marked the node at risk. When several results of one node are ready, read all of them before submitting one, because that retires the others. A 5.3.0 receipt of a gate, outcome or intent does not record that state, so its result is accepted while the work below the node is unchanged.
+
 ## Stage memory
 
 Preview the automatic handoff with `models context --project ROOT --host HOST --operation OP --node ID --json`. Omit the node for an intent-wide operation. Use the same policy and arguments as the intended run. Preview reads the project without calling a model. A run records the SHA-256 of the context it delivered and checks its freshness again before issuing a receipt.
@@ -99,8 +101,8 @@ A replan preserves the four selections. Use `models reselect` only when the owne
 | Entry | Meaning |
 |---|---|
 | `operation` is `advise`, `review` or `work` | The `notes` that the next worker would receive in `worker_notes`. A finding about the whole intent has the node `null`. |
-| `operation` is `audit` | The `notes` and `failed_checks` of a completed Check that was never submitted, for a task, gate, outcome or intent. It answers the current version of its node. An earlier result stays in the list when a later Check replaces its file. |
-| `unreadable` | Names a file or folder that cannot be read or trusted. The node is `null` when nobody can tell it. The entry does not block the change and hides no other finding. Inspect the file first, because it can contain one. |
+| `operation` is `audit` | The `notes` and `failed_checks` of a completed Check that can still be submitted, for a task, gate, outcome or intent. It stays in the list when a later Check replaces its file, until its node is reworked or another result of the node is submitted. |
+| `unreadable` | Names a file or folder that is missing or that cannot be read or trusted. The node is `null` when nobody can tell it. The entry does not block the change and hides no other finding. A file that still exists can contain one, so inspect it first. When it is an index in `notes`, the list also contains findings that a later answer settled, because only the index tells them apart. |
 
 A 5.3.0 receipt does not tell which version of a gate, outcome or intent the Check answered. Its findings stay in the list until that result is submitted. The preview fails when the names of the saved results or stops cannot be listed.
 

@@ -21,7 +21,7 @@ def open_findings(paths, plan, state):
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     receipts, damaged = saved_receipts(paths["meta"] / "model-runs")
     submitted = submitted_receipts(paths)
-    found = [*worker_notes(paths, plan, state, baseline, assurance),
+    found = [*worker_notes(paths, plan, state, baseline, assurance, receipts),
              *unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submitted)]
     # The ledger keeps what a submitted result said. Every other damaged receipt can hide a finding.
     reported = " ".join(entry.get("unreadable", "") for entry in found)
@@ -62,22 +62,27 @@ def submitted_receipts(paths):
     return {receipt_name(run): run for run in runs}
 
 
-def worker_notes(paths, plan, state, baseline, assurance):
+def worker_notes(paths, plan, state, baseline, assurance, receipts):
     """What the next advise, review or work request for each node would receive."""
-    folder = paths["meta"] / "model-runs" / "notes"
+    folder, closed, proven = paths["meta"] / "model-runs" / "notes", False, {}
+    for record in receipts.values():
+        if record.get("continuation_notes"):
+            outputs = proven.setdefault(canonical_sha256(record["binding"]), {})
+            outputs[record["output_sha256"]] = canonical_sha256(record["continuation_notes"])
     try:
         os.stat(os.path.join(folder, "."))
     except FileNotFoundError:
-        return
+        pass  # Each index that a receipt needs gets an entry of its own.
     except OSError as exc:
         # Nothing in it can be opened. Say so once, not for every node and operation.
+        closed = True
         yield {"node": None, "unreadable": f"Cannot open {folder}: {exc.strerror}"}
-        return
     for nid in (None, *(node["id"] for node in plan["nodes"])):
         guard = (task_mutation_guard(plan, state, nid, baseline, assurance) if nid
                  else context_identity(plan, state)["id"])
-        for entry in visible_notes(paths, plan, state, nid, guard, baseline, assurance, report=True):
-            yield {"node": nid, **entry}
+        for entry in visible_notes(paths, plan, state, nid, guard, baseline, assurance, proven=proven):
+            if not closed or "output_sha256" in entry:
+                yield {"node": nid, **entry}
 
 
 def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submitted):

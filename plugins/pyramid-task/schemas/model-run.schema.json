@@ -241,7 +241,7 @@
       "pattern": "^[a-f0-9]{64}$"
     },
     "audited_sha256": {
-      "description": "State and implementation of the audited node when its Check was sent. The guard of a gate, outcome or intent covers only the work below it.",
+      "description": "State and implementation of the audited node when its Check was sent. The guard of a gate, outcome or intent covers only the work below it, so `audit` compares this value too.",
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
     },

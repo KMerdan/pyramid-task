@@ -40,9 +40,18 @@ def parse_time(value: str | None, *, clock=datetime) -> datetime | None:
         return None
 
 
+def parse_json(text: str) -> Any:
+    """Refuse half a character. JSON can contain one, but no saved file and no digest can."""
+    data = json.loads(text)
+    if "\\ud" in text or "\\uD" in text:  # An escape can name it.
+        text = json.dumps(data, ensure_ascii=False)
+    text.encode("utf-8")
+    return data
+
+
 def load_json(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = parse_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise PyramidError(f"Missing file: {path}") from exc
     except (ValueError, RecursionError) as exc:  # Also invalid UTF-8 and numbers beyond the digit limit.
