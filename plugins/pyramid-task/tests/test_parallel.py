@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import itertools
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -459,6 +460,90 @@ class ParallelRuntimeTests(unittest.TestCase):
             self.assertIn(f"write-scope-overlap:{a}<->{b}", batch["conflicts"][0]["reasons"])
             self.assertIsNone(status["suggested_batch"])
             self.assertEqual(before, self.canonical_snapshot())
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(PLUGIN_ROOT / "scripts" / "pyramid.py"), *args,
+             "--project", str(self.root), "--json"],
+            env=dict(os.environ, PYRAMID_USAGE="off", PYTHONDONTWRITEBYTECODE="1"),
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def scope_amendment(
+        self, path: str, *, scope: tuple[str, ...] = ("tests/test_*.py",), claim_owner: bool = True,
+    ) -> Path:
+        plan_path = self.root.parent / "parallel-plan.json"
+        plan = load_json(plan_path)
+        owner = next(node for node in plan["nodes"] if node["id"] == "CONTRACT-102")
+        owner["agent"]["allowed_write_scope"] = list(scope)
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        self.root = Path(tempfile.mkdtemp(prefix="amend-", dir=self.temp.name))
+        created = self.cli("create", "--plan", str(plan_path), "--actor", "planner", "--mode", "greenfield")
+        self.assertEqual(0, created.returncode, created.stderr)
+        file = self.root / path
+        file.parent.mkdir()
+        file.write_text("{}", encoding="utf-8")
+        taken = self.cli("take", "--node", "RESEARCH-101", "--actor", "researcher")
+        self.assertEqual(0, taken.returncode, taken.stdout + taken.stderr)
+        if claim_owner:
+            self.claim_other_owner()
+        proposal = self.root.parent / "amendment.json"
+        proposal.write_text(json.dumps({
+            "schema": "pyramid-amendment-v1",
+            "task": "RESEARCH-101",
+            "reason": "Include an existing file discovered during the task.",
+            "boundary_review": "The task's outcome, acceptance and authority are unchanged.",
+            "add_write_paths": [path],
+            "add_context_paths": [],
+        }), encoding="utf-8")
+        return proposal
+
+    def claim_other_owner(self) -> None:
+        taken = self.cli("take", "--node", "CONTRACT-102", "--actor", "contractor")
+        self.assertEqual(0, taken.returncode, taken.stdout + taken.stderr)
+
+    def test_cli_amend_allows_exact_file_outside_active_wildcard(self) -> None:
+        path = "tests/test_data.json"
+        proposal = self.scope_amendment(path)
+        before = self.canonical_snapshot()
+        command = ("amend", "--actor", "researcher", "--proposal", str(proposal))
+        preview = self.cli(*command, "--preview")
+        self.assertEqual(0, preview.returncode, preview.stdout + preview.stderr)
+        amended = json.loads(preview.stdout)
+        self.assertEqual([path], amended["additions"]["allowed_write_scope"])
+        self.assertEqual(before, self.canonical_snapshot())
+        applied = self.cli(*command, "--apply", "--expected-amendment", amended["amendment_id"])
+        self.assertEqual(0, applied.returncode, applied.stdout + applied.stderr)
+        plan = load_json(self.root / ".pyramid" / "plan.json")
+        research = next(node for node in plan["nodes"] if node["id"] == "RESEARCH-101")
+        self.assertIn(path, research["agent"]["allowed_write_scope"])
+
+    def test_cli_amend_refuses_exact_file_matching_active_wildcard(self) -> None:
+        proposal = self.scope_amendment("tests/test_data.py", claim_owner=False)
+        command = ("amend", "--actor", "researcher", "--proposal", str(proposal))
+        preview = self.cli(*command, "--preview")
+        self.assertEqual(0, preview.returncode, preview.stdout + preview.stderr)
+        token = json.loads(preview.stdout)["amendment_id"]
+        self.claim_other_owner()
+        before = self.canonical_snapshot()
+        for mode in (("--preview",), ("--apply", "--expected-amendment", token)):
+            with self.subTest(mode=mode[0]):
+                result = self.cli(*command, *mode)
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("Amendment conflicts with active task CONTRACT-102",
+                              json.loads(result.stdout)["error"])
+                self.assertEqual(before, self.canonical_snapshot())
+
+    def test_cli_amend_refuses_writes_when_active_scope_is_broad_external_or_unknown(self) -> None:
+        for scope in (("**",), ("../outside/**",), ()):
+            with self.subTest(scope=scope):
+                proposal = self.scope_amendment("tests/test_data.json", scope=scope)
+                before = self.canonical_snapshot()
+                result = self.cli("amend", "--actor", "researcher", "--proposal", str(proposal), "--preview")
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("Amendment conflicts with active task CONTRACT-102",
+                              json.loads(result.stdout)["error"])
+                self.assertEqual(before, self.canonical_snapshot())
 
     def test_parallel_task_guards_survive_unrelated_claims(self) -> None:
         result = inspect_project(self.root, parallel_ready=True, max_agents=3)
