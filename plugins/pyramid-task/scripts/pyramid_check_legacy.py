@@ -10,7 +10,6 @@ from itertools import product
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_paths
 from pyramid_model_receipts import run_binding
-from pyramid_project_queries import list_archives
 from pyramid_state import audit_mutation_guard, canonical_sha256, lifecycle_state
 from pyramid_storage import implementation_frontier, implementation_record, load_assurance_bundle
 
@@ -18,19 +17,18 @@ from pyramid_storage import implementation_frontier, implementation_record, load
 UNREADABLE = (PyramidError, OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
-def implementations(paths):
-    """Yield (plan ID, node, event ID, possible 5.3 names) from every ledger on disk.
+def archives(paths):
+    return {manifest.parent.name for manifest in paths["archives"].glob("*/manifest.json")}
 
-    An unreadable ledger explains nothing. Its stops stay unexplained.
+
+def implementations(paths):
+    """Yield every ledger on disk: its archive, and the (plan ID, node, event ID, possible 5.3 names) in it.
+
+    The current ledger has no archive. An unreadable one is left out, so its stops stay unexplained.
     """
-    ledgers = [paths]
-    try:
-        ledgers += [project_paths(entry["path"]) for entry in list_archives(paths["root"])]
-    except UNREADABLE:
-        pass
-    for ledger in ledgers:
+    for archive in (None, *sorted(archives(paths))):
         try:
-            yield from recorded(ledger)
+            yield archive, list(recorded(project_paths(paths["archives"] / archive) if archive else paths))
         except UNREADABLE:
             continue
 
@@ -58,6 +56,9 @@ def recorded(paths):
                                          nid, baseline, assurance, latest)
             yield canonical_sha256(run_binding(plan, "audit", nodes[nid], guard))
 
+    for nid in nodes:
+        # An outcome keeps one stop for the plan. 5.3 never saved any for it.
+        yield plan["plan_id"], nid, None, set()
     for event in events:
         if event["type"] == "task.implemented" and event["node"] in nodes:
             yield plan["plan_id"], event["node"], event["id"], set(names(event))

@@ -45,7 +45,7 @@ def load_json(path: Path) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise PyramidError(f"Missing file: {path}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise PyramidError(f"Invalid JSON in {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise PyramidError(f"Expected a JSON object in {path}")

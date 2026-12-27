@@ -48,11 +48,11 @@ A direct audit and an automatic Check share a local record for the same implemen
 
 - After a refusal (`denied: true`), review the current recipient and payload with the owner.
 - If the outcome is `unconfirmed`, check whether the host already ran the request and fix any write error.
-- After a `context-request`, review the requested record and preview the next packet with `models preflight --operation audit`.
+- After a `context-request`, review the requested record and preview the next packet with `models preflight --operation audit`. If the error then says that one context retry is available, the worker asked for a second record. Another approval alone sends the same packet. Add the missing evidence to the `--input` of the next authorized direct audit.
 - In each case above follow the [one-time retry procedure](model-routing.md#automatic-check-after-implementation) with the current `hold_sha256` and a new approval reference. An authorization covers one attempt, even if nothing was sent.
 - After an approval timeout without a refusal, verify the earlier outcome and authority before requesting a targeted `models pending-checks --host HOST --project ROOT --node NODE`.
 - For missing proof without a refusal, gather fresh evidence and prepare an authorized `models run --operation audit`.
 - If an audit completed but could not write `--output`, use the saved candidate named in the error. Do not send it again.
-- If a message names a damaged record or one that no local history explains, inspect that file in `.pyramid/model-runs/checks` with the owner. Do not delete it to release a Check.
+- If a message names a damaged record or one that no local history explains, inspect that file in `.pyramid/model-runs/checks` with the owner. Treat it as a refusal and decide with the reported `hold_sha256`. Do not delete it to release a Check.
 
 Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.

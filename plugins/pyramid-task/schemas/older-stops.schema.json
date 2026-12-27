@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Which implementations the Check stops saved by 5.3 concern",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "archives", "stops"],
+  "properties": {
+    "schema": {"const": "pyramid-older-stops-v1"},
+    "archives": {
+      "description": "Local archives that were searched. Another archive can explain more.",
+      "type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}
+    },
+    "stops": {
+      "description": "File name to its stops, each with the holds that it belongs to. A stop is identified by the name, time and size of its file. One without a hold concerns every earlier implementation.",
+      "type": "object", "propertyNames": {"pattern": "\\.hold\\.json$"},
+      "additionalProperties": {
+        "type": "object", "propertyNames": {"pattern": "^[a-f0-9]{32}$"},
+        "additionalProperties": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-f0-9]{64}\\.hold\\.json$"}
+        }
+      }
+    }
+  }
+}

@@ -235,7 +235,8 @@ def run(args):
         if args.action == "pending-checks":
             checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host,
                                     retry_denied=args.retry_denied, approval_reference=args.approval_reference)
-            return {"stage_checks": checks}, int(any("interruption" in c or c["status"] == "retryable" for c in checks))
+            return {"stage_checks": checks}, int(any(c["status"] != "ready" and (
+                "interruption" in c or c["status"] == "retryable") for c in checks))
         if args.action == "context":
             return prepare_context(args, paths)[1], 0
         preview = args.action == "preflight"

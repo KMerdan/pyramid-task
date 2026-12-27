@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from pyramid_errors import PyramidError
 from pyramid_files import _file_sha256, load_json
-from pyramid_local import durable, sync_dir
+from pyramid_local import durable, sync_dir, sync_if_supported
 from pyramid_model_receipts import policy_marker
 from pyramid_resources import finish_reselection, prepare_reselection
 
@@ -35,7 +35,7 @@ def _replace(path, text, staging):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(staging, path)
-    sync_dir(path.parent)
+    sync_if_supported(path.parent)
 
 
 def _restore(path, original, staging):
@@ -49,7 +49,7 @@ def _restore(path, original, staging):
 
 def _discard(path):
     path.unlink()
-    sync_dir(path.parent)
+    sync_if_supported(path.parent)
 
 
 def recover_locked(paths):
@@ -86,7 +86,7 @@ def recover_locked(paths):
                  and record["previous_event_id"] == head["event"]["id"]
                  and record["graph_version"] == head["context"]["graph_version"] + 1)
         event.unlink()
-        sync_dir(event.parent)
+        sync_if_supported(event.parent)
     _restore(paths["state"], undo["state"], staging)
     _restore(marker, undo["marker"], staging)
     _restore(paths["plan"], undo["plan"], staging)
@@ -110,7 +110,8 @@ def publication(paths, plan_id, event_id):
     undo = dict(schema=SCHEMA, event_id=event_id, head_sha256=_file_sha256(paths["head"]),
                 plan=_read(paths["plan"]), state=_read(paths["state"]), marker=_read(marker), staging=staging.name)
     undo["resources"] = prepare_reselection(paths)
-    durable(journal, {**undo, "sha256": _digest(undo)})
+    # Resource claims always need a folder that can be synced. Find out before anything changes.
+    durable(journal, {**undo, "sha256": _digest(undo)}, sync=sync_dir if undo["resources"] else sync_if_supported)
     status = {}
 
     def write(path, data):
