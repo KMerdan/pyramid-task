@@ -12,7 +12,10 @@ from pyramid_files import project_lock, project_paths
 from pyramid_model_policy import policy_errors
 from pyramid_reselect_transaction import publication
 from pyramid_model_receipts import policy_marker
-from pyramid_state import canonical_sha256, check_expected_version, context_identity, require_active
+from pyramid_stage_context import visible_notes
+from pyramid_state import (canonical_sha256, check_expected_version, context_identity, require_active,
+                           task_mutation_guard)
+from pyramid_storage import load_assurance_bundle
 
 EVENT_TYPE = "plan.models-reselected"
 # The verification strategy was confirmed for the intent, not for a host.
@@ -51,6 +54,26 @@ def orphaned(plan, state):
     }
 
 
+def dropped_notes(paths, plan, state):
+    """Open findings by node, as the next worker would receive them. No node means the whole intent.
+
+    They stay with the outgoing selections, so the owner sees them before approving.
+    """
+    if not (paths["meta"] / "model-runs" / "notes").is_dir():
+        return []
+    _, baseline, assurance = load_assurance_bundle(paths, plan)
+    dropped = []
+    for nid in (None, *sorted(node["id"] for node in plan["nodes"])):
+        guard = (task_mutation_guard(plan, state, nid, baseline, assurance) if nid
+                 else context_identity(plan, state)["id"])
+        try:
+            notes = visible_notes(paths, plan, state, nid, guard, baseline, assurance)
+        except (PyramidError, OSError) as exc:
+            notes = [{"unreadable": str(exc)}]
+        dropped += ({"node": nid, **entry} for entry in notes)
+    return dropped
+
+
 def review(paths, plan, state, policy, catalog_sha256, actor, reason):
     effects = orphaned(plan, state)
     holds = pending_holds(paths, plan, state, effects["awaiting_check"])
@@ -66,6 +89,7 @@ def review(paths, plan, state, policy, catalog_sha256, actor, reason):
         "reason": reason,
         "orphaned": effects,
         "holds": holds,
+        "dropped_notes": dropped_notes(paths, plan, state),
     }
     return {"status": "preview", **preview, "preview_sha256": canonical_sha256(preview)}
 

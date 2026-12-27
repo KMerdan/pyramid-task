@@ -227,6 +227,44 @@ class Workflows(WorkflowCase):
             self.cli(*args)
         self.assertEqual(after, self.ledger())
 
+    def test_preview_lists_every_open_finding_that_the_change_drops(self):
+        """The owner decides with the findings in view. None of them reaches the new models."""
+        def report(operation, node, *notes):
+            self.t.worker({"continuation_notes": notes}, operation, node)
+
+        def listed(preview):
+            return [(entry["node"], entry["operation"], entry["notes"]) for entry in preview["dropped_notes"]]
+
+        self.assertEqual([], listed(self.cli(*self.args())))
+        report("advise", NODE, "The legacy format breaks", "Is version 2 still in use?")
+        self.cli("take", "--node", NODE, "--actor", "worker")  # A claim keeps the advice from before it.
+        report("review", SIBLING, "Two contracts disagree")
+        report("advise", "TASK-201", "Settled by the next answer")
+        report("advise", "TASK-201")
+        report("advise", None, "The goal needs a date")
+        preview = self.cli(*self.args())
+        self.assertEqual([(None, "advise", ["The goal needs a date"]),
+                          (SIBLING, "review", ["Two contracts disagree"]),
+                          (NODE, "advise", ["The legacy format breaks", "Is version 2 still in use?"])], listed(preview))
+        report("review", NODE, "It also loses dates")
+        with self.assertRaisesRegex(PyramidError, "Review changes again"):
+            self.cli(*self.args(preview=preview))
+        self.change()
+        for node in (NODE, SIBLING, None):
+            self.assertEqual([], self.t.context("review", node)["worker_notes"])
+        self.assertEqual([], listed(self.cli(*self.args("abcd"))))
+
+    def test_unreadable_finding_is_reported_and_does_not_block_the_change(self):
+        self.t.worker({"continuation_notes": ["damaged later"]}, "advise", NODE)
+        damaged, = (self.paths["meta"] / "model-runs/notes").iterdir()
+        damaged.write_text("{")
+        self.t.worker({"continuation_notes": ["intact"]}, "advise", SIBLING)
+        intact, unreadable = self.cli(*self.args())["dropped_notes"]
+        self.assertEqual((SIBLING, ["intact"]), (intact["node"], intact["notes"]))
+        self.assertEqual(NODE, unreadable["node"])
+        self.assertIn(damaged.name, unreadable["unreadable"])
+        self.assertEqual("applied", self.change()["status"])
+
     def test_denial_after_preview_invalidates_approval(self):
         with patch.object(routing.runner, "run_worker", side_effect=PyramidError("offline")):
             self.submit(self.work())
