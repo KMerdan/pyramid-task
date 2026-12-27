@@ -159,6 +159,6 @@ def _validate_audit_result(result: dict[str, Any], nid: str, expected_result: st
             for field in ("impact_ids", "inspection_ids", "finding_ids", "limitations"):
                 if not _is_string_list(assertion.get(field)):
                     errors.append(f"audit assurance.{field} must be a string array")
-            if assertion.get("scope_review") not in {"complete", "incomplete"}:
+            if assertion.get("scope_review") not in ("complete", "incomplete"):
                 errors.append("audit assurance.scope_review must be complete or incomplete")
     return errors

@@ -6,6 +6,7 @@ cannot be read gets an entry of its own and hides nothing else.
 import os
 import re
 
+from pyramid_audit_rules import refusal
 from pyramid_check_holds import audit_binding, locate
 from pyramid_check_legacy import Ledger
 from pyramid_errors import PyramidError
@@ -31,8 +32,8 @@ def open_findings(paths, plan, state):
     reported = " ".join(entry.get("unreadable", "") for entry in found)
     found += ({"node": None, "unreadable": problem} for name, problem in damaged.items()
               if name not in submitted and name not in reported)
-    return sorted(found, key=lambda entry: [entry.get(key) or ""
-                                            for key in ("node", "operation", "output_sha256", "unreadable")])
+    return sorted(found, key=lambda entry: [entry.get(key) or "" for key in ("node", "operation", "output_sha256")]
+                  + [entry.get("refused", {}).get("output_sha256", ""), entry.get("unreadable", "")])
 
 
 def saved_records(folder, names=DIGEST):
@@ -92,9 +93,9 @@ def worker_notes(paths, plan, state, baseline, assurance, receipts):
 def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submitted):
     """The notes and failed checks of every verified Check result that answers its node as it is now.
 
-    `audit` accepts no others. It can still refuse one for what it says, but its findings retire all the same.
-    The receipt keeps them when a later Check replaces the result file. A receipt of 5.3 has no failed checks,
-    and its version must be proven.
+    `audit` accepts no others. `refused` tells why it would not accept this one either, but its findings retire all
+    the same. The receipt keeps them when the result file is gone. A receipt of 5.3 has no failed checks, and its
+    version must be proven.
     """
     frontier, ledger = implementation_frontier(paths), Ledger(paths, plan, state)
     checks = {node["id"]: locate(paths, audit_binding(plan, state, node["id"], baseline, assurance, frontier), plan=plan,
@@ -103,7 +104,7 @@ def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submit
     saved, damaged = saved_records(folder, RESULT)
     candidates = {check.candidate.stem: nid for nid, check in checks.items()}
     for name, problem in damaged.items():
-        yield {"node": candidates.get(name), "operation": "audit", "unreadable": problem}
+        yield {"node": candidates.get(name.partition(".")[0]), "operation": "audit", "unreadable": problem}
     results, proven = {}, {record["output_sha256"] for record in (*receipts.values(), *submitted.values())}
     for name, result in saved.items():
         digest, target = canonical_sha256(result), str(result.get("target"))
@@ -131,5 +132,8 @@ def unsubmitted_checks(paths, plan, state, baseline, assurance, receipts, submit
         failed = failed_checks(result) if result else record.get("failed_checks")
         if failed is None:
             entry["unreadable"] = "Its result file is not available, so its failed checks are unknown"
+        problem = result and refusal(paths, plan, state, nid, result)
+        if problem:
+            entry["refused"] = {"output_sha256": entry.pop("output_sha256"), "reason": problem}
         if notes or failed or failed is None:
             yield {**entry, "notes": notes, **({"failed_checks": failed} if failed else {})}

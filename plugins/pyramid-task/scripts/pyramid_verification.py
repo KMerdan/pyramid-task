@@ -519,7 +519,7 @@ def validate_run(root: Path, plan: dict, spec: dict, run: dict, bindings: dict |
     if not isinstance(run, dict) or set(run) - {'id', 'contract_sha256', 'inputs_sha256', 'environment', 'observations'}:
         raise VerificationError('Malformed proof run')
     if run.get('contract_sha256') != spec['contract_sha256']:
-        binding = (bindings or {}).get(run.get('id'))
+        binding = (bindings or {}).get(run['id']) if _text(run.get('id')) else None
         bound = (isinstance(binding, dict) and binding.get('version') == 2
                  and binding.get('owner') == spec['owner']
                  and binding.get('legacy_sha256') == run.get('contract_sha256')

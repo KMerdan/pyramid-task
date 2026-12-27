@@ -4,6 +4,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from pyramid_audit_rules import refusal
 from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, audit_binding, audited_version,
                                  authorize, beside, locate, older_stops)
 from pyramid_errors import PyramidError
@@ -79,6 +80,8 @@ def send_check(paths, check, stop, approval, budget, memory, instructions, outpu
     that record is sent. A scan that was overtaken by another change returns nothing.
     """
     binding = check.binding
+    with project_lock(paths):
+        keep_proven(paths, binding, output)
     # Replace a stale candidate only after the replacement has a verified receipt.
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         candidate = Path(temporary) / "candidate.json"
@@ -121,6 +124,15 @@ def saved_check(paths, plan, binding, output):
         return None
 
 
+def keep_proven(paths, binding, output):
+    """This Check replaces the file. A result that a receipt proves still counts, so save it beside the file."""
+    try:
+        load_receipt(paths, binding, canonical_sha256(load_json(output)))
+    except (PyramidError, OSError):
+        return
+    keep_earlier(output)
+
+
 def damaged_checks(paths, binding, *outputs):
     """What is wrong with the saved results. The next Check can replace these files, so its report tells it."""
     problems = []
@@ -156,14 +168,19 @@ def automatic_checks(paths, plan, check, memory):
     return output, results
 
 
+def refused_by_audit(paths, plan, state, nid, output):
+    """Another scan would get the same answer, so only an explicit audit with other evidence helps."""
+    problem = refusal(paths, plan, state, nid, load_json(Path(output)))
+    return problem and f"Submit an explicit audit. The saved result {output} would be refused: {problem}"
+
+
 def answered(project, results, binding, memory, budget):
-    """The result whose Check got exactly what would be sent now, with the record that its worker asked for."""
+    """The results whose Check got exactly what would be sent now, with the record that its worker asked for."""
     for result in results:
         run = result["model_run"]
         packet, _ = requested_packet(project, binding, budget, memory, run.get("context_recovery"))
         if run.get("stage_context_sha256") == canonical_sha256(packet):
-            return result
-    return None
+            yield result
 
 
 def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, generation=None,
@@ -182,15 +199,25 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                            state=state, frontier=frontier)
             stop = check.stop()
 
-            def waiting(blockers):
+            refused = {}
+
+            def waiting(blockers=()):
                 """Whatever else a Check waits for, its report names the saved stop and the files to inspect."""
                 return {"status": "waiting", **(stop.report if stop else {}),
-                        "blockers": [*blockers, *(stop.notes if stop else ())]}
+                        "blockers": [*refused.values(), *blockers, *(stop.notes if stop else ())]}
 
-            # A completed candidate needs no other request, even if a later one stopped.
-            ready = next(ready_checks(paths, plan, check, check.candidate), None)
-            if ready and not retry_denied:
-                return {**ready, **beside(stop)}
+            def offered(results):
+                """The first completed result that `audit` accepts. It needs no other request, even if a later one stopped."""
+                for done in () if retry_denied else results:
+                    problem = refused.get(done["output"]) or refused_by_audit(paths, plan, state, nid, done["output"])
+                    if not problem:
+                        return {**done, **beside(stop)}
+                    refused[done["output"]] = problem
+                return None
+
+            ready = offered(ready_checks(paths, plan, check, check.candidate))
+            if ready:
+                return ready
             # A diagnosed obligation needs an explicit, evidence-bearing Check
             # request. A later sibling pass supplies no resolution by itself.
             last = state["nodes"][nid].get("last_audit") or {}
@@ -203,9 +230,9 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 if memory["audit_blockers"]:
                     return waiting(memory["audit_blockers"])
                 automatic, results = automatic_checks(paths, plan, check, memory)
-                ready = None if retry_denied else answered(paths["root"], results, binding, memory, budget)
-                if ready:
-                    return {**ready, **beside(stop)}
+                ready = offered(answered(paths["root"], results, binding, memory, budget))
+                if ready or refused:
+                    return ready or waiting()
             except (PyramidError, OSError) as exc:
                 raise CheckStopped(str(exc), stop) if stop else exc
             # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
@@ -213,8 +240,6 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             approval = authorize(stop, retry_denied, approval_reference, resume=resume)
             output = check.candidate if approval else automatic
             problems = damaged_checks(paths, check.binding, check.candidate, automatic)
-            if results and not approval:
-                keep_earlier(output)  # These results answered other packets. They still count.
         instruction = (Path(__file__).resolve().parent.parent / "references" / "automatic-check.md").read_text(
             encoding="utf-8")
         try:
@@ -225,8 +250,11 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             return interrupted(exc)
         if not result:
             return {"status": "superseded"}
-        return {"status": "ready", "output": str(output),
-                **{key: result[key] for key in ("model_run", "reason", "interruption", "hold_sha256") if key in result}}
+        with project_lock(paths):
+            problem = refused_by_audit(paths, plan, state, nid, output)
+        return {**({"status": "waiting", "blockers": [problem]} if problem else
+                   {"status": "ready", "output": str(output), "model_run": result["model_run"]}),
+                **{key: result[key] for key in ("reason", "interruption", "hold_sha256") if key in result}}
 
 
 def interrupted(exc):
