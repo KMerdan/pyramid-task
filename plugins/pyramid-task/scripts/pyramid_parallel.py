@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import copy
-import fnmatch
 import hashlib
+import os
 import re
 from collections import defaultdict, deque
 from typing import Any
@@ -43,17 +43,12 @@ def _scope_is_broad_or_external(pattern: str) -> bool:
     )
 
 
-def _static_prefix(pattern: str) -> str:
-    normalized = _normalize_pattern(pattern)
-    if _scope_is_broad_or_external(normalized):
-        return ""
+def _static_prefix(pattern: str) -> tuple[str, bool]:
+    # Match fnmatch's platform case handling. Keep the slash in "a/*" so
+    # that it stays disjoint from "ab/*", unlike the partial name "a*".
+    normalized = os.path.normcase(pattern).replace("\\", "/")
     wildcard = re.search(r"[*?[]", normalized)
-    prefix = normalized[: wildcard.start()] if wildcard else normalized
-    return prefix.rstrip("/")
-
-
-def _prefix_contains(parent: str, child: str) -> bool:
-    return not parent or child == parent or child.startswith(parent + "/")
+    return (normalized[:wildcard.start()], True) if wildcard else (normalized, False)
 
 
 def _patterns_overlap(left: str, right: str) -> bool:
@@ -61,13 +56,13 @@ def _patterns_overlap(left: str, right: str) -> bool:
     b = _normalize_pattern(right)
     if _scope_is_broad_or_external(a) or _scope_is_broad_or_external(b):
         return True
-    if fnmatch.fnmatch(a, b) or fnmatch.fnmatch(b, a):
-        return True
-    a_prefix = _static_prefix(a)
-    b_prefix = _static_prefix(b)
-    return _prefix_contains(a_prefix, b_prefix) or _prefix_contains(
-        b_prefix, a_prefix
+    # A common match must start with both literal prefixes. A literal scope
+    # also owns its descendants. A wildcard can continue within a filename
+    # or cross a slash, so differing suffixes alone cannot prove separation.
+    (short, glob), (long, _) = sorted(
+        (_static_prefix(a), _static_prefix(b)), key=lambda item: len(item[0])
     )
+    return short == long or long.startswith(short if glob else short + "/")
 
 
 def _task_scopes(node: dict[str, Any]) -> list[str]:

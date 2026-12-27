@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
 
 from pyramid import build_parser  # noqa: E402
+from pyramid_changes import _path_matches  # noqa: E402
 from pyramid_core import (  # noqa: E402
     create_project,
     inspect_project,
@@ -21,7 +24,7 @@ from pyramid_core import (  # noqa: E402
     take_task,
     update_task,
 )
-from pyramid_parallel import build_parallel_frontier  # noqa: E402
+from pyramid_parallel import _patterns_overlap, build_parallel_frontier  # noqa: E402
 
 
 def task(
@@ -161,6 +164,46 @@ class ParallelFrontierTests(unittest.TestCase):
         self.assertEqual([], generated["groups"])
         self.assertTrue(any(reason.startswith("write-scope-overlap:dist/**") for reason in generated["conflicts"][0]["reasons"]))
 
+    def test_intersecting_globs_across_output_kinds(self) -> None:
+        def writer(nid, kind, pattern):
+            node = task(nid, pattern if kind == "source" else f"private/{nid}")
+            if kind == "generated":
+                node["agent"]["generated_outputs"] = [{"pattern": pattern}]
+            elif kind == "evidence":
+                node["agent"]["evidence_outputs"] = [pattern]
+            return node
+
+        cases = [
+            ("source", "source", "src/a*b.ts", "src/ab*.ts", "src/abb.ts"),
+            ("source", "generated", "src/a?/x", "src/ab/*", "src/ab/x"),
+            ("generated", "evidence", "out/x[ab].*", "out/xa*.md", "out/xa.md"),
+            ("evidence", "evidence", "logs/b*/test.*", "logs/build/**", "logs/build/test.log"),
+        ]
+        for first, second, a, b, path in cases:
+            with self.subTest(a=a, b=b):
+                for pattern in (a, b):
+                    self.assertTrue(_path_matches(path, [pattern]))
+                nodes = [writer("TASK-A", first, a), writer("TASK-B", second, b)]
+                result = frontier(nodes)
+                self.assertEqual(result, frontier(nodes[::-1]))
+                self.assertEqual([], result["groups"])
+                self.assertIn(f"write-scope-overlap:{a}<->{b}", result["conflicts"][0]["reasons"])
+
+    def test_matcher_witness_implies_conflict(self) -> None:
+        patterns = ["src/" + p for p in (
+            "a*b.ts", "ab*.ts", "a[ab]*", "ab?", "a", "ab", "a/**", "ab/*",
+            "a*/b", "a?/*", "*/b", "[!b]*/b", "a[b", "a[b]*", "a*/**",
+        )]
+        for length in range(1, 5):
+            for chars in itertools.product("ab/", repeat=length):
+                for suffix in ("", ".ts"):
+                    path = "src/" + "".join(chars) + suffix
+                    matches = [p for p in patterns if _path_matches(path, [p])]
+                    for a, b in itertools.permutations(matches, 2):
+                        self.assertTrue(_patterns_overlap(a, b), (a, b, path))
+        for a, b in [("src/a", "src/ab"), ("src/a/**", "src/ab/**"), ("src/a?.ts", "src/b*.ts")]:
+            self.assertTrue(frontier([task("TASK-A", a), task("TASK-B", b)])["groups"])
+
     def test_direct_dependency_and_different_waves_do_not_group(self) -> None:
         coupled = frontier(
             [task("TASK-A", "src/a/**"), task("TASK-B", "src/b/**")],
@@ -185,6 +228,9 @@ class ParallelFrontierTests(unittest.TestCase):
         self.assertIn("dependency-coupling:TASK-B~>TASK-A:transitive", result["conflicts"][0]["reasons"])
 
     def test_dotfile_scopes_retain_their_path_identity(self) -> None:
+        self.assertFalse(_path_matches(".github/check", ["github/**"]))
+        self.assertFalse(_path_matches("github/check", ["./.github/**"]))
+        self.assertTrue(_path_matches(".github/check", ["./.github/**"]))
         result = frontier([task("TASK-A", ".github/**"), task("TASK-B", "github/**")])
         self.assertEqual([["TASK-A", "TASK-B"]], [group["task_ids"] for group in result["groups"]])
 
@@ -373,6 +419,27 @@ class ParallelRuntimeTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual([["CONTRACT-102", "RESEARCH-101"]], [group["task_ids"] for group in result["groups"]])
         jsonschema.validate(result, load_json(PLUGIN_ROOT / "schemas" / "parallel-frontier.schema.json"))
+
+    def test_cli_excludes_glob_intersection_in_both_orders(self) -> None:
+        plan_path = self.root.parent / "parallel-plan.json"
+        plan = load_json(plan_path)
+        nodes = {node["id"]: node for node in plan["nodes"]}
+        scopes = ["src/a*b.ts", "src/ab*.ts"]
+        for order, (a, b) in enumerate(itertools.permutations(scopes)):
+            self.root = self.root.parent / f"overlap-{order}"
+            nodes["CONTRACT-102"]["agent"]["allowed_write_scope"] = [a]
+            nodes["RESEARCH-101"]["agent"]["allowed_write_scope"] = [b]
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            create_project(self.root, plan_path, "planner")
+            before = self.canonical_snapshot()
+            command = [sys.executable, str(PLUGIN_ROOT / "scripts" / "pyramid.py"),
+                       "inspect", "--project", str(self.root), "--json"]
+            batch = json.loads(subprocess.check_output([*command, "--parallel-ready"]))
+            status = json.loads(subprocess.check_output([*command, "--status"]))
+            self.assertEqual([], batch["groups"])
+            self.assertIn(f"write-scope-overlap:{a}<->{b}", batch["conflicts"][0]["reasons"])
+            self.assertIsNone(status["suggested_batch"])
+            self.assertEqual(before, self.canonical_snapshot())
 
     def test_parallel_task_guards_survive_unrelated_claims(self) -> None:
         result = inspect_project(self.root, parallel_ready=True, max_agents=3)
