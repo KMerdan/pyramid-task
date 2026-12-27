@@ -11,11 +11,13 @@ Use the intent’s Plan selection through `../../references/model-routing.md` fo
 
 For additive file/context discoveries inside an unchanged owned task, first read only `../../references/task-amendments.md` and use `amend` if eligible. Do not load the full planning references or regenerate the plan for that path.
 
+With user approval, a replan may add a coverage gate or raise its minimum; follow `../../references/code-coverage.md` and review the invalidated audits in the preview. Keep a fixed gate's scope, source patterns, exclusions, command, format and `base` unchanged, and never lower or remove it. The repository rule carries no `base`. Any other policy change needs an approved new intent.
+
 For a semantic or topology replan, read `../../references/graph-contract.md` and `../../references/plan-refinement.md`. Load `../../references/pathfinder-workflow.md` only for a changed path or load-bearing uncertainty; `../../references/demonstrable-increments.md` for changed increment/composition boundaries; `../../references/agent-contracts.md` for changed packet/result details; `../../references/brownfield-assurance.md` in brownfield mode; and `../../references/lifecycle-contract.md` when the plan is inactive. Reuse current references already in context.
 
 Use `pyramid-task:expand` instead when a single executable task keeps the same purpose, contract, selected path, and external relations and only needs a deeper approved subtree.
 
-Read `../../references/development-harness.md` when changing proof or adopting it in a legacy plan. Reuse sufficient procedures and add only capability required by the changed outcome. Preserve schema 2 once adopted. Explain invalidated shared proof and dependent claims, not only changed task text; regenerate the guide through guarded replan.
+Read `../../references/development-harness.md` when changing proof or adopting it in a legacy plan. Reuse sufficient procedures and add only capability required by the changed outcome. Never downgrade schema 2 or 3 once adopted; adding an approved gate moves the plan to schema 3. Explain invalidated shared proof and dependent claims, not only changed task text; regenerate the guide through guarded replan.
 
 For costly broad proof, query `inspect --proof-analysis <node>` first. Review command scope and required dependencies together; add source extraction only when it informs that decision. Read `../../references/proof-analysis.md` for uncertainty and provider limits. Batch established contract changes into one candidate when appropriate, preview their invalidations, and establish fresh affected proof. A narrower file layout alone does not justify narrower verification inputs.
 

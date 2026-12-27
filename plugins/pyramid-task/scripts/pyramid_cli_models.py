@@ -60,6 +60,8 @@ def add_commands(sub):
                              help="Task and minimal contexts are only for non-submittable drafts")
             cmd.add_argument("--operation", required=True, choices=OPERATIONS)
             cmd.add_argument("--policy", help="Four selected models, for initial planning only")
+            cmd.add_argument("--coverage-gate", metavar="FILE|off",
+                             help="Approved coverage_gate JSON fragment or off. This build records hard gates but cannot pass them.")
         if action in ("run", "preflight", "context", "budget", "pending-checks"):
             cmd.add_argument("--node")
             cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
@@ -127,11 +129,17 @@ def prepare_context(args, paths):
         raise PyramidError("Drafts require a node and work, review or advise")
     if initial != bool(args.policy) or (initial and args.node):
         raise PyramidError("Only initial planning takes --policy and requires it; omit --node")
+    gate_file = getattr(args, "coverage_gate", None)
+    if gate_file is not None and not initial:
+        raise PyramidError("Only initial planning accepts --coverage-gate")
     if initial:
         policy = load_json(Path(args.policy))
         selection = route(policy, "plan")
+        from pyramid_coverage_planning import planning_decision
+        decision = planning_decision(paths["root"], gate_file)
         memory = pack_context({"role": selection["role"], "operation": "plan", "node": None,
-                               "plan_id": None, "revision": None, "guard": None}, [], args.context_bytes, preview=preview)
+                               "plan_id": None, "revision": None, "guard": None, **decision},
+                              [], args.context_bytes, preview=preview)
     else:
         if not paths["plan"].is_file():
             raise PyramidError("A published Pyramid plan is required for this stage")
