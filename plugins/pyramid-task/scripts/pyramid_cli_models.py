@@ -9,7 +9,7 @@ from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
-from pyramid_stage_runner import direct_check, pending_checks
+from pyramid_stage_runner import direct_check, pending_checks, requested_context
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, pack_context
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256
@@ -68,8 +68,8 @@ def add_commands(sub):
             cmd.add_argument("--expected-preview", help="Exact preview_sha256 approved by the owner")
             add_version(cmd)
         if action in ("pending-checks", "run"):
-            cmd.add_argument("--retry-denied", help="Retry one denied --node using its current hold_sha256")
-            cmd.add_argument("--approval-reference", help="Owner authorization for this specific retry")
+            cmd.add_argument("--retry-denied", help="Authorize one send for a stopped --node using its current hold_sha256")
+            cmd.add_argument("--approval-reference", help="Owner authorization for this specific send")
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
         if action in ("run", "preflight", "context", "budget"):
@@ -259,7 +259,10 @@ def run(args):
                 instructions = brief + "\n" + instructions
         dispatch = dispatch_stage
         retry = {}
-        if not preview and args.operation == "audit":
+        if preview and args.operation == "audit":
+            # Preview exactly what the next approved request would send.
+            retry = dict(recovery=requested_context(paths, selection, memory))
+        elif args.operation == "audit":
             dispatch = direct_check
             retry = dict(retry_denied=args.retry_denied, approval_reference=args.approval_reference)
         elif not preview and (args.retry_denied is not None or args.approval_reference is not None):

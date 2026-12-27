@@ -152,7 +152,10 @@ def main() -> int:
         data = {"ok": False, "error": str(exc)}
         if args.command == "models":
             from pyramid_interruptions import diagnose
-            data["interruption"] = diagnose(str(exc))
+            # A stopped Check reports its saved record, not a guess from the message.
+            data["interruption"] = getattr(exc, "interruption", None) or diagnose(str(exc))
+            if getattr(exc, "hold_sha256", None):
+                data["hold_sha256"] = exc.hold_sha256
         stdout_bytes = emit(data, getattr(args, "json", False))
         exit_code = 2
         return 2

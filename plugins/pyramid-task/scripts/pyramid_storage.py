@@ -86,19 +86,24 @@ def implementation_frontier(paths: dict[str, Path]) -> dict[str, dict[str, Any]]
             current is not None and version <= current["graph_version"]
         ):
             continue
-        payload = event.get("payload")
-        result = payload.get("result") if isinstance(payload, dict) else None
-        if not isinstance(result, dict):
-            after = event.get("after")
-            result = after.get("last_result") if isinstance(after, dict) else None
-        change_effect = result.get("change_effect") if isinstance(result, dict) else None
-        frontier[task] = {
-            "event_id": event.get("id"),
-            "graph_version": version,
-            "at": event.get("at"),
-            "change_effect": change_effect if isinstance(change_effect, str) else None,
-        }
+        frontier[task] = implementation_record(event)
     return frontier
+
+
+def implementation_record(event: dict[str, Any]) -> dict[str, Any]:
+    """The part of one task.implemented event that identifies an implementation."""
+    payload = event.get("payload")
+    result = payload.get("result") if isinstance(payload, dict) else None
+    if not isinstance(result, dict):
+        after = event.get("after")
+        result = after.get("last_result") if isinstance(after, dict) else None
+    change_effect = result.get("change_effect") if isinstance(result, dict) else None
+    return {
+        "event_id": event.get("id"),
+        "graph_version": event.get("graph_version"),
+        "at": event.get("at"),
+        "change_effect": change_effect if isinstance(change_effect, str) else None,
+    }
 
 
 def _collection_sha256(path: Path) -> str:

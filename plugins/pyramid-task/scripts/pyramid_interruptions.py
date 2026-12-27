@@ -5,6 +5,7 @@ import re
 
 ACTIONS = {
     "unconfirmed": "Check whether the previous request ran. Obtain explicit approval before retrying.",
+    "context-request": "Review the requested record with the owner. Obtain explicit approval before sending it.",
     "policy": "Stop the affected operation. Follow the host policy and preserve the checkpoint.",
     "approval-timeout": "Check host review status and whether the action ran. A timeout grants no permission.",
     "disclosure": "Stop transmission. Compare the actual material, purpose and recipient to the existing decision.",
@@ -54,8 +55,14 @@ def category(message):
     return "unknown"
 
 
-def interruption(kind):
-    return {"schema": "pyramid-interruption-v1", "category": kind, "next_action": ACTIONS[kind],
+def refused(message, kind):
+    """Whether someone declined the action. The category only describes the reason."""
+    text = message.casefold()
+    return kind in ("policy", "denied") or "unacceptable risk" in text or "approval denied" in text
+
+
+def interruption(kind, denied=False):
+    return {"schema": "pyramid-interruption-v1", "category": kind, "denied": denied, "next_action": ACTIONS[kind],
             "automatic_retry": False, "authorizes_action": False}
 
 
@@ -70,4 +77,5 @@ def diagnose(message):
             message = json.dumps([error.get("codexErrorInfo"), error.get("message")], ensure_ascii=False)
         elif isinstance(error, str):
             message = error
-    return interruption(category(message))
+    kind = category(message)
+    return interruption(kind, refused(message, kind))

@@ -122,7 +122,12 @@ class Workflows(WorkflowCase):
             for name, value in (("model-run", ready["model_run"]), ("interruption", held["interruption"]),
                                 ("stage-checks", [held, ready])):
                 jsonschema.validate(value, load_json(routing.PLUGIN / "schemas" / (name + ".schema.json")))
-            self.assertEqual(0, self.cli(*self.args())["orphaned"]["held_checks"])
+            # The result stays usable. Another switch retires it, and the refusal still stands.
+            self.assertEqual(ready, self.pending(host="claude"))
+            self.assertEqual(1, self.cli(*self.args())["orphaned"]["held_checks"])
+            self.change()
+            self.assertEqual("waiting", self.pending()["status"])
+            provider.assert_called_once()
 
     def test_retry_requires_one_current_approval_and_never_replays_on_failure(self):
         self.denied()
@@ -255,7 +260,9 @@ class Workflows(WorkflowCase):
             direct.assert_not_called()
             result = self.direct_audit("codex", "--retry-denied", token, "--approval-reference", "private-approval")
             self.assertEqual(token, result["model_run"]["retry_approval"]["hold_sha256"])
-            self.assertEqual([], self.cli(*self.args())["holds"])
+            held, = self.cli(*self.args())["holds"]
+            self.assertEqual(["denied"], held["categories"])
+            self.assertNotEqual(token, held["hold_sha256"])
             direct.assert_called_once()
             scan.assert_not_called()
 
@@ -298,7 +305,7 @@ pyramid.run(pyramid.build_parser().parse_args(sys.argv[2:]))
         flags = ("--node", NODE, "--retry-denied", self.pending()["hold_sha256"], "--approval-reference", "ref")
         unlink = Path.unlink
         def fail_previous(path, *args, **kwargs):
-            if path.name.endswith(".hold.json"):
+            if path.name.endswith(".hold.pending"):
                 raise PermissionError("hold still locked")
             return unlink(path, *args, **kwargs)
 

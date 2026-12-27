@@ -20,6 +20,14 @@ from pyramid_storage import implementation_frontier, load_assurance_bundle, load
 from pyramid_validation import validate_plan
 
 
+class ContextRequested(PyramidError):
+    """The worker asked for one more record, and the approval covered a single request."""
+
+    def __init__(self, recovery):
+        super().__init__("Check needs one more record. Review the request before authorizing another send")
+        self.recovery = recovery
+
+
 def active_binding(project, operation, nid, budget, recovery=None, *, profile="full", compare_notes=None, preview=False):
     paths, plan, state = load_project(project)
     require_active(state, "dispatch a worker")
@@ -145,11 +153,14 @@ def read_artifact(text):
 
 def dispatch_stage(paths, operation, nid, budget, selection, memory, instructions, output, *, worker, policy=None,
                    preflight=False, review_base=None, review_keep=(), recipient=None, classes=(),
-                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None):
+                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, recovery=None):
     project = paths["root"]
     initial = operation == "plan"
     base_memory = memory
-    recovery = None
+    if recovery is not None:
+        # An earlier attempt already asked for this excerpt of the same packet.
+        with project_lock(paths):
+            _, memory = active_binding(project, operation, nid, budget, recovery=recovery["request"])
     if not instructions:
         raise PyramidError("Supply the work instructions and evidence")
     supplied = instructions
@@ -215,10 +226,11 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                 "prompt_sha256": prompt_sha, "dispatched": False}
     text, observed = worker(selection, prompt, project)
     artifact = read_artifact(text)
-    if artifact.get("status") in ("needs_context", "needs_full_input") and (
+    single = retry_approval is not None and artifact.get("status") == "needs_context"
+    if artifact.get("status") in ("needs_context", "needs_full_input") and not single and (
             draft or consent_file is not None or expected_prompt is not None):
         raise PyramidError("More context requested. No retry. Prepare and preview a new scoped input.")
-    if artifact.get("status") == "needs_context":
+    if artifact.get("status") == "needs_context" and recovery is None:
         check_observation(selection, observed)
         advertised = any(omitted(entry) and entry["source"] == artifact.get("source")
                          and entry["sha256"] == artifact.get("sha256") for entry in memory["background"])
@@ -231,13 +243,16 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         excerpt = memory["resolved_context"]["value"]
         recovery = {"request": artifact, "observation": observed, "base_context_sha256": canonical_sha256(base_memory),
                     "excerpt_sha256": canonical_sha256(excerpt), "excerpt_bytes": len(encode_context(excerpt).encode())}
+        if single:
+            raise ContextRequested(recovery)
         prompt = compose(memory)
         prompt_sha = canonical_sha256(prompt)
         text, observed = worker(selection, prompt, project)
+        artifact = read_artifact(text)
+    if recovery is not None:
         check_observation(selection, observed)
         if recovery["observation"]["session"] == observed["session"]:
             raise PyramidError("Context retry must use a fresh worker session")
-        artifact = read_artifact(text)
         if artifact.get("status") == "needs_context":
             raise PyramidError("One context retry is available per dispatch; no terminal output received")
     if focus and artifact.get("status") == "needs_full_input":

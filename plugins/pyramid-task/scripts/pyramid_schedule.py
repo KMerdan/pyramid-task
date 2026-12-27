@@ -92,6 +92,8 @@ def dispatch_project(args, invoke, root):
             except (OSError, ValueError, PyramidError):
                 data["resource_status"] = "protected"
         return data, code
+    from pyramid_check_holds import keep_older_holds
+    keep_older_holds(project_paths(root))
     before = None
     if registered:
         paths = project_paths(root)

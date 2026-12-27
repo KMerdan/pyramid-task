@@ -11,7 +11,8 @@
       "hold_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
       "output": {"type": "string", "minLength": 1},
       "interruption": {"type": "object", "required": ["schema", "category", "next_action", "automatic_retry", "authorizes_action"],
-                       "properties": {"schema": {"const": "pyramid-interruption-v1"}, "automatic_retry": {"const": false},
+                       "properties": {"schema": {"const": "pyramid-interruption-v1"}, "denied": {"type": "boolean"},
+                                      "automatic_retry": {"const": false},
                                       "authorizes_action": {"const": false}}},
       "model_run": {"type": "object", "required": ["schema", "binding", "observation", "output_sha256"]},
       "reason": {"type": "string"}

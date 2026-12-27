@@ -6,7 +6,7 @@ who moved the intent to another host or model, when and why.
 """
 import copy
 
-from pyramid_check_holds import pending_holds
+from pyramid_check_holds import older_holds, pending_holds
 from pyramid_errors import PyramidError
 from pyramid_files import project_lock, project_paths
 from pyramid_model_policy import policy_errors
@@ -93,6 +93,8 @@ def reselect_models(project, chosen, catalog_sha256, actor, reason, apply, expec
         if current is None:
             raise PyramidError("This intent has no model selection")
         policy = next_policy(current, chosen)
+        if apply:
+            older_holds(paths, attach=True)
         preview = review(paths, plan, state, policy, catalog_sha256, actor, reason)
         if not apply:
             return preview

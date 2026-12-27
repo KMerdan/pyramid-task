@@ -4,15 +4,15 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from pyramid_check_holds import (WAITING, UnconfirmedCheck, audit_attempt, authorize_retry,
-                                 current_holds, describe_holds)
+from pyramid_check_holds import (WAITING, Attempt, CheckStopped, UnpublishedCheck, authorize, locate,
+                                 older_holds)
 from pyramid_errors import PyramidError
 from pyramid_files import load_json, project_lock, project_paths
-from pyramid_interruptions import ACTIONS, diagnose, interruption
+from pyramid_interruptions import diagnose
 from pyramid_model_hosts import run_worker
 from pyramid_model_receipts import verified_run
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
-from pyramid_stage_dispatch import active_binding, dispatch_stage
+from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256, require_active
 from pyramid_storage import load_project
 
@@ -37,25 +37,30 @@ def check_claim(paths, plan_id, nid):
         yield True
 
 
-def direct_check(paths, operation, nid, budget, binding, memory, instructions, output, *,
+def direct_check(paths, operation, nid, budget, binding, memory, instructions, output, *, worker,
                  retry_denied=None, approval_reference=None, **kwargs):
-    """Serialize explicit audits with scans, including the publication of a late refusal."""
+    """Run an explicit audit. Scans find its candidate until the coordinator submits it."""
     with check_claim(paths, binding["plan_id"], nid) as claimed:
         if not claimed:
             raise PyramidError("A Check is already running for this task")
         with project_lock(paths):
-            hold, holds = current_holds(paths, binding)
-            info = describe_holds(binding, holds)
-            approval = None
-            if retry_denied is not None or approval_reference is not None:
-                approval = authorize_retry(info, retry_denied, approval_reference)
-            elif set(info["categories"]) & {"denied", "unconfirmed"}:
-                raise PyramidError("Check denied or unconfirmed. Review before authorizing a retry. "
-                                   f"hold_sha256={info['hold_sha256']}")
-        with audit_attempt(paths, hold, binding, memory, budget, retry=bool(approval),
-                           clear=holds if approval else ()):
-            return dispatch_stage(paths, operation, nid, budget, binding, memory, instructions, output,
-                                  retry_approval=approval, **kwargs)
+            check = locate(paths, binding)
+            stop = check.stop()
+            approval = authorize(stop, retry_denied, approval_reference, resume=WAITING)
+        saved = submission_path(paths, binding)
+        result = send_check(paths, check, stop, approval, budget, memory, instructions, saved, worker=worker, **kwargs)
+    try:
+        publish_output(output, load_json(saved))
+    except (PyramidError, OSError) as exc:
+        raise PyramidError(f"Check completed. Its candidate is saved as {saved}. Cannot write --output: {exc}") from exc
+    return {**result, "output": str(output)}
+
+
+def requested_context(paths, binding, memory):
+    """What the next request for this Check would add to its packet. Reads only."""
+    with project_lock(paths):
+        check = locate(paths, binding, older=older_holds(paths))
+        return check.requested_context(check.stop(), memory)
 
 
 def pending_nodes(plan, state, nid):
@@ -65,24 +70,63 @@ def pending_nodes(plan, state, nid):
             and state["nodes"][node["id"]]["verification"] == "pending"]
 
 
-def publish_check(paths, binding, candidate, output):
+def submission_path(paths, binding):
+    """An explicit or approved candidate stays valid for its binding, whatever packet produced it."""
+    return paths["meta"] / "model-runs" / "checks" / (canonical_sha256(["submission", binding]) + ".json")
+
+
+def send_check(paths, check, stop, approval, budget, memory, instructions, output, *, worker, scan=False, **kwargs):
+    """The only route to a Check worker. Return nothing if a scan was overtaken by another change."""
+    binding = check.binding
+    # Replace a stale candidate only after the replacement has a verified receipt.
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        candidate = Path(temporary) / "candidate.json"
+        with Attempt(paths, check, stop, approval, memory, budget) as gate:
+            result = dispatch_stage(paths, "audit", binding["node"], budget, binding, memory, instructions, candidate,
+                                    worker=gate(worker), retry_approval=approval,
+                                    recovery=check.requested_context(stop, memory), **kwargs)
+            published = publish_check(paths, binding, candidate, output, scan)
+    return result if published else None
+
+
+def publish_check(paths, binding, candidate, output, scan):
     """Keep the pending marker until the verified candidate has been published."""
     try:
         with project_lock(paths):
-            _, plan, state = load_project(paths["root"])
-            if (plan["plan_id"] != binding["plan_id"]
-                    or state.get("selection_generation") != binding.get("selection_generation")
-                    or not pending_nodes(plan, state, binding["node"])):
-                return False
+            if scan:
+                _, plan, state = load_project(paths["root"])
+                if (plan["plan_id"] != binding["plan_id"]
+                        or state.get("selection_generation") != binding.get("selection_generation")
+                        or not pending_nodes(plan, state, binding["node"])):
+                    return False
             os.replace(candidate, output)
             return True
     except (PyramidError, OSError) as exc:
-        raise UnconfirmedCheck(f"Check ran but its candidate could not be saved: {exc}") from exc
+        raise UnpublishedCheck(f"Check ran but its candidate could not be saved: {exc}") from exc
+
+
+def ready_check(paths, plan, binding, output):
+    """A saved candidate counts only with the receipt of the current binding."""
+    if not output.exists():
+        return None
+    node = next(node for node in plan["nodes"] if node["id"] == binding["node"])
+    try:
+        return {"status": "ready", "output": str(output),
+                **verified_run(paths, plan, "audit", load_json(output), node, binding["guard"])}
+    except PyramidError:
+        return None
+
+
+def current_packet(project, run, binding, memory, budget):
+    """An automatic candidate is reused only for the packet that would be sent now."""
+    recovery = run.get("context_recovery")
+    if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
+        _, memory = active_binding(project, "audit", binding["node"], budget, recovery=recovery["request"])
+    return run.get("stage_context_sha256") == canonical_sha256(memory)
 
 
 def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, generation=None,
               retry_denied=None, approval_reference=None):
-    folder = paths["meta"] / "model-runs" / "checks"
     with check_claim(paths, plan_id, nid) as claimed:
         if not claimed:
             return {"status": "running"}
@@ -102,60 +146,39 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
             binding, memory = active_binding(paths["root"], "audit", nid, budget)
             if memory["audit_blockers"]:
                 return {"status": "waiting", "blockers": memory["audit_blockers"]}
-            hold, holds = current_holds(paths, binding)
-            approval = None
-            if retry_denied and not holds:
-                raise PyramidError("No matching denied Check to retry")
-            if holds:
-                try:
-                    info = describe_holds(binding, holds)
-                except PyramidError as exc:
-                    return {"status": "waiting", "blockers": [str(exc)]}
-                categories = set(info["categories"])
-                if retry_denied:
-                    if not targeted:
-                        raise PyramidError("Retry requires one explicit target")
-                    approval = authorize_retry(info, retry_denied, approval_reference)
-                elif not targeted or categories != {"approval-timeout"}:
-                    return {"status": "waiting", "blockers": [ACTIONS[c] for c in sorted(categories)],
-                            "interruption": next(iter(holds.values())), "hold_sha256": info["hold_sha256"]}
-            key = canonical_sha256([binding, memory])
-            output = folder / (key + ".json")
-            if not holds and output.exists():
-                node = next(node for node in plan["nodes"] if node["id"] == nid)
-                try:
-                    receipt = verified_run(paths, plan, "audit", load_json(output), node, binding["guard"])
-                except PyramidError:
-                    receipt = None
-                if receipt:
-                    run = receipt["model_run"]
-                    delivered = memory
-                    recovery = run.get("context_recovery")
-                    if recovery and recovery["base_context_sha256"] == canonical_sha256(memory):
-                        _, delivered = active_binding(paths["root"], "audit", nid, budget, recovery=recovery["request"])
-                    if run.get("stage_context_sha256") == canonical_sha256(delivered):
-                        return {"status": "ready", "output": str(output), **receipt}
+            check = locate(paths, binding)
+            stop = check.stop()
+            output = submission_path(paths, binding)
+            if not retry_denied and not (stop and stop.unsettled):
+                ready = ready_check(paths, plan, binding, output)
+                if ready:
+                    return ready
+            # Unrelated work never resumes a stopped Check. Naming the task may follow up a review timeout.
+            approval = authorize(stop, retry_denied, approval_reference, resume={"approval-timeout"} if targeted else ())
+            if not stop:
+                output = output.with_name(canonical_sha256([binding, memory]) + ".json")
+                ready = ready_check(paths, plan, binding, output)
+                if ready and current_packet(paths["root"], ready["model_run"], binding, memory, budget):
+                    return ready
         instruction = (Path(__file__).resolve().parent.parent / "references" / "automatic-check.md").read_text(
             encoding="utf-8")
-        # Replace a stale candidate only after the replacement has a verified receipt.
-        with tempfile.TemporaryDirectory(dir=folder) as temporary:
-            candidate = Path(temporary) / "candidate.json"
-            try:
-                with audit_attempt(paths, hold, binding, memory, budget, retry=bool(approval), clear=holds):
-                    result = dispatch_stage(paths, "audit", nid, budget, binding, memory, instruction, candidate,
-                                            worker=run_worker, retry_approval=approval)
-                    if not publish_check(paths, binding, candidate, output):
-                        return {"status": "superseded"}
-            except (PyramidError, OSError) as exc:
-                return interrupted(exc)
-        return {"status": "ready", "output": str(output), "model_run": result["model_run"]}
+        try:
+            result = send_check(paths, check, stop, approval, budget, memory, instruction, output,
+                                worker=run_worker, scan=True)
+        except (PyramidError, OSError) as exc:
+            return interrupted(exc)
+        return {"status": "ready", "output": str(output), "model_run": result["model_run"]} if result else {
+            "status": "superseded"}
 
 
 def interrupted(exc):
-    diagnostic = interruption("unconfirmed") if isinstance(exc, UnconfirmedCheck) else diagnose(str(exc))
-    if diagnostic["category"] in WAITING:
-        return {"status": "waiting", "blockers": [str(exc)], "interruption": diagnostic}
-    return {"status": "retryable", "reason": str(exc), "interruption": diagnostic}
+    """Report the saved stop when there is one. Otherwise describe the error itself."""
+    stopped = isinstance(exc, CheckStopped)
+    record = (stopped and exc.interruption) or diagnose(str(exc))
+    if stopped or record["category"] in WAITING:
+        return {"status": "waiting", "blockers": [str(exc)], "interruption": record,
+                **({"hold_sha256": exc.hold_sha256} if stopped and exc.hold_sha256 else {})}
+    return {"status": "retryable", "reason": str(exc), "interruption": record}
 
 
 def pending_checks(project, nid=None, budget=DEFAULT_CONTEXT_BYTES, *, host=None, expected_policy=None,

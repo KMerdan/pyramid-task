@@ -14,9 +14,46 @@
       "const": "pyramid-interruption-v1"
     },
     "hold_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    "denied": {
+      "type": "boolean",
+      "description": "Someone declined the action. The category only describes the reason or a later cause."
+    },
+    "context_recovery": {
+      "description": "One omitted record that the last worker asked for. The next request for the same packet includes it.",
+      "type": "object", "additionalProperties": false,
+      "required": ["request", "observation", "base_context_sha256", "excerpt_sha256", "excerpt_bytes"],
+      "properties": {
+        "request": {
+          "type": "object", "additionalProperties": false,
+          "required": ["status", "source", "sha256"],
+          "oneOf": [{"required": ["index"]}, {"required": ["key"]}],
+          "properties": {
+            "status": {"const": "needs_context"},
+            "source": {"type": "string", "minLength": 1},
+            "sha256": {"$ref": "#/$defs/sha256"},
+            "index": {"type": "integer", "minimum": 0},
+            "key": {"type": "string"}
+          }
+        },
+        "observation": {
+          "type": "object", "additionalProperties": false,
+          "required": ["requested", "effective", "session", "turn"],
+          "properties": {
+            "requested": {"type": "string", "minLength": 1},
+            "effective": {"type": "string", "minLength": 1},
+            "session": {"type": "string", "minLength": 1},
+            "turn": {"type": "string", "minLength": 1}
+          }
+        },
+        "base_context_sha256": {"$ref": "#/$defs/sha256"},
+        "excerpt_sha256": {"$ref": "#/$defs/sha256"},
+        "excerpt_bytes": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    },
     "category": {
       "enum": [
         "unconfirmed",
+        "context-request",
         "policy",
         "approval-timeout",
         "disclosure",
@@ -42,5 +79,8 @@
     "authorizes_action": {
       "const": false
     }
-  }
+  },
+  "if": {"properties": {"category": {"const": "context-request"}}},
+  "then": {"required": ["context_recovery"]},
+  "$defs": {"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
 }
