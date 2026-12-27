@@ -10,6 +10,7 @@ import json
 import re
 from collections import defaultdict, deque
 from typing import Any
+from pyramid_coverage_policy import coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_graph import (AUDIT_BLOCKING, EXECUTION_STATES, HEALTH_STATES,
     PLAN_LIFECYCLE_STATES, VERIFICATION_STATES, edges_from, edges_to, node_map)
@@ -316,7 +317,7 @@ def completion_errors(
     assurance: dict[str, Any] | None = None,
     frontier: dict[str, dict[str, Any]] | None = None,
 ) -> list[str]:
-    errors: list[str] = []
+    errors = coverage_blockers(plan)
     intent_id = plan["intent"]["id"]
     if state["nodes"][intent_id]["verification"] != "passed":
         errors.append(f"Final intent {intent_id} has not passed its audit")

@@ -198,6 +198,8 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
     role, operation, nid = binding["role"], binding["operation"], binding["node"]
     required = {"role": role, "operation": operation, "node": nid, "plan_id": plan["plan_id"],
                 "revision": plan["revision"], "guard": binding["guard"]}
+    if operation == "replan" and "coverage_gate" in plan:
+        required["coverage_gate"] = plan["coverage_gate"]
     if operation in ("expand", "replan") and plan["model_policy"].get("strategy"):
         required["strategy"] = plan["model_policy"]["strategy"]
     if operation in ("expand", "replan") and plan["model_policy"].get("lean"):

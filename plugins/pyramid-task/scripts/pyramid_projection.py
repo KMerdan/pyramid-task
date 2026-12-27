@@ -16,7 +16,7 @@ from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, availability, edges_
 from pyramid_state import (_covered_assurance_tasks, audit_mutation_guard,
     completion_errors, context_identity, lifecycle_state, lifecycle_status, task_mutation_guard)
 from pyramid_assurance_rules import asset_ids_for_file, assurance_for_tasks, assurance_summary
-from pyramid_verification import contracts as verification_contracts, render_guide
+from pyramid_verification import uses_harness, contracts as verification_contracts, render_guide
 
 
 def goal_trace(plan: dict[str, Any], start: str) -> list[str]:
@@ -125,7 +125,7 @@ def task_packet(
         packet['model_route'] = route(plan['model_policy'], 'work', node)
         packet['audit_model_route'] = route(plan['model_policy'], 'audit', node)
     packet["mutation_guard"] = packet["mutation_guards"]["task"]
-    if plan.get("schema_version") == 2 and node["selection"] == "primary":
+    if uses_harness(plan) and node["selection"] == "primary":
         packet["required_evidence"] = [
             {key: value for key, value in evidence.items() if key != "verification"}
             for evidence in node["required_evidence"]
@@ -255,7 +255,7 @@ def graph_snapshot(
         "title": plan["title"],
         "revision": plan["revision"],
         "intent": plan["intent"],
-        "verification_scope": "recorded-candidate" if plan.get("schema_version") == 2 else "legacy-unbound",
+        "verification_scope": "recorded-candidate" if uses_harness(plan) else "legacy-unbound",
         "lifecycle": copy.deepcopy(lifecycle_state(state)),
         "summary": {
             "primary_nodes": len(primary),
@@ -397,7 +397,7 @@ def render_node_markdown(
 
 {_markdown_list([f'`{gate}`' for gate in packet['audit_gates']])}
 {assurance_section}
-{render_guide(plan, node['id']) if plan.get('schema_version') == 2 and node['selection'] == 'primary' else ''}
+{render_guide(plan, node['id']) if uses_harness(plan) and node['selection'] == 'primary' else ''}
 """
 
 
@@ -692,7 +692,7 @@ def render_project_readme(paths, plan, state, snapshot, ready_packets, baseline,
         "",
     ]
     readme_lines.extend([f"- `{packet['task']}` — {packet['title']}" for packet in ready_packets] or ["- None"])
-    if plan.get("schema_version") == 2:
+    if uses_harness(plan):
         readme_lines.extend(["", "## Development Harness", "",
                              "[Generated guide](DEVELOPMENT_HARNESS.md). Use `inspect --harness <node>` for scoped capture/reuse and audit readiness for current input freshness. Recorded verification is historical, not a working-tree watch."])
     if baseline is not None and assurance is not None:

@@ -27,7 +27,7 @@ from pyramid_state import lifecycle_status
 from pyramid_state import task_mutation_guard
 from pyramid_storage import implementation_frontier
 from pyramid_storage import load_assurance_bundle
-from pyramid_verification import ProofInspection, VerificationError
+from pyramid_verification import uses_harness, ProofInspection, VerificationError
 from pyramid_verification import query_harness
 from pyramid_output import readiness_summary as summarize_readiness
 from typing import Any
@@ -300,7 +300,7 @@ def inspect_project(
             "ready": not blockers,
             "blockers": sorted(set(blockers)),
             "assurance": coverage,
-            "harness_query": f"inspect --harness {audit_readiness}" if plan.get("schema_version") == 2 else None,
+            "harness_query": f"inspect --harness {audit_readiness}" if uses_harness(plan) else None,
             "refresh_inspection_ids": sorted(
                 inspection.get("id")
                 for inspection in (assurance or {}).get("inspections", [])
@@ -433,7 +433,7 @@ def inspect_project(
         if baseline is not None and assurance is not None
         else None,
         "closure_ready": active and not closure_blockers,
-        "verification_mode": "candidate-bound" if plan.get("schema_version") == 2 else "legacy-unbound",
+        "verification_mode": "candidate-bound" if uses_harness(plan) else "legacy-unbound",
         "intent": plan["intent"],
         "summary": snapshot["summary"],
         "ready": [node["id"] for node in snapshot["nodes"] if node["availability"] in {"ready", "needs-rework"}],

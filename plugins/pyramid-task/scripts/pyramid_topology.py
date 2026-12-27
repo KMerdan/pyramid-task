@@ -8,6 +8,7 @@ import copy
 from typing import Any
 from pyramid_errors import PyramidError
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, ID_PATTERN, edges_from, edges_to, node_map
+from pyramid_verification import uses_harness
 from pyramid_validation import _is_string_list, validate_plan
 
 EXPANSION_PARENT_FIELDS = (
@@ -40,7 +41,7 @@ def _active_requirements(plan: dict[str, Any]) -> set[str]:
 
 
 def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_change: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    if old.get("schema_version") == 2 and candidate.get("schema_version") != 2:
+    if uses_harness(old) and not uses_harness(candidate):
         raise PyramidError("A harness-enabled plan cannot downgrade to legacy unbound verification")
     if candidate.get("plan_id") != old.get("plan_id"):
         raise PyramidError("A replan must preserve plan_id")
@@ -51,6 +52,11 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
     if not allow_intent_change and protected_intent(old) != protected_intent(candidate):
         raise PyramidError("Protected intent changed. Obtain owner approval before using --allow-intent-change.")
     merged = copy.deepcopy(candidate)
+    if ("coverage_gate" in candidate and candidate["coverage_gate"] != old.get("coverage_gate")
+            or old.get("schema_version") == 3 and candidate.get("schema_version") != 3):
+        raise PyramidError("A replan must preserve the approved coverage gate. Use a new intent to change it.")
+    if "coverage_gate" in old:
+        merged["coverage_gate"] = copy.deepcopy(old["coverage_gate"])
     if 'model_policy' in candidate and candidate['model_policy'] != old.get('model_policy'):
         raise PyramidError('A replan must preserve the intent model selections')
     if 'model_policy' in old:
