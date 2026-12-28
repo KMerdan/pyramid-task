@@ -8,6 +8,7 @@ Pyramid keeps the active intent graph small and stores cross-intent implementati
 - Interpret a result for a human: [Human interpretation](#human-interpretation).
 - Assess commit binding or reproduction strength: [Provenance and replay strength](#provenance-and-replay-strength).
 - Understand record layout or creation: [Storage model](#storage-model) and [Lifecycle behavior](#lifecycle-behavior).
+- Handle a missing, moved or unreadable project: [Read-only queries](#read-only-queries).
 - Diagnose a prepared append: [Recovery](#recovery); repair still requires explicit authority.
 - Before binding, repairing or sharing: [Integrity boundaries](#integrity-boundaries).
 
@@ -96,6 +97,10 @@ The History Observer reads only the compact history summary generated from canon
 - replay fidelity and bound commit.
 
 Do not present the ledger as a changelog alone. A human should be able to follow cause, progress, evidence, and final rationale without reading machine IDs or raw event payloads.
+
+## Read-only queries
+
+History queries, including `--doctor`, `--intent`, `--path`, `--commit` and `--replay`, create no project root, `.pyramid` directory or lock file. An error for a missing, moved or unreadable project exits 2. It does not show that history is absent or that work was lost. Confirm the current root, for example with `git worktree list`, and its access permissions, then query again. Do not recreate the old path or repair anything on that evidence.
 
 ## Recovery
 

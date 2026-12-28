@@ -9,7 +9,7 @@ import json
 import os
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -144,6 +144,12 @@ def require_supported_project(paths: dict[str, Path]) -> None:
         raise PyramidError(f"Unsupported Pyramid project format; this runtime requires V{PROJECT_FORMAT_VERSION}")
 
 
+def _check_locked_project(paths: dict[str, Path]) -> None:
+    if (paths["meta"] / "local-v1/switch.json").exists():
+        raise PyramidError("Incomplete storage transaction. Run storage recover")
+    require_supported_project(paths)
+
+
 @contextmanager
 def project_lock(paths: dict[str, Path], *, recovery=False):
     # Existing lock files let us wait for an in-progress V3 reset/restore before
@@ -156,9 +162,7 @@ def project_lock(paths: dict[str, Path], *, recovery=False):
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             if not recovery:
-                if (paths["meta"] / "local-v1/switch.json").exists():
-                    raise PyramidError("Incomplete storage transaction. Run storage recover")
-                require_supported_project(paths)
+                _check_locked_project(paths)
                 if paths["reselection"].exists():
                     from pyramid_reselect_transaction import recover_locked
                     recover_locked(paths)
@@ -185,6 +189,62 @@ def recover_reselection(paths):
     if paths["reselection"].exists():
         with project_lock(paths):
             pass
+
+
+def history_access_error(error: OSError) -> PyramidError:
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return PyramidError("Missing or moved Pyramid project. Check --project and retry at the current root.")
+    return PyramidError(f"Cannot read history ({error.strerror or type(error).__name__}). "
+                        "Check --project and access permissions.")
+
+
+def _check_history_directories(history: Path) -> None:
+    # Path.exists and glob can hide permission failures as missing ledger files.
+    for folder in (history, history / "records"):
+        try:
+            folder.stat()
+        except FileNotFoundError:
+            break
+        if not os.access(folder, os.R_OK | os.X_OK):
+            raise PyramidError("Cannot read history. Check --project and directory permissions.")
+
+
+@contextmanager
+def history_read(project: str | Path):
+    """Share the writer's lock without creating it, including on a moved checkout."""
+    try:
+        paths = project_paths(project)
+        meta = paths["meta"].stat()
+        try:
+            lock = paths["lock"].open("rb")
+        except FileNotFoundError:
+            # V3 copies can omit the lock. A first writer creates it before publishing.
+            lock = nullcontext()
+        with lock as handle:
+            if handle is not None and fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+
+            def check_location():
+                if handle is None:
+                    same_lock = not paths["lock"].exists()
+                else:
+                    same_lock = os.path.samestat(os.fstat(handle.fileno()), paths["lock"].stat())
+                if not same_lock or not os.path.samestat(meta, paths["meta"].stat()):
+                    raise PyramidError("Project changed during history read. Check --project and retry.")
+
+            check_location()
+            try:
+                _check_locked_project(paths)
+                if paths["reselection"].exists():
+                    raise PyramidError("Pending model change. Run validate with the same --project to recover, then retry history.")
+                _check_history_directories(paths["history"])
+                if not paths["plan"].exists() and not paths["history"].exists():
+                    raise PyramidError("No Pyramid plan or history at --project. Check the project root.")
+                yield paths
+            finally:
+                check_location()
+    except OSError as error:
+        raise history_access_error(error) from error
 
 
 def write_projection_text(path: Path, content: str) -> bool:
