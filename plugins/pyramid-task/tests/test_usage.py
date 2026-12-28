@@ -31,6 +31,7 @@ class UsageTests(unittest.TestCase):
         self.storage = self.root / 'usage'
         self.db = self.storage / 'usage.sqlite3'
         self.env = {**os.environ, 'PYRAMID_USAGE': 'on', 'PYRAMID_USAGE_DIR': str(self.storage),
+                    'PYRAMID_INVENTORY_DIR': str(self.root / 'inventory'),
                     'PYTHONDONTWRITEBYTECODE': '1'}
 
     def cli(self, *args, code=0, env=None):
