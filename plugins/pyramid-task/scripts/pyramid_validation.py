@@ -13,6 +13,7 @@ from pyramid_graph import (
     AUDIT_BLOCKING, EDGE_TYPES, EXECUTABLE_KINDS, ID_PATTERN, NODE_KINDS,
     SELECTIONS, START_BLOCKING,
 )
+from pyramid_rules import proposal_errors
 from pyramid_verification import validate_contracts
 
 
@@ -343,6 +344,11 @@ def _validate_plan_joint_gates(edges, node_map, primary_ids, contributing_childr
                 set(branch_children).issubset(dependency_closure(gate)) for gate in primary_gates
             ):
                 errors.append(f"{parent}: no primary audit gate covers every contributing branch")
+
+
+def validate_candidate(plan: dict[str, Any]) -> list[str]:
+    """Rule requests are checked on submission. A stored plan stays readable."""
+    return validate_plan(plan) + proposal_errors(plan)
 
 
 def validate_plan(plan: dict[str, Any]) -> list[str]:

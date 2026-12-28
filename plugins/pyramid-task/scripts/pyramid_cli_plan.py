@@ -51,6 +51,7 @@ def add_initial_commands(sub):
     new_intent.add_argument("--approved-by")
     new_intent.add_argument("--approval-reference")
     new_intent.add_argument("--approved-new-intent-sha256")
+    new_intent.add_argument("--approved-rules-sha256", help="Approve the rule changes in this preview")
     add_version(new_intent)
     add_json(new_intent)
     assess = sub.add_parser("assess", help="Preview or apply a brownfield system baseline")
@@ -86,6 +87,9 @@ def add_replan_commands(sub):
     mode.add_argument("--preview", action="store_true")
     mode.add_argument("--apply", action="store_true")
     replan.add_argument("--allow-intent-change", action="store_true")
+    replan.add_argument("--approved-by", help="Who approved the previewed rule changes")
+    replan.add_argument("--approval-reference", help="Where that approval was given")
+    replan.add_argument("--approved-rules-sha256", help="Approve the rule changes in this preview")
     add_version(replan)
     add_json(replan)
 
@@ -158,6 +162,7 @@ def run_plan(args):
                 approved_by=args.approved_by,
                 approval_reference=args.approval_reference,
                 approved_new_intent_sha256=args.approved_new_intent_sha256,
+                approved_rules_sha256=args.approved_rules_sha256,
                 expected_version=expected_guard(args),
             ), 0
     if args.command == "assess":
@@ -185,6 +190,9 @@ def run_plan(args):
                 apply=args.apply,
                 allow_intent_change=args.allow_intent_change,
                 expected_version=expected_guard(args),
+                approved_by=args.approved_by,
+                approval_reference=args.approval_reference,
+                approved_rules_sha256=args.approved_rules_sha256,
             ), 0
     if args.command == "expand":
             return expand_project(

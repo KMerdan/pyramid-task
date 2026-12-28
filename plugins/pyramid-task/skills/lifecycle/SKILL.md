@@ -59,6 +59,8 @@ Clean only generated graph, ready, Markdown, and browser artifacts, then regener
 python3 ../../scripts/pyramid.py clean --project <project-root> --json
 ```
 
+Reset and restore keep project-wide rules. Follow `../../references/project-rules.md` when they report rules or refuse a diverged history.
+
 Restore by archive ID or archived plan ID. The runtime first archives any current plan:
 
 ```bash

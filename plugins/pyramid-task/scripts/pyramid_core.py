@@ -448,8 +448,12 @@ def replan_project(
     apply: bool,
     allow_intent_change: bool = False,
     expected_version: int | dict[str, Any] | None = None,
+    *,
+    approved_by: str | None = None,
+    approval_reference: str | None = None,
+    approved_rules_sha256: str | None = None,
 ) -> dict[str, Any]:
-    return _pyramid_plan_commands.replan_project(project, plan_path, actor, reason, apply, allow_intent_change, expected_version, ports=_plan_ports())
+    return _pyramid_plan_commands.replan_project(project, plan_path, actor, reason, apply, allow_intent_change, expected_version, approved_by=approved_by, approval_reference=approval_reference, approved_rules_sha256=approved_rules_sha256, ports=_plan_ports())
 
 
 def reopen_node(
@@ -530,9 +534,10 @@ def new_intent_project(
     approved_by: str | None = None,
     approval_reference: str | None = None,
     approved_new_intent_sha256: str | None = None,
+    approved_rules_sha256: str | None = None,
     expected_version: int | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return _pyramid_plan_lifecycle.new_intent_project(project, plan_path, actor, reason, mode=mode, apply=apply, approved_by=approved_by, approval_reference=approval_reference, approved_new_intent_sha256=approved_new_intent_sha256, expected_version=expected_version, ports=_plan_ports())
+    return _pyramid_plan_lifecycle.new_intent_project(project, plan_path, actor, reason, mode=mode, apply=apply, approved_by=approved_by, approval_reference=approval_reference, approved_new_intent_sha256=approved_new_intent_sha256, approved_rules_sha256=approved_rules_sha256, expected_version=expected_version, ports=_plan_ports())
 
 
 def restore_project(

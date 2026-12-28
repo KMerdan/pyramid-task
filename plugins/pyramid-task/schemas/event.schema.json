@@ -56,6 +56,31 @@
             "after_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
           }
         },
+        "rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["recorded", "carried"],
+          "description": "Project rules this event recorded or brought along from the previous plan. Absent when it touched none.",
+          "properties": {
+            "recorded": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["id", "revision", "action", "authority"],
+              "properties": {
+                "id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1},
+                "action": {"enum": ["record", "revise", "retire"]},
+                "authority": {"enum": ["observed", "established", "mandatory"]}}}},
+            "carried": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false, "required": ["id", "revision"],
+              "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}}},
+            "approval": {
+              "type": "object", "additionalProperties": false,
+              "required": ["approved_by", "approval_reference", "rules_sha256"],
+              "properties": {
+                "approved_by": {"type": "string", "minLength": 1},
+                "approval_reference": {"type": "string", "minLength": 1},
+                "rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}
+          }
+        },
         "for_recovery": {
           "type": "boolean",
           "description": "For task.resumed, explicit recovery ownership was requested. It does not clear health, blockers, or verification. Absent in older events."

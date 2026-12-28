@@ -14,6 +14,7 @@ from pyramid_errors import PyramidError
 from pyramid_graph import (AUDIT_BLOCKING, EXECUTABLE_KINDS, EXECUTION_STATES, HEALTH_STATES,
     PLAN_LIFECYCLE_STATES, VERIFICATION_STATES, edges_from, edges_to, node_map)
 from pyramid_assurance_rules import assurance_blockers
+from pyramid_rules import record_errors
 from pyramid_verification import validate_proof_bindings
 
 SCHEMA_VERSION = 1
@@ -232,7 +233,7 @@ def clear_active_pause(item: dict[str, Any]) -> None:
 
 
 def validate_state(plan: dict[str, Any], state: dict[str, Any]) -> list[str]:
-    errors: list[str] = validate_proof_bindings(plan, state)
+    errors: list[str] = validate_proof_bindings(plan, state) + record_errors(state)
     expected = state_contract(plan)
     if state.get("schema_version") != expected["schema_version"]:
         errors.append(f"state.schema_version must be {expected['schema_version']}")

@@ -89,6 +89,52 @@
     "preserves": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "blockers": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changes", "unchanged", "carried", "approval_required", "rules_sha256"],
+      "description": "Present when the candidate requests rule changes or the project already has rules that outlive an intent.",
+      "properties": {
+        "changes": {"type": "array", "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "action", "from_revision", "to_revision", "current", "record", "needs_approval", "without_approval"],
+          "properties": {
+            "id": {"type": "string"},
+            "action": {"enum": ["record", "revise", "retire"]},
+            "from_revision": {"type": "integer", "minimum": 0},
+            "to_revision": {"type": "integer", "minimum": 1},
+            "current": {"type": ["object", "null"]},
+            "record": {
+              "type": "object",
+              "required": ["status", "statement", "source", "decision", "scope", "authority", "obligation", "reason"]
+            },
+            "needs_approval": {"type": "boolean"},
+            "without_approval": {
+              "description": "What applying without --approved-rules-sha256 does. Null means the whole submission is refused.",
+              "oneOf": [
+                {"type": "null"},
+                {"type": "object", "additionalProperties": false, "required": ["unchanged"],
+                 "properties": {"unchanged": {"type": "string", "minLength": 1}}},
+                {"type": "object", "additionalProperties": false, "required": ["authority", "scope", "unresolved"],
+                 "properties": {"authority": {"enum": ["observed", "established", "mandatory"]},
+                                "scope": {"type": "object"}, "unresolved": {"type": "array", "items": {"type": "object"}}}}
+              ]
+            }
+          }
+        }},
+        "unchanged": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "revision", "reason"],
+          "properties": {"id": {"type": "string"}, "revision": {"type": ["integer", "null"]}, "reason": {"type": "string"}}
+        }},
+        "carried": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "revision"],
+          "properties": {"id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}
+        }},
+        "approval_required": {"type": "boolean"},
+        "rules_sha256": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-f0-9]{64}$"}]}
+      }
+    },
     "approval_required": {"type": "boolean"},
     "new_intent_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
   }
