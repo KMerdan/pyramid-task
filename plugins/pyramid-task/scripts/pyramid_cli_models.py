@@ -61,7 +61,7 @@ def add_commands(sub):
             cmd.add_argument("--operation", required=True, choices=OPERATIONS)
             cmd.add_argument("--policy", help="Four selected models, for initial planning only")
             cmd.add_argument("--coverage-gate", metavar="FILE|off",
-                             help="Approved coverage_gate JSON fragment or off. This build records hard gates but cannot pass them.")
+                             help="Approved coverage_gate JSON fragment or off. Use coverage --collect for an approved hard gate.")
         if action in ("run", "preflight", "context", "budget", "pending-checks"):
             cmd.add_argument("--node")
             cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,

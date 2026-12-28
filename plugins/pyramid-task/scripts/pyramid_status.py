@@ -156,6 +156,9 @@ def render_status(data):
         lines = [f'Execution: {data["execution"]} · recorded verification: {data["verification"]}']
     else:
         lines = overview_lines(data)
+    if (status := data.get("line_coverage")) and status["applicability"] == "required":
+        lines.append(f'Line coverage · current {status["current"]["reason"]} · '
+                     f'last decision {status["historical"]["verdict"] or "unknown"}')
     if activity := data.get("model_activity"):
         lines.append(f'Published stages · work {activity["work"]} · reviews {activity["review"]} '
                      f'({activity["focused"]} changes-only) · audit candidates {activity["audit"]}')

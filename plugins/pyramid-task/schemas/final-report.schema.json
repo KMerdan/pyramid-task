@@ -19,6 +19,7 @@
     "decisions": {"type": "array"},
     "evidence": {"type": "array"},
     "residual_risks": {"type": "array", "items": {"type": "string"}},
+    "line_coverage": {"type": "object", "required": ["schema", "applicability", "scope", "minimum", "current", "historical"], "properties": {"schema": {"const": "pyramid-coverage-status-v1"}}},
     "change_dossier": {"type": "string"}
   }
 }

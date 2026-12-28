@@ -11,7 +11,7 @@ Read `../../references/expansion-contract.md` and `../../references/graph-contra
 
 For schema-2 and schema-3 plans, read `../../references/development-harness.md`. Preserve the parent's proof contract and cover each new child criterion, reusing a procedure only when it actually proves that child. Keep missing harness setup within the approved subtree; do not introduce an unrelated testing platform.
 
-Expansion keeps the plan schema and coverage gate. Under a hard gate the new joint gate cannot pass in this build; see `../../references/code-coverage.md` before proposing it.
+Expansion keeps the plan schema and coverage gate. Under a hard gate the new joint gate also needs current coverage evidence; see `../../references/code-coverage.md` before proposing it.
 
 ## Decide whether to propose
 

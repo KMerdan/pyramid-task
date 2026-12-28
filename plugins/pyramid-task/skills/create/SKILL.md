@@ -9,7 +9,7 @@ Follow `../../references/model-routing.md` before drafting a new intent. Present
 
 Create a plan only after the intended final state is clear enough to test. Begin with the current demonstrable baseline and the smallest honest ladder of usable states to that intent, then decompose the ladder into a claim-and-evidence task pyramid.
 
-After scoping the intent, ask whether to enforce a minimum line-coverage percentage. Confirm scope, baseline, exclusions and runner per `../../references/code-coverage.md`. Preserve repository requirements. Explain that this build records hard gates but cannot pass them. Record the approved gate in plan schema 3 or the explicit opt-out in schema 2.
+After scoping the intent, ask whether to enforce a minimum line-coverage percentage. Confirm scope, baseline, exclusions and runner per `../../references/code-coverage.md`. Preserve repository requirements. Explain that a hard gate blocks joint audit, final audit and closure until collected evidence passes. Record the approved gate in plan schema 3 or the explicit opt-out in schema 2.
 
 Read `../../references/development-harness.md` while defining proof. Use schema-2 proof contracts with minimal outcome-scoped external, internal and applicable visual observations; reuse current tools and checks and add only missing capability before acceptance. Use `../../assets/example-harness-plan.json` for the current contract; the schema-1 example covers unbound verification within V3, not V2 project support.
 

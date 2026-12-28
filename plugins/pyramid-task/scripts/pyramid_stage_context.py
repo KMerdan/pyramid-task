@@ -4,6 +4,7 @@ from pathlib import PureWindowsPath
 
 from pyramid_assurance_rules import assurance_summary
 from pyramid_coverage_planning import repository_coverage_blockers
+from pyramid_coverage_io import coverage_status
 from pyramid_errors import PyramidError
 from pyramid_files import load_json
 from pyramid_graph import node_map
@@ -289,8 +290,9 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
             reclaimed = max(0, len(encode_context(locators).encode()) - len(encode_context(projected).encode()))
             background.insert(0, (source + "#/progress", handoff["progress"]))
         if operation == "audit":
-            blockers = (repository_coverage_blockers(paths["root"], plan) +
-                        _audit_prerequisite_errors(plan, state, nodes[nid]) +
+            policy = repository_coverage_blockers(paths["root"], plan)
+            lines = coverage_status(paths, plan, state, policy_blockers=policy)
+            blockers = (policy + _audit_prerequisite_errors(plan, state, nodes[nid], lines) +
                         _audit_proof_dependencies(paths, plan, state, nodes[nid]) +
                         _proof_errors(paths, plan, state, {nid}) + packet.get("assurance", {}).get("blockers", []))
             required["audit_blockers"] = sorted(set(blockers))

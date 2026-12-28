@@ -25,8 +25,7 @@ def _read_gate(path: Path, *, repository: bool = False) -> dict:
     return data["coverage_gate"]
 
 
-def _verify_base(root: Path, base: str) -> None:
-    # Require a local commit, not an abbreviated name, a tag, or a tree.
+def _local_git(root: Path, *arguments: str, data: bytes | None = None) -> bytes:
     git = shutil.which("git")
     if not git or Path(git).resolve().is_relative_to(root):
         raise PyramidError("Changed-line coverage requires Git outside the project")
@@ -35,14 +34,18 @@ def _verify_base(root: Path, base: str) -> None:
                GIT_ALLOW_PROTOCOL="", GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0",
                GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     try:
-        args = [str(Path(git).resolve()), "--no-pager", "-c", "core.fsmonitor=false",
-                "rev-parse", "--show-toplevel", "--verify", base + "^{commit}"]
-        result = subprocess.run(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PyramidError("Cannot verify coverage_gate.base") from exc
-    lines = result.stdout.splitlines()
-    if result.returncode or len(lines) != 2 or lines[1] != base.encode():
+        args = [str(Path(git).resolve()), "--no-pager", "-c", "core.fsmonitor=false", *arguments]
+        result = subprocess.run(args, cwd=root, env=env, input=data if data is not None else b"",
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise PyramidError("Cannot verify coverage_gate.base as a local commit") from exc
+    return result.stdout
+
+
+def _verify_base(root: Path, base: str) -> None:
+    # Require a local commit, not an abbreviated name, a tag, or a tree.
+    lines = _local_git(root, "rev-parse", "--show-toplevel", "--verify", base + "^{commit}").splitlines()
+    if len(lines) != 2 or lines[1] != base.encode():
         raise PyramidError("coverage_gate.base must identify an existing commit in this Git worktree")
     try:
         at_root = root.samefile(os.fsdecode(lines[0]))

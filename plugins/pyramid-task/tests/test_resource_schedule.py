@@ -144,3 +144,13 @@ class Recovery(ResourceCase):
         self.assertEqual(out["claims"]["resources"], [])
         self.assertEqual(out["summary"]["verified_cleaned"], 12)
         self.assertLess(self.db.stat().st_size + self.out.stat().st_size, 65536)
+
+
+class CoverageScheduling(ResourceCase):
+    def test_only_recorded_collections_refresh_registered_resources(self):
+        self.held()
+        for apply, code, expected in [(False, 0, 0), (True, 0, 1), (True, 1, 1), (True, 2, 0)]:
+            args = Namespace(command="coverage", apply=apply, project=str(self.root))
+            with self.subTest(collect=apply, code=code), patch.object(schedule, "refresh") as hook:
+                schedule.dispatch(args, lambda _: (dict(schema="pyramid-coverage-status-v1"), code))
+                self.assertEqual(expected, hook.call_count)

@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from pyramid_assurance_contracts import PROJECT_FORMAT_VERSION
 from pyramid_change_io import _invalidate_assurance_for_change
+from pyramid_coverage_io import coverage_status, decision
 from pyramid_coverage_planning import check_coverage_decision, repository_coverage_blockers
 from pyramid_coverage_policy import coverage_applies, coverage_blockers
 from pyramid_errors import PyramidError
@@ -498,18 +499,23 @@ def close_project(
                 **compiled,
             }
         manifest, baseline, assurance = load_assurance_bundle(paths, plan)
-        errors = repository_coverage_blockers(paths["root"], plan) + completion_errors(
+        policy = repository_coverage_blockers(paths["root"], plan)
+        lines = coverage_status(paths, plan, state, policy_blockers=policy)
+        errors = policy + completion_errors(
             plan,
             state,
             baseline,
             assurance,
             implementation_frontier(paths),
+            lines,
         )
         errors.extend(_proof_errors(paths, plan, state))
         if errors:
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
         completed_at = ports.clock()
         report = _completion_report(plan, state, actor, completed_at)
+        if isinstance(plan.get("coverage_gate"), dict):
+            report["line_coverage"] = dict(lines, historical=decision(lines, "pass"))
         report_id = f"FINAL-{slugify(plan['plan_id']).upper()}-R{plan['revision']}-G{state['graph_version'] + 1}"
         report_json = paths["reports"] / f"{report_id}.json"
         report_markdown = paths["reports"] / f"{report_id}.md"
@@ -562,6 +568,7 @@ def close_project(
             after=copy.deepcopy(lifecycle),
             payload={
                 "report_json": str(report_json.relative_to(paths["root"])),
+                **({"line_coverage": report["line_coverage"]["historical"]} if "line_coverage" in report else {}),
                 "report_markdown": str(report_markdown.relative_to(paths["root"])),
                 "change_dossier_json": str(dossier_json.relative_to(paths["root"])) if dossier_json else None,
                 "change_dossier_markdown": str(dossier_markdown.relative_to(paths["root"])) if dossier_markdown else None,

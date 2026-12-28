@@ -316,8 +316,9 @@ def completion_errors(
     baseline: dict[str, Any] | None = None,
     assurance: dict[str, Any] | None = None,
     frontier: dict[str, dict[str, Any]] | None = None,
+    line_coverage: dict | None = None,
 ) -> list[str]:
-    errors = coverage_blockers(plan)
+    errors = coverage_blockers(plan, None, line_coverage)
     intent_id = plan["intent"]["id"]
     if state["nodes"][intent_id]["verification"] != "passed":
         errors.append(f"Final intent {intent_id} has not passed its audit")
