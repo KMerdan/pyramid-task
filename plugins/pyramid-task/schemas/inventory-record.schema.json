@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/inventory-record.schema.json",
+  "title": "Last validated private inventory observation for one live project",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "authority", "freshness", "observation", "title", "last_activity", "validated_at", "archive_id", "restored_from", "history", "unfinished", "digest"],
+  "properties": {
+    "schema": {"const": "pyramid-inventory-record-v1"},
+    "authority": {"const": "reference_only"},
+    "freshness": {"const": "last_known"},
+    "observation": {
+      "$ref": "identity-observation.schema.json",
+      "properties": {
+        "role": {"const": "live"},
+        "status": {"const": "verified"},
+        "guard": {"$ref": "#/$defs/digest"},
+        "identities": {"properties": {
+          "checkout": {"type": "object", "properties": {"registered": {"const": true}}}
+        }},
+        "revision": {"properties": {"event": {"type": "object"}}}
+      }
+    },
+    "title": {"type": "string", "minLength": 1},
+    "last_activity": {"type": "string", "format": "date-time"},
+    "validated_at": {"type": "string", "format": "date-time"},
+    "archive_id": {"$ref": "#/$defs/optional"},
+    "restored_from": {"$ref": "#/$defs/optional"},
+    "history": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+    "unfinished": {"type": "array", "items": {"$ref": "#/$defs/task"}},
+    "digest": {"$ref": "#/$defs/digest"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])"},
+    "optional": {"type": ["string", "null"], "minLength": 1},
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record_id", "record_type", "plan_id", "sha256"],
+      "properties": {
+        "record_id": {"type": "string", "minLength": 1},
+        "record_type": {"enum": ["intent-start", "intent-chronicle", "code-binding"]},
+        "plan_id": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "execution", "verification", "owner", "lease_expires_at", "active_handoff_id", "paused_by", "pause_mode", "last_handoff_id", "last_paused_by"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "execution": {"enum": ["planned", "working", "paused", "implemented", "needs-rework"]},
+        "verification": {"enum": ["unverified", "pending", "failed"]},
+        "owner": {"$ref": "#/$defs/optional"},
+        "lease_expires_at": {"type": ["string", "null"], "format": "date-time"},
+        "active_handoff_id": {"$ref": "#/$defs/optional"},
+        "paused_by": {"$ref": "#/$defs/optional"},
+        "pause_mode": {"enum": ["hold", "handoff", null]},
+        "last_handoff_id": {"$ref": "#/$defs/optional"},
+        "last_paused_by": {"$ref": "#/$defs/optional"}
+      }
+    }
+  }
+}

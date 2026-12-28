@@ -103,6 +103,16 @@ def dispatch_project(args, invoke, root):
     registered = (root / local.REGISTRY).exists()
     if not active:
         data, code = invoke(args)
+        # Reselection already binds resources in its own transaction. Only the
+        # committed event advances the inventory, even if projections are pending.
+        if (not code and args.command == "models" and getattr(args, "action", None) == "reselect"
+                and args.apply):
+            from pyramid_model_reselect import EVENT_TYPE
+            event = data.get("event")
+            if (isinstance(event, dict) and event.get("type") == EVENT_TYPE
+                    and isinstance(event.get("id"), str) and event["id"].strip()):
+                from pyramid_inventory_io import after_commit
+                after_commit(root, data)
         if registered and args.command == "doctor" and not code:
             try:
                 data["resource_status"] = local.command(project, "inspect")["status"]
@@ -135,4 +145,7 @@ def dispatch_project(args, invoke, root):
         except (OSError, ValueError, KeyError, TypeError, PyramidError):
             data["resource_status"] = "protected"
             data["resource_action"] = "resources reconcile"
+    if not code:
+        from pyramid_inventory_io import after_commit
+        after_commit(root, data)
     return data, code
