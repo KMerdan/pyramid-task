@@ -40,10 +40,22 @@ def check_claim(paths, plan_id, nid):
         yield True
 
 
+@contextmanager
+def report_refused_on_error(paths, nid):
+    """An interrupted direct Check must still disclose unversioned results, without changing the stop."""
+    try:
+        yield
+    except PyramidError as exc:
+        report = beside_findings(paths, {nid: {}})[nid]
+        if "refused" in report:
+            exc.refused = report["refused"]
+        raise
+
+
 def direct_check(paths, operation, nid, budget, binding, memory, instructions, output, *, worker,
                  retry_denied=None, approval_reference=None, **kwargs):
     """Run an explicit audit. Scans find its candidate until the coordinator submits it."""
-    with check_claim(paths, binding["plan_id"], nid) as claimed:
+    with report_refused_on_error(paths, nid), check_claim(paths, binding["plan_id"], nid) as claimed:
         if not claimed:
             raise PyramidError("A Check is already running for this task")
         with project_lock(paths):

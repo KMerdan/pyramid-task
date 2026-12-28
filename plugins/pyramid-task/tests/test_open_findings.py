@@ -82,7 +82,8 @@ class FindingCase(checks.CheckCase):
         """Beside its own result it tells what the preview lists for the node, and where to read that."""
         files = [*self.folder.glob("*.json"), *(self.paths["meta"] / "model-runs").glob("*.json")]
         reason = report.get("reason", "")
-        self.assertEqual("Another result of this version" in reason, "Inspect them before you submit a result" in reason)
+        described = ("Another result of this version", "Refused 5.3.0 Check", "A saved Check file cannot be verified")
+        self.assertEqual(any(text in reason for text in described), "Inspect them before you submit a result" in reason)
         text = " ".join([*report.get("blockers", ()), reason])
         for entry in self.dropped():
             digest = entry.get("output_sha256") or entry.get("refused", {}).get("output_sha256")
@@ -92,7 +93,7 @@ class FindingCase(checks.CheckCase):
             self.assertIn(entry.get("unreadable", ""), text)
             self.assertIn(entry.get("refused", {}).get("reason", ""), text)
             if digest:
-                named = [load_json(path) for path in files if str(path) in text]
+                named = [load_json(path) for path in files if str(path) in text and str(path) not in entry.get("unreadable", "")]
                 self.assertIn(digest, [value for saved in named for value in (canonical_sha256(saved),
                                                                               saved.get("output_sha256"))])
 
@@ -264,13 +265,14 @@ class CheckResults(FindingCase):
                 if older:
                     self.as_5_3_receipt(check["model_run"])
                 self.assertEqual(1, len(self.listed()))
-                self.accept(node, check, "pass" if reply is answer else "fail")
+                submit = self.submit_before_upgrade if older else self.accept
+                submit(node, check, "pass" if reply is answer else "fail")
                 self.assertEqual([], self.dropped())
                 self.receipt(check["model_run"]).write_text("{")
                 self.assertEqual([], self.dropped())
 
     def test_submitted_result_retires_the_others_of_its_node(self):
-        """The preview lists what `audit` still accepts, whichever version saved the receipt."""
+        """Unversioned gate findings stay visible as refused while the binding still matches."""
         verdicts = (answer, "pass"), (finds_a_defect, "fail"), (needs_proof, "fail")
         cases = (case for case in product((NODE, GATE, OUTCOME), verdicts, (False, True))
                  if case[:2] != (OUTCOME, verdicts[2]))  # Only executable work can wait for proof.
@@ -287,9 +289,11 @@ class CheckResults(FindingCase):
                 waiting = node, "audit", "second", "link"
                 self.assertIn(waiting, self.listed())
                 self.assertEqual(2, len(self.listed()))
+                legacy = older and node == GATE
+                self.assertEqual(legacy, any("refused" in e for e in self.dropped()))
                 self.accept(node, first, verdict)
                 before = self.ledger()
-                self.assertEqual([], self.listed())
+                self.assertEqual([waiting] if legacy else [], self.listed())
                 with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{OUTDATED}"):
                     self.accept(node, second, "fail")
                 self.assertEqual(before, self.ledger())
@@ -312,7 +316,7 @@ class CheckResults(FindingCase):
                 self.assertEqual("pass", self.accept(node, check)["status"])
 
     def test_result_of_an_earlier_version_is_closed(self):
-        """The versions of a gate share one binding. The receipt or the packet tells them apart."""
+        """The versions of a gate share one binding. Only a versioned receipt distinguishes them."""
         for node, older in self.cases(product((NODE, GATE), (False, True))):
             with self.subTest(node=node, older=older):
                 self.reach(node)
@@ -320,9 +324,10 @@ class CheckResults(FindingCase):
                 if older:
                     self.as_5_3_receipt(check["model_run"])
                 self.reopen(node)
-                self.assertEqual([], self.listed())
+                expected = [(node, "audit", "first version")] if older and node == GATE else []
+                self.assertEqual(expected, self.listed())
                 self.check(node, with_note("second version"))
-                self.assertEqual([(node, "audit", "second version")], self.listed())
+                self.assertCountEqual([*expected, (node, "audit", "second version")], self.listed())
 
     def test_replaced_result_keeps_its_finding(self):
         """Both results can still be submitted, so both files stay. Without a file the receipt keeps what it said."""
@@ -393,7 +398,20 @@ class CheckResults(FindingCase):
         with self.host() as host:
             report = self.pending()
             self.assertEqual(("ready", check, []), (report["status"], report["model_run"], host.nodes))
-        self.assertRegex(report["reason"], f"Another result of this version cannot be used. .*{damaged}")
+        self.assertEqual(1, report["reason"].count("Another result of this version"))
+        self.assertEqual(1, report["reason"].count(str(damaged)))
+        entry, = self.dropped()
+        self.assertIn(str(damaged), entry["unreadable"])
+        self.assertEqual(["first"], entry["notes"])
+
+    def test_damaged_receipt_after_rework_does_not_claim_the_current_version(self):
+        self.cover()
+        check = self.check(GATE, with_note("previous"))
+        self.receipt(check["model_run"]).write_text("{")
+        self.reopen(GATE)
+        new = self.check(GATE)
+        self.assertIn(check["output"], new["reason"])
+        self.assertNotIn("of this version", new["reason"])
 
     def test_report_of_an_outdated_result_names_nothing_of_the_next_version(self):
         """Another session can rework the first task while the same scan checks the second one."""
@@ -479,7 +497,7 @@ class CheckResults(FindingCase):
                     damage()
                     self.assertEqual([(NODE, "audit", *notes)], self.listed())
                     problems = self.problems()
-                    self.assertEqual([NODE] * len(texts), [node for node, _ in problems])
+                    self.assertEqual([NODE], [node for node, _ in problems])
                     for text in texts:
                         self.assertIn(text, str(problems))
 
@@ -835,9 +853,10 @@ class OlderResults(FindingCase):
         return {**json.loads(copy), "title": f"Another {name}"}
 
     def assert_counts(self, accepted, node, check):
-        """The preview lists a result exactly while `audit` accepts it. A refusal changes no file."""
+        """The preview offers a result exactly while `audit` accepts it. A refusal changes no file."""
         def listed():
-            return [entry for entry in self.listed() if entry[2:] == ("saved by 5.3",)]
+            return [(e["node"], e["operation"], *e["notes"]) for e in self.dropped()
+                    if e.get("notes") == ["saved by 5.3"] and "output_sha256" in e]
 
         self.assertEqual([(node, "audit", "saved by 5.3")] if accepted else [], listed())
         if accepted:
@@ -863,8 +882,8 @@ class OlderResults(FindingCase):
                 check, = filter(None, [step() for step in steps])
                 self.assert_counts(accepted, node, check)
 
-    def test_result_counts_while_nothing_changes_its_node(self):
-        """An upgrade costs no Check then."""
+    def test_upgrade_of_an_unchanged_node_needs_one_new_gate_check(self):
+        """The outcome here includes its validating gate. Its own receipt stays usable."""
         def rejected_intent(node):
             self.verdict(INTENT, finds_a_defect, "fail")
 
@@ -882,11 +901,12 @@ class OlderResults(FindingCase):
                     change(node)
                 elif entry == "automatic":
                     with self.host() as host:
-                        self.assertEqual(("ready", []), (self.pending("--node", node)["status"], host.nodes))
-                self.assert_counts(True, node, check)
+                        self.assertEqual("ready", self.pending("--node", node)["status"])
+                        self.assertEqual([GATE] if node == GATE else [], host.nodes)
+                self.assert_counts(node != GATE, node, check)
 
-    def test_result_of_a_gate_counts_only_for_the_version_that_it_audited(self):
-        """The guard contains the work below the gate only. 5.3 also audits a gate that nobody has implemented yet."""
+    def test_no_gate_history_proves_an_unversioned_result(self):
+        """Even a new binding and a matching packet cannot rule out a Git checkout."""
         def claim():
             self.claimed = self.cli("take", "--node", GATE, "--actor", "worker")["packet"]
 
@@ -913,12 +933,12 @@ class OlderResults(FindingCase):
         work, saved, rework, rework_below, review = (self.implement_gate, self.saved, self.rework, self.rework_below,
                                                      self.review)
         self.follow(GATE, {
-            "after a rework": (True, [work, rework, saved]),
-            "after a failed audit": (True, [work, reject, work, saved]),
-            "after a missing proof": (True, [work, miss_proof, saved]),
-            "after a finding": (True, [work, review, saved]),
-            "after other work in a restored project": (True, [self.branch, rework_below, work, saved]),
-            "after a replan of a restored project": (True, [self.branch, self.replan, work, saved]),
+            "after a rework": (False, [work, rework, saved]),
+            "after a failed audit": (False, [work, reject, work, saved]),
+            "after a missing proof": (False, [work, miss_proof, saved]),
+            "after a finding": (False, [work, review, saved]),
+            "after other work in a restored project": (False, [self.branch, rework_below, work, saved]),
+            "after a replan of a restored project": (False, [self.branch, self.replan, work, saved]),
             "before the work": (False, [saved, work]),
             "during the work": (False, [claim, saved, release, work]),
             "before a rework": (False, [work, saved, rework]),
@@ -955,12 +975,11 @@ class OlderResults(FindingCase):
 
     def test_result_is_not_proven_by_a_packet_that_cannot_be_built(self):
         """5.3 can have used a larger budget than the default one."""
-        self.cover()
-        self.implement_gate()
-        check = self.saved()
+        self.reach(OUTCOME)
+        check = self.saved_outcome()
         for budget in self.cases((1000, pyramid_check_legacy.DEFAULT_CONTEXT_BYTES)):
             with self.subTest(budget=budget), patch.object(pyramid_check_legacy, "DEFAULT_CONTEXT_BYTES", budget):
-                self.assert_counts(budget > 1000, GATE, check)
+                self.assert_counts(budget > 1000, OUTCOME, check)
 
     def add_task_beside_gate(self, plan):
         plan["nodes"] += [self.another(plan, "TASK-201", "TASK-202"), self.another(plan, GATE, "GATE-900")]
@@ -982,7 +1001,7 @@ class OlderResults(FindingCase):
             with self.subTest(drifted=drifted), self.host(*["offline"] * 9):
                 with patch.object(pyramid_task_commands, "_record_scope_drift", drift if drifted else lambda *_: ([], [])):
                     self.implemented("TASK-202")
-                self.assert_counts(not drifted, GATE, check)
+                self.assert_counts(False, GATE, check)
 
     def test_plan_revision_does_not_separate_two_branches(self):
         """An amendment changes only its own task, so the gate beside it gets the binding of the other branch again."""
@@ -995,7 +1014,7 @@ class OlderResults(FindingCase):
         work = self.implement_gate
         self.follow(GATE, {
             "on another branch": (False, [self.branch, amend, work, self.saved, self.branch, amend, work]),
-            "without a restore": (True, [work, amend, self.saved])})
+            "without a restore": (False, [work, amend, self.saved])})
 
     def test_binding_proves_a_task_and_the_intent_unless_the_project_was_restored(self):
         """After a second restore of the same archive the ledger looks as it did after the first."""
@@ -1097,13 +1116,11 @@ class OlderResults(FindingCase):
             with patch.multiple(pyramid_check_legacy, **calls):
                 return sorted(entry[2] for entry in self.listed()), *(calls[name].call_count for name in names)
 
-        self.reach(GATE)
-        self.implement_gate()
-        self.accept(GATE, self.saved(note="submitted"))
+        self.reach(OUTCOME)
+        self.accept(OUTCOME, self.saved(OUTCOME, note="submitted"))
         self.assertEqual(([], 1, 1, 0), cost())
-        self.rework()
         for note in ("first", "second"):
-            self.saved(note=note)
+            self.saved(OUTCOME, note=note)
         self.assertEqual((["first", "second"], 1, 1, 1), cost())
 
     def move_gate(self, plan):
@@ -1138,7 +1155,7 @@ class OlderResults(FindingCase):
                     self.as_5_3_receipt(check["model_run"])
                 if start:
                     rework(start)
-                self.assert_counts(not start, OUTCOME, check)
+                self.assert_counts(not older and not start, OUTCOME, check)
 
 
     def test_upgrade_across_git_branches_with_identical_reports(self):
@@ -1252,6 +1269,22 @@ class OlderResults(FindingCase):
         self.assertEqual(old["model_run"]["output_sha256"], new["model_run"]["output_sha256"])
         self.assertNotIn("refused", new)
         self.assert_offered(GATE, new)
+        self.assertEqual([], self.dropped())
+
+    def test_refused_gate_is_visible_even_if_the_new_check_cannot_run(self):
+        self.cover()
+        self.implement_gate()
+        check = self.saved(entry="automatic")
+        reason = self.assert_needs_check(GATE, check)
+        with self.host("approval denied") as host:
+            first = self.pending("--node", GATE)
+            held = self.direct(node=GATE)
+            again = self.pending()
+            self.assertEqual([GATE], host.nodes)
+        for report in first, held, again:
+            self.assertTrue(report["interruption"]["denied"])
+            self.assertEqual(first["hold_sha256"], report["hold_sha256"])
+            self.assertEqual([reason], [entry["reason"] for entry in report["refused"]])
 
 
 class PacketSizes(FindingCase):

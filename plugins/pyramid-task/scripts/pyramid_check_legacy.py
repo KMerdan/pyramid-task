@@ -12,7 +12,7 @@ from itertools import product
 
 from pyramid_errors import PyramidError
 from pyramid_files import listed, load_json, project_paths
-from pyramid_graph import node_map
+from pyramid_graph import edges_from, node_map
 from pyramid_model_receipts import run_binding
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_stage_dispatch import active_binding
@@ -92,6 +92,11 @@ def recorded(paths):
             yield plan["plan_id"], nid, None, None, set(names(event))
 
 
+def version_required(nid):
+    return (f"The 5.3.0 receipt cannot prove which version of {nid} was checked. "
+            "Run a new Check with models run --operation audit. The earlier result stays in history.")
+
+
 class Ledger:
     """What only the ledger tells about the version of a node, and what it proves about a receipt of 5.3. Read once."""
 
@@ -114,13 +119,23 @@ class Ledger:
         """The newest restore. 5.4 starts a selection generation with it. 5.3 does not, so only this event tells."""
         return next((event["id"] for event in self.events if event.get("type") == "plan.restored"), None)
 
+    def needs_version(self, nid):
+        """Git can replace a gate's implementation without changing its report or leaving a ledger event."""
+        node = node_map(self.plan)[nid]
+        if node["kind"] != "outcome":
+            return node["kind"] == "audit"
+        covered = _covered_assurance_tasks(self.plan, node)
+        return any(edge["to"] not in covered for edge in edges_from(self.plan, nid, {"validated-by"}))
+
     def proves(self, record):
         """Whether a result with the current binding can only concern its node as it is now.
 
         A restore replaces the ledger, and what it replaced can have had the same binding. Otherwise the binding
-        proves it for a task and the intent. A gate or outcome can change while the work in the binding does not.
-        Then the packet must show the node as it is now, and the node may not have looked the same before.
+        proves it for a task and the intent. An outcome whose guard covers all its gates can still have had
+        another verdict. Check the packet and the history of that node as well.
         """
+        if self.needs_version(record["binding"]["node"]):
+            return False
         node = node_map(self.plan)[record["binding"]["node"]]
         own = beyond_guard(self.plan, node)
         work = _covered_assurance_tasks(self.plan, node) - {self.plan["intent"]["id"]}

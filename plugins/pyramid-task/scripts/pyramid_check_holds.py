@@ -259,6 +259,11 @@ class Check:
             if self.ledger.proves(receipt) if version is None else version == self.version:
                 yield receipt
 
+    def refused_legacy(self, run):
+        """Only after looking for a current receipt, including any with an identical result."""
+        if self.ledger.needs_version(self.binding["node"]):
+            return next((r for r in equal_runs(self.ledger.paths, run) if r.get("audited_sha256") is None), None)
+
     @property
     def candidate(self):
         """An explicit or approved result stays valid until its subject changes, whatever packet produced it."""

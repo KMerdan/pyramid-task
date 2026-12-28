@@ -13,6 +13,7 @@ from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
 from pyramid_check_holds import audit_binding, locate
+from pyramid_check_legacy import version_required
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
@@ -605,6 +606,8 @@ def audit_node(
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], check.binding["guard"])
             receipt = next(check.receipts(model_run["model_run"]), None)
             if not receipt:
+                if check.refused_legacy(model_run["model_run"]):
+                    raise PyramidError(version_required(nid))
                 raise PyramidError(outdated(nid, model_run["model_run"]))
             model_run["model_run"] = receipt
         evidence, pending = examine(paths, plan, state, nid, evidence, result_value)

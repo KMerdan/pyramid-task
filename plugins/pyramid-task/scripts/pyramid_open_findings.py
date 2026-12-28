@@ -9,7 +9,7 @@ import re
 
 from pyramid_audit_rules import refusal
 from pyramid_check_holds import audit_binding, locate
-from pyramid_check_legacy import Ledger
+from pyramid_check_legacy import Ledger, version_required
 from pyramid_errors import PyramidError, described, sentences
 from pyramid_files import listed, load_json, project_lock
 from pyramid_model_receipts import failed_checks, kept_name, load_receipt, receipt_path
@@ -105,18 +105,14 @@ def current_checks(paths, plan, state, baseline, assurance, nodes):
 
 
 def unsubmitted_checks(paths, plan, state, checks, receipts, submitted):
-    """The notes and failed checks of every verified Check result that answers its node as it is now, and its files.
+    """Open findings and the files that prove them, including refused results of the current binding.
 
-    `audit` accepts no others. `refused` tells why it would not accept this one either, but its findings retire all
-    the same. The receipt keeps them when the result file is gone. A receipt of 5.3 has no failed checks, and its
-    version must be proven.
+    A 5.3 receipt cannot identify the version of a gate. Keep its findings visible for inspection, never
+    as a candidate. Only a matching submission in this ledger can show that the result was recorded here.
     """
     folder = paths["meta"] / "model-runs" / "checks"
     saved, damaged = saved_records(folder)
     candidates = {check.candidate.stem: nid for nid, check in checks.items()}
-    for name, problem in damaged.items():
-        yield {"node": candidates.get(name.partition(".")[0]), "operation": "audit",
-               "unreadable": problem}, [folder / f"{name}.json"]
     proven = {record["output_sha256"] for record in (*receipts.values(), *submitted.values())}
     results, files = {}, {}
     for name, result in saved.items():
@@ -127,7 +123,7 @@ def unsubmitted_checks(paths, plan, state, checks, receipts, submitted):
             yield {"node": target, "operation": "audit", "unreadable": f"No receipt proves {path}"}, [path]
 
     current = {canonical_sha256(check.binding): nid for nid, check in checks.items()}
-    for record in receipts.values():
+    for name, record in receipts.items():
         nid, digest = current.get(canonical_sha256(record["binding"])), record["output_sha256"]
         if not nid:
             continue
@@ -138,20 +134,47 @@ def unsubmitted_checks(paths, plan, state, checks, receipts, submitted):
         except UNREADABLE as exc:
             yield {**entry, "unreadable": str(exc)}, [receipt]
             continue
-        record = next(checks[nid].receipts(record), None)
-        if not record:
-            continue
+        check = checks[nid]
+        current_receipt = next(check.receipts(record), None)
+        if current_receipt is None:
+            if submitted.get(name) == record:
+                continue  # A submitted 5.4 result also accounts for an identical earlier finding.
+            legacy = check.refused_legacy(record)
+            if not legacy:
+                continue
+            if legacy != record:
+                name = kept_name(name, legacy)
+                receipt = receipt.with_name(name + ".json")
+            if submitted.get(name) == legacy:
+                continue
+            record = legacy
+        else:
+            record = current_receipt
         # The digest proves the result file, so it goes first.
         result = results.get(digest)
         notes = (result or record).get("continuation_notes", [])
         failed = failed_checks(result) if result else record.get("failed_checks")
         if failed is None:
             entry["unreadable"] = "Its result file is not available, so its failed checks are unknown"
-        problem = result and refusal(paths, plan, state, nid, result)
+        sources = files.get(digest, [receipt])
+        problem = (version_required(nid) if current_receipt is None
+                   else result and refusal(paths, plan, state, nid, result))
         if problem:
             entry["refused"] = {"output_sha256": entry.pop("output_sha256"), "reason": problem}
-        if notes or failed or failed is None:
-            yield {**entry, "notes": notes, **({"failed_checks": failed} if failed else {})}, files.get(digest, [receipt])
+            if current_receipt is None:
+                entry["refused"]["file"] = str(sources[0])
+        if notes or failed or failed is None or current_receipt is None:
+            if not result:
+                # A kept result has its digest in the suffix. The current candidate names only the node
+                # version. Report damage beside the receipt, without inferring the unreadable content.
+                earlier = next((key for key in damaged if key.endswith("." + digest[:16])), None)
+                key = earlier or (current_receipt and check.candidate.stem)
+                if key in damaged:
+                    entry["unreadable"] = sentences(damaged.pop(key), entry.get("unreadable"))
+            yield {**entry, "notes": notes, **({"failed_checks": failed} if failed else {})}, sources
+    for name, problem in damaged.items():
+        yield {"node": candidates.get(name.partition(".")[0]), "operation": "audit",
+               "unreadable": problem}, [folder / f"{name}.json"]
 
 
 def beside_findings(paths, reports):
@@ -163,17 +186,25 @@ def beside_findings(paths, reports):
     if not due:
         return reports
     others, problem = {nid: [] for nid in due}, None
+    refused = {}
     try:
         with project_lock(paths):
-            for nid, files, text in other_findings(paths, due):
+            for nid, files, text, legacy in other_findings(paths, due):
+                if legacy:
+                    refused.setdefault(nid, []).append(legacy)
                 told = " ".join([*due[nid].get("blockers", ()), due[nid].get("reason", "")])
-                if not any(str(path) in told for path in files):
+                if legacy or not any(str(path) in told for path in files):
                     others[nid].append(text)
     except Exception as exc:
         problem = f"Cannot list every other result of this version. {described(exc)}"
-    advice = "Inspect them before you submit a result, because that retires the others"
-    return {**reports, **{nid: {**due[nid], "reason": sentences(due[nid].get("reason"), *texts, texts and advice, problem)}
-                          for nid, texts in others.items() if texts or problem}}
+    updated = dict(reports)
+    for nid, texts in others.items():
+        if texts or problem:
+            advice = "Inspect them before you submit a result" if texts else None
+            updated[nid] = {**due[nid], "reason": sentences(due[nid].get("reason"), *texts, advice, problem)}
+            if nid in refused:
+                updated[nid]["refused"] = refused[nid]
+    return updated
 
 
 def other_findings(paths, reports):
@@ -193,6 +224,14 @@ def other_findings(paths, reports):
         if nid not in checks or digest and digest == reports[nid].get("model_run", {}).get("output_sha256"):
             continue
         failed = ", ".join(str(check.get("id")) for check in entry.get("failed_checks", ()))
-        found = f"has findings: {files[0]}" if "notes" in entry else "cannot be used"
-        yield nid, files, sentences(f"Another result of this version {found}", failed and f"Failed checks: {failed}",
-                                   entry.get("unreadable"), refused and f"It would be refused: {refused['reason']}")
+        legacy = None
+        if "file" in refused:
+            legacy = {**refused, **{k: entry[k] for k in ("notes", "failed_checks", "unreadable") if k in entry}}
+            found = f"Refused 5.3.0 Check: {files[0]}"
+        elif "notes" in entry:
+            found = f"Another result of this version has findings: {files[0]}"
+        else:
+            found = "A saved Check file cannot be verified"
+        text = sentences(found, failed and f"Failed checks: {failed}", entry.get("unreadable"),
+                         refused and f"It would be refused: {refused['reason']}")
+        yield nid, files, text, legacy

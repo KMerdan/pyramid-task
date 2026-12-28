@@ -37,7 +37,7 @@ from test_reselection_workflows import NODE, SIBLING, answer
 
 ENTRIES = ("automatic", "direct")
 # A receipt of 5.4 names the version that the Check got. For one of 5.3 something else must prove it.
-OUTDATED = "has changed since this Check was sent|Nothing proves that this result concerns"
+OUTDATED = r"has changed since this Check was sent|Nothing proves that this result concerns|5\.3\.0 receipt cannot prove"
 OUTCOME, GATE = "OUTCOME-010", "GATE-290"
 REFUSALS = {"approval denied": "denied",
             "approval denied: private source disclosure": "disclosure",
@@ -805,7 +805,7 @@ class Gates(CheckCase):
                 if older:
                     self.as_5_3_receipt(earlier["model_run"])
                 if submitted:
-                    self.accept(GATE, earlier, first)
+                    (self.submit_before_upgrade if older else self.accept)(GATE, earlier, first)
                 if not submitted or first == "pass":
                     self.reopen(GATE)
                 second = {"pass": "fail", "fail": "pass"}[first]
@@ -1161,8 +1161,8 @@ class AddedContext(CheckCase):
                 self.assertEqual(bool(damage), kept.name in check.get("reason", ""))
                 self.assertEqual(canonical_sha256(self.packet(default)), check["model_run"]["stage_context_sha256"])
 
-    def test_older_result_of_a_gate_names_the_packet_that_was_sent_first(self):
-        """That proves its version. A damaged record of the added excerpt proves nothing, and the audit says so."""
+    def test_older_gate_needs_a_version_even_with_the_complete_first_packet(self):
+        """Neither an intact recovery nor a damaged one can prove which implementation was checked."""
         self.cover()
         with self.host(wants_context, wants_context):
             check = self.implemented(GATE)
@@ -1173,11 +1173,8 @@ class AddedContext(CheckCase):
         for shape in self.cases((run["context_recovery"], *damaged)):
             with self.subTest(shape=str(shape)[:60]):
                 write_json(self.t.root / path, {**run, "context_recovery": shape})
-                if shape in damaged:
-                    with self.assertRaisesRegex(PyramidError, OUTDATED):
-                        self.accept(GATE, check)
-                else:
-                    self.assertEqual("pass", self.accept(GATE, check)["status"])
+                with self.assertRaisesRegex(PyramidError, r"5\.3\.0.*version.*new Check"):
+                    self.accept(GATE, check)
 
     def test_damaged_record_of_added_context_is_checked_again(self):
         """Valid JSON can still be damaged. Then nobody can tell which packet the result answered."""
