@@ -213,4 +213,4 @@ Plan 起草计划，Advise 调查不确定的问题，Execute 负责实现。启
 
 </details>
 
-[系统架构](docs/architecture.md) · [运行时与测试](docs/runtime-navigation.md) · [参与贡献](CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [MIT 许可证](LICENSE)
+[系统架构](docs/architecture.md) · [运行时与测试](docs/runtime-navigation.md) · [参与贡献](CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [Apache 许可证 2.0](LICENSE)
