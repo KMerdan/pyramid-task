@@ -37,6 +37,18 @@ class InventoryIsolation(unittest.TestCase):
                        cwd=ROOT, env=self.env, timeout=60, check=True, capture_output=True)
         self.check_caller()
 
+    def test_usage_retry_does_not_depend_on_the_callers_inventory(self):
+        # A warning from a shared, unavailable inventory would precede the SQLite barrier.
+        self.env["PYRAMID_INVENTORY_DIR"] = str(self.configured / "sentinel")
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "plugins/pyramid-task/tests",
+             "-p", "test_usage.py", "-k", "test_completion_retry_never_reexecutes"],
+            cwd=ROOT, env=self.env, timeout=60, capture_output=True, text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("Ran 1 test ", result.stderr)
+        self.check_caller()
+
     def test_runner_cleans_up_and_propagates_the_test_outcome(self):
         (self.box / "test_probe.py").write_text("""
 import os
