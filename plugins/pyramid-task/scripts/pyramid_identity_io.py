@@ -23,7 +23,8 @@ CANONICAL = ("plan.json", "state.json", "project.json", "head.json", "baseline.j
              "assurance.json", "events", "handoffs", "reports", "dossiers", "history",
              "archives", "local-v1")
 FOLDERS = ("events", "handoffs", "archives", "history", "history/records")
-COMMITTED = ("plan.json", "state.json", "head.json", "history/head.json", "local-v1/switch.json")
+COMMITTED = ("plan.json", "state.json", "head.json", "history/head.json", "local-v1/switch.json",
+             "model-runs/reselection.pending.json")
 ATTEMPTS, PAUSE = 3, 0.05
 MAX_PRIOR, MAX_CANDIDATES = 1 << 20, 32
 
@@ -69,7 +70,7 @@ def references(paths, plan, events, prior):
 
 def verified(root, prior):
     """Return project facts and comparison evidence from one validated V3 read."""
-    paths, plan, state = load_project(root)
+    paths, plan, state = load_project(root, recover=False)
     head = load_json(paths["head"]) if paths["head"].exists() else None
     history = history_paths(paths["meta"])
     ledger = load_json(history["head"]) if history["head"].exists() else {"entries": []}
@@ -170,7 +171,7 @@ def read(root, prior):
 
 
 def stamp(root):
-    """Everything a commit, storage switch or move replaces during one read."""
+    """Everything a commit, model change, storage switch or move replaces during one read."""
     marks, meta = [], root / ".pyramid"
     for path in (root, meta, *(meta / name for name in COMMITTED)):
         try:
@@ -191,7 +192,7 @@ def observe(place, prior=None):
         before = stamp(root)
         facts, evidence = read(root, prior)
         settled = before == stamp(root)
-        # A writer between its event and its head looks invalid for a moment.
+        # A writer between its event and its head, or in a model change, looks invalid for a moment.
         if settled and "project-invalid" not in facts["reasons"]:
             break
     if not settled:

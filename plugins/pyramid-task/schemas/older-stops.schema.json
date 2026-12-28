@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What the Check stops saved by 5.3 concern",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "archives", "stops"],
+  "properties": {
+    "schema": {"const": "pyramid-older-stops-v1"},
+    "archives": {
+      "description": "Local archives that were searched. Another archive can explain more. One that could not be read keeps a digest of the names, sizes and times of the files that the search needs. It is searched again when they change.",
+      "type": "object", "propertyNames": {"minLength": 1},
+      "additionalProperties": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-f0-9]{64}$"}]}
+    },
+    "stops": {
+      "description": "Each stop by its file name.",
+      "type": "object", "propertyNames": {"pattern": "\\.hold\\.json$"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["hold", "until", "file"],
+        "properties": {
+          "hold": {
+            "description": "The hold of the implementation that it stopped, or of the gate, whose versions share one name. Null while no local history explains it.",
+            "anyOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-f0-9]{64}\\.hold\\.json$"}]
+          },
+          "until": {
+            "description": "Seconds since 1970. A stop of a gate concerns every version made until then, which is when 5.4 saw the file. An unexplained stop concerns every implementation made until then, at most a day after it was saved.",
+            "type": "number"
+          },
+          "file": {"description": "File time in nanoseconds when this answer was given.", "type": "integer"}
+        }
+      }
+    }
+  }
+}

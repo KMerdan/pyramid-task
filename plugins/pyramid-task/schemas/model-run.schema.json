@@ -10,6 +10,13 @@
     "observation"
   ],
   "properties": {
+    "retry_approval": {
+      "type": "object", "additionalProperties": false, "required": ["hold_sha256", "reference_sha256"],
+      "properties": {
+        "hold_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "reference_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
     "lean": {
       "type": "object",
       "additionalProperties": false,
@@ -119,6 +126,7 @@
           "type": "string",
           "minLength": 1
         },
+        "selection_generation": {"type": "string", "pattern": "^EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}$"},
         "policy_sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
@@ -231,6 +239,20 @@
     "stage_context_sha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
+    },
+    "audited_sha256": {
+      "description": "State and implementation of the audited node when its Check was sent, with the newest archive restore in the ledger. For outcomes, capabilities, work packages, decisions and the intent, this also covers direct blocking dependencies and validating gates outside the audit guard. A 5.3 receipt has no such field.",
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "failed_checks": {
+      "description": "The failed checks of an audit result. A later Check can replace the result file before it is submitted.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "result", "evidence"],
+        "properties": {"result": {"const": "failed"}}
+      }
     }
   }
 }

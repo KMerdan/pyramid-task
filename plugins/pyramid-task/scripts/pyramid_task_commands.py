@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
-from pyramid_diagnosis import pending_reason
+from pyramid_audit_rules import examine
+from pyramid_check_holds import audit_binding, locate
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
@@ -26,10 +27,10 @@ from pyramid_projection import task_packet
 from pyramid_handoff import _validate_handoff_draft, _handoff_record_errors, _handoff_path, _handoff_markdown
 from pyramid_handoff_io import _handoff_fingerprint, _handoff_drift
 from pyramid_change_io import (_record_scope_drift, _invalidate_inspections_for_actual_change,
-    _invalidate_assurance_for_change, _assurance_audit_errors)
+    _invalidate_assurance_for_change)
 from pyramid_changes import _path_matches
-from pyramid_results import _validate_agent_result, _validate_audit_result, _audit_prerequisite_errors
-from pyramid_proof_io import _normalize_proofs, _audit_proof_dependencies
+from pyramid_results import _validate_agent_result
+from pyramid_proof_io import _normalize_proofs
 from pyramid_amendment import prepare_amendment
 from pyramid_parallel import _task_scopes, _patterns_overlap
 from pyramid_assurance_rules import asset_ids_for_file
@@ -590,26 +591,18 @@ def audit_node(
             check_expected_version(plan, state, expected_version)
         model_run = {}
         if "model_policy" in plan:
-            guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
-            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], guard)
-        submitted_checks = evidence.get("checks")
-        if result_value == "pass":
-            evidence = _normalize_proofs(paths, plan, state, nid, evidence)
-            prerequisite_errors = _audit_prerequisite_errors(plan, state, nodes[nid])
-            prerequisite_errors.extend(_audit_proof_dependencies(paths, plan, state, nodes[nid]))
-            prerequisite_errors.extend(
-                _assurance_audit_errors(paths, plan, state, nodes[nid], evidence)
-            )
-            if prerequisite_errors:
-                raise PyramidError("Audit prerequisites are not satisfied:\n- " + "\n- ".join(prerequisite_errors))
-        elif evidence.get("proofs"):
-            raise PyramidError("Record failed observations in checks; failed audits cannot publish passing proof runs")
-        evidence_errors = _validate_audit_result(evidence, nid, result_value)
-        if evidence_errors:
-            raise PyramidError("Invalid audit result:\n- " + "\n- ".join(evidence_errors))
+            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan, state=state,
+                           frontier=frontier, older=())
+            model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], check.binding["guard"])
+            receipt = next(check.receipts(model_run["model_run"]), None)
+            if not receipt:
+                if check.refused_legacy(model_run["model_run"]):
+                    raise PyramidError(check.ledger.unproven(nid))
+                raise PyramidError(f"{nid} has changed since this Check was sent, for example by a rework, another "
+                                   "verdict or a restore. Run models run --operation audit with the current packet.")
+            model_run["model_run"] = receipt
+        evidence, pending = examine(paths, plan, state, nid, evidence, result_value)
         item = state["nodes"][nid]
-        if item.get("execution") == "paused":
-            raise PyramidError(f"{nid} is paused; resume it before recording an audit")
         if result_value == "pass" and "lean_acceptance" in plan:
             from pyramid_acceptance import applicability, verify
             scope = applicability(plan)
@@ -617,7 +610,6 @@ def audit_node(
                 model_run["lean_acceptance"] = verify(plan, paths["root"], state, nid, evidence)
             else:
                 model_run["standard_acceptance"] = scope["standard"][nid]
-        pending = pending_reason(nodes[nid], item, evidence, submitted_checks)
         before = copy.deepcopy(item)
         invalidated: list[str] = []
         stale_inspections: list[str] = []

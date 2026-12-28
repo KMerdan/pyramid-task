@@ -7,6 +7,7 @@ from pathlib import Path
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_assurance_rules import assurance_summary
 from pyramid_errors import PyramidError
+from pyramid_files import recover_reselection
 from pyramid_files import load_json
 from pyramid_files import project_paths
 from pyramid_handoff_io import handoff_validation_errors
@@ -226,6 +227,7 @@ def inspect_lifecycle(project: str | Path, *, read_project=load_project) -> dict
 
 def validate_project(project: str | Path) -> dict[str, Any]:
     paths = project_paths(project)
+    recover_reselection(paths)
     plan = load_json(paths["plan"])
     state = load_json(paths["state"])
     errors = (

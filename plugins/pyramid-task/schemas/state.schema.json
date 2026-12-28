@@ -12,6 +12,10 @@
   }],
   "properties": {
     "schema_version": {"enum": [1, 2]},
+    "selection_generation": {
+      "description": "Event ID of the last live route change or restoration of a routed archive.",
+      "type": "string", "pattern": "^EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}$"
+    },
     "model_policy_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "graph_version": {"type": "integer", "minimum": 1},
     "context_id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},

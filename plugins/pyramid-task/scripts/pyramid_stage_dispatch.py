@@ -9,15 +9,23 @@ from pyramid_disclosure import compare_decision, describe, draft_context, draft_
 from pyramid_activity import record_stage
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_review import check_proof_bundle, check_size, focused_review
-from pyramid_files import load_json, project_lock, write_json
+from pyramid_files import load_json, nested_too_deeply, parse_json, project_lock, write_json
 from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
 from pyramid_results import _validate_audit_result, continuation_errors
-from pyramid_stage_context import budget_report, encode_context, omitted, stage_context
+from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
 from pyramid_state import canonical_sha256, context_identity, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
 from pyramid_validation import validate_plan
+
+
+class ContextRequested(PyramidError):
+    """The worker asked for one more record, and the approval covered a single request."""
+
+    def __init__(self, recovery):
+        super().__init__("Check needs one more record. Review the request before authorizing another send")
+        self.recovery = recovery
 
 
 def active_binding(project, operation, nid, budget, recovery=None, *, profile="full", compare_notes=None, preview=False):
@@ -41,13 +49,31 @@ def active_binding(project, operation, nid, budget, recovery=None, *, profile="f
             raise PyramidError(f"Claim or resume {nid} before dispatching work")
         packet = task_packet(plan, state, nid, baseline, assurance, frontier)
         guard = packet["mutation_guards"]["audit" if operation == "audit" else "task"]
-    binding = run_binding(plan, operation, node, guard)
+    binding = run_binding(plan, operation, node, guard, state=state)
     if profile != "full":
         if recovery:
             raise PyramidError("Drafts cannot retrieve historical records")
         return binding, draft_context(binding, packet, profile, paths["root"], budget, preview=preview)
     return binding, stage_context(paths, plan, state, binding, packet, budget, baseline, assurance, frontier, recovery,
                                   compare_notes=compare_notes, preview=preview)
+
+
+def requested_packet(project, binding, budget, base, *requests):
+    """This packet with the record that a worker already asked for after it, and the request for that record.
+
+    The first request that concerns this packet counts. Without one, or when it is damaged, the packet stays as it is.
+    """
+    for recovery in requests:
+        try:
+            check_observation(binding, recovery["observation"])
+            if recovery["request"] and recovery["base_context_sha256"] == canonical_sha256(base):
+                return active_binding(project, binding["operation"], binding["node"], budget,
+                                      recovery=recovery["request"])[1], recovery
+        except PacketTooLarge:
+            raise  # Without the record the worker would only ask for it again.
+        except (PyramidError, KeyError, TypeError, AttributeError):
+            pass
+    return base, None
 
 
 def check_snapshot(project, binding, base, budget):
@@ -135,21 +161,26 @@ def read_artifact(text):
         lines = body.splitlines()
         if len(lines) >= 3 and lines[0] in ("```", "```json") and lines[-1] == "```":
             body = "\n".join(lines[1:-1])
-        artifact = json.loads(body)
-    except (ValueError, TypeError) as exc:
+        artifact = parse_json(body)
+    except (ValueError, TypeError, RecursionError) as exc:
         raise PyramidError("Worker output was not a JSON object; retry with precise output instructions") from exc
     if not isinstance(artifact, dict):
         raise PyramidError("Worker output must be a JSON object")
+    if nested_too_deeply(artifact):
+        raise PyramidError("Worker output is nested too deeply; retry with precise output instructions")
     return artifact
 
 
 def dispatch_stage(paths, operation, nid, budget, selection, memory, instructions, output, *, worker, policy=None,
                    preflight=False, review_base=None, review_keep=(), recipient=None, classes=(),
-                   consent_file=None, expected_prompt=None, show_prompt=False):
+                   consent_file=None, expected_prompt=None, show_prompt=False, retry_approval=None, requests=(),
+                   audited=None):
     project = paths["root"]
     initial = operation == "plan"
-    base_memory = memory
-    recovery = None
+    base_memory, recovery = memory, None
+    if any(requests):
+        with project_lock(paths):
+            memory, recovery = requested_packet(project, selection, budget, base_memory, *requests)
     if not instructions:
         raise PyramidError("Supply the work instructions and evidence")
     supplied = instructions
@@ -215,10 +246,11 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                 "prompt_sha256": prompt_sha, "dispatched": False}
     text, observed = worker(selection, prompt, project)
     artifact = read_artifact(text)
-    if artifact.get("status") in ("needs_context", "needs_full_input") and (
+    single = retry_approval is not None and artifact.get("status") == "needs_context"
+    if artifact.get("status") in ("needs_context", "needs_full_input") and not single and (
             draft or consent_file is not None or expected_prompt is not None):
         raise PyramidError("More context requested. No retry. Prepare and preview a new scoped input.")
-    if artifact.get("status") == "needs_context":
+    if artifact.get("status") == "needs_context" and recovery is None:
         check_observation(selection, observed)
         advertised = any(omitted(entry) and entry["source"] == artifact.get("source")
                          and entry["sha256"] == artifact.get("sha256") for entry in memory["background"])
@@ -231,13 +263,16 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         excerpt = memory["resolved_context"]["value"]
         recovery = {"request": artifact, "observation": observed, "base_context_sha256": canonical_sha256(base_memory),
                     "excerpt_sha256": canonical_sha256(excerpt), "excerpt_bytes": len(encode_context(excerpt).encode())}
+        if single:
+            raise ContextRequested(recovery)
         prompt = compose(memory)
         prompt_sha = canonical_sha256(prompt)
         text, observed = worker(selection, prompt, project)
+        artifact = read_artifact(text)
+    if recovery is not None:
         check_observation(selection, observed)
         if recovery["observation"]["session"] == observed["session"]:
             raise PyramidError("Context retry must use a fresh worker session")
-        artifact = read_artifact(text)
         if artifact.get("status") == "needs_context":
             raise PyramidError("One context retry is available per dispatch; no terminal output received")
     if focus and artifact.get("status") == "needs_full_input":
@@ -333,7 +368,7 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                         "prompt_sha256": prompt_sha, "proposal": raw}
             notes = None
         receipt = record_run(paths, binding, artifact, observed, stage_context_sha256=canonical_sha256(memory), notes=notes,
-                             recovery=recovery, lean=report)
+                             recovery=recovery, lean=report, retry_approval=retry_approval, audited=audited)
         publish_output(output, artifact)
         if nid and operation in ("review", "advise") and not draft and not focus:
             write_json(helper_path(paths, output), {"schema": "pyramid-helper-output-v1",

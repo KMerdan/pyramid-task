@@ -40,16 +40,53 @@ def parse_time(value: str | None, *, clock=datetime) -> datetime | None:
         return None
 
 
+def parse_json(text: str) -> Any:
+    """Refuse half a character. JSON can contain one, but no saved file and no digest can."""
+    data = json.loads(text)
+    if "\\ud" in text or "\\uD" in text:  # An escape can name it.
+        text = json.dumps(data, ensure_ascii=False)
+    text.encode("utf-8")
+    return data
+
+
+def nested_too_deeply(value: Any, limit: int = 100) -> bool:
+    """Python reads lists and objects some hundred levels deeper than it can copy or save them. No result needs that."""
+    level = [value]
+    for _ in range(limit):
+        level = [item for value in level for item in
+                 (value.values() if isinstance(value, dict) else value if isinstance(value, list) else ())]
+        if not level:
+            return False
+    return True
+
+
 def load_json(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = parse_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise PyramidError(f"Missing file: {path}") from exc
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # Also invalid UTF-8 and numbers beyond the digit limit.
         raise PyramidError(f"Invalid JSON in {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise PyramidError(f"Expected a JSON object in {path}")
     return data
+
+
+def present(path: Path) -> bool:
+    """Since Python 3.14 `exists` also says no when nobody can tell. This raises the error."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def listed(folder: Path, suffix: str = "") -> list[Path]:
+    """The files of a folder that can be missing. `glob` also finds nothing in one that cannot be read."""
+    try:
+        return [folder / name for name in sorted(os.listdir(folder)) if name.endswith(suffix)]
+    except FileNotFoundError:
+        return []
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -90,6 +127,7 @@ def project_paths(project: str | Path) -> dict[str, Path]:
         "history": meta / "history",
         "history_index": meta / "history" / "index.json",
         "lock": meta / "lock",
+        "reselection": meta / "model-runs/reselection.pending.json",
         "docs": root / "docs" / "tasks",
         "html": meta / "pyramid.html",
     }
@@ -121,10 +159,32 @@ def project_lock(paths: dict[str, Path], *, recovery=False):
                 if (paths["meta"] / "local-v1/switch.json").exists():
                     raise PyramidError("Incomplete storage transaction. Run storage recover")
                 require_supported_project(paths)
+                if paths["reselection"].exists():
+                    from pyramid_reselect_transaction import recover_locked
+                    recover_locked(paths)
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def require_no_reselection(paths):
+    """For readers that never lock, wait or write. A damaged marker is unfinished too.
+
+    A denied read raises. Since Python 3.14 pathlib would answer False for it.
+    """
+    try:
+        os.lstat(paths["reselection"])
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    raise PyramidError("Unfinished model change. Run validate to recover it")
+
+
+def recover_reselection(paths):
+    """A reader seeing a pending write waits for its writer or recovers on lock acquisition."""
+    if paths["reselection"].exists():
+        with project_lock(paths):
+            pass
 
 
 def write_projection_text(path: Path, content: str) -> bool:

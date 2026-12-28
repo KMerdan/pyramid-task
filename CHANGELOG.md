@@ -2,6 +2,12 @@
 
 All notable changes follow semantic versioning. Serialized task graph and state schemas keep their existing version where backward compatibility is preserved; the project manifest declares the V3 format.
 
+## [5.4.0](docs/releases/5.4.0.md) — 2026-12-20
+
+- Move an active intent to another host or to other models with `models reselect`. Approval covers the exact preview, which lists every open finding that the switch retires. The switch preserves denied Checks and resource claims, retires old receipts and recovers interrupted writes.
+- Require one explicit decision per Check request after a refusal, an unknown outcome or a request for more context. The same rule covers direct audits and automatic Checks, and it survives replans, restores and upgrades from 5.3.0.
+- Accept an audit result only while its node is as it was when the Check was sent. An older result no longer passes a reworked gate. Run a new Check for pending 5.3.0 gate results and for outcomes, capabilities, work packages and decisions whose audit guard omits a validating gate or a required dependency. The earlier findings remain visible as refused. Restoring an archive requires fresh Checks and renewed approval for pending results.
+
 ## [5.3.0](docs/releases/5.3.0.md) — 2026-12-20
 
 - Save private working checkpoints and inspect continuations across sessions without changing ownership, graph versions or verification.

@@ -16,6 +16,10 @@ DEFAULT_CONTEXT_BYTES = 48 * 1024
 MAX_EXCERPT_BYTES = 4096
 
 
+class PacketTooLarge(PyramidError):
+    """Only the budget is wrong. Nothing was sent, and every record that the packet uses is intact."""
+
+
 def encode_context(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -80,8 +84,8 @@ def pack_context(required, background, budget, recovery=None, *, preview=False, 
     if used > budget:
         if preview and recovery is None:
             return packet
-        raise PyramidError(f"Stage context requires at least {used} UTF-8 bytes to preserve its contract "
-                           f"and sources. Increase --context-bytes (currently {budget}).")
+        raise PacketTooLarge(f"Stage context requires at least {used} UTF-8 bytes to preserve its contract "
+                             f"and sources. Increase --context-bytes (currently {budget}).")
     costs = [len(encode_context(value).encode()) + len(',"value":') for _, value in background]
     # Reserve the same whole records that fit before eliminating repetitions.
     # Otherwise one newly affordable large item can evict several later facts.
@@ -147,10 +151,10 @@ def prior_record(record, role, source, background):
     return summary
 
 
-def notes_before_claim(paths, plan, state, nid, baseline, assurance):
+def notes_before_claim(paths, plan, state, nid, baseline, assurance, *, proven=None):
     """Carry advice through a plain ownership change, never through rework or release."""
     item = state["nodes"][nid]
-    if item["execution"] != "working" or not (paths["meta"] / "model-runs" / "notes").is_dir():
+    if item["execution"] != "working" or not proven and not (paths["meta"] / "model-runs" / "notes").is_dir():
         return []
     for path in sorted(paths["events"].glob("*.json"), reverse=True):
         event = load_json(path)
@@ -163,19 +167,20 @@ def notes_before_claim(paths, plan, state, nid, baseline, assurance):
             return []
         old_state = {**state, "nodes": {**state["nodes"], nid: before}}
         guard = task_mutation_guard(plan, old_state, nid, baseline, assurance)
-        return current_worker_notes(paths, plan, nid, guard)
+        return current_worker_notes(paths, plan, nid, guard, state, proven=proven)
     return []
 
 
-def visible_notes(paths, plan, state, nid, guard, baseline, assurance):
-    """One selection rule for the local restart view and routed stage memory."""
+def visible_notes(paths, plan, state, nid, guard, baseline, assurance, *, proven=None):
+    """One selection rule for the local restart view, routed stage memory and the report before a model change."""
     if "model_policy" not in plan:
         return []
-    inherited = notes_before_claim(paths, plan, state, nid, baseline, assurance) if nid else []
-    recent = current_worker_notes(paths, plan, nid, guard)
+    inherited = notes_before_claim(paths, plan, state, nid, baseline, assurance, proven=proven) if nid else []
+    recent = current_worker_notes(paths, plan, nid, guard, state, proven=proven)
     replaced = {entry["operation"] for entry in recent}
     notes = [entry for entry in inherited if entry["operation"] not in replaced] + recent
-    return sorted((e for e in notes if e["notes"]), key=lambda e: (e["operation"], e["output_sha256"]))
+    return sorted((e for e in notes if "unreadable" in e or e["notes"]),
+                  key=lambda e: (e["operation"], e.get("output_sha256", "")))
 
 
 def stage_handoff(handoff, source, previous):

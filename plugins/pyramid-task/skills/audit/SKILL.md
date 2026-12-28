@@ -11,7 +11,7 @@ Require complete current evidence for independent Check. Keep changes-only revie
 
 Hold managed evidence and environments through independent verification. Preserve failed reproductions. After acceptance, return the handoff for coordinator review using `../../references/resource-claims.md`. A verdict grants no cleanup authority.
 
-Use the ready candidate in `stage_checks` for a routed implementation. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.
+Use the ready candidate in `stage_checks` for a routed implementation. First read every other result that its `reason` names. For another target or new observations, dispatch operation `audit` through `../../references/model-routing.md`. Check receives the implementation results and current blockers. Add independent observations, cite failed checks for rework, and submit the returned verdict unchanged.
 
 Route command usage audits to `pyramid-task:inspect`; they do not verify task evidence or change graph state.
 

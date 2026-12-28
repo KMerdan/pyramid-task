@@ -44,4 +44,18 @@ python3 scripts/pyramid.py models diagnose --project ROOT --host codex --input L
 
 Treat this as advisory classification. It never transmits, authorizes, retries or records the supplied text. Respect the host's original decision. Separate missing evidence, unsafe side effects, scope changes and policy stops from review timeouts and service availability. Verify whether the previous command ran. Preserve the last confirmed checkpoint and continue independent work. Never retry a denied action unchanged. Ask only for new authority actually required.
 
-A blocked automatic Check stores a local interruption category and recovery guidance for its current audit binding. Subsequent broad scans and unrelated submissions leave it waiting. After an approval timeout, verify the earlier outcome and authority before requesting a targeted `models pending-checks --node NODE` with the original host and project. For denials or missing proof, resolve the cause and prepare a new authorized, evidence-bearing `models run --operation audit`. Pending scans cannot clear a denial. Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.
+A direct audit and an automatic Check share a local record for the same implementation. Broad scans, unrelated submissions, replans, model changes and archive restores leave stopped work waiting. Read `denied` first. Use `category` only for the cause.
+
+- After a refusal (`denied: true`), review the current recipient and payload with the owner.
+- If the outcome is `unconfirmed`, check whether the host already ran the request and fix any write error.
+- After a `context-request`, review the requested record and preview the next packet with `models preflight --operation audit`. If the error then says that one context retry is available, the worker asked for a second record. Another approval alone sends the same packet. Add the missing evidence to the `--input` of the next authorized direct audit.
+- In each case above follow the [one-time retry procedure](model-routing.md#automatic-check-after-implementation) with the current `hold_sha256` and a new approval reference. An authorization covers one attempt, even if nothing was sent. Only a budget that cannot hold the packet leaves it unspent.
+- After an approval timeout without a refusal, verify the earlier outcome and authority before requesting a targeted `models pending-checks --host HOST --project ROOT --node NODE`.
+- For missing proof without a refusal, gather fresh evidence and prepare an authorized `models run --operation audit`.
+- If an audit completed but could not write `--output`, use the saved candidate named in the error. Do not send it again.
+- If a message names a damaged record or one that no local history explains, inspect that file in `.pyramid/model-runs/checks` with the owner. Treat it as a refusal and decide with the reported `hold_sha256`. Do not delete it to release a Check.
+- If a `ready` entry says that a saved result is incomplete or damaged, nobody refused anything. The Check ran again, so review the new candidate.
+- If an entry names another result of the same version, read that file before you submit any result. If it cannot be used, its findings may be lost.
+- If a `waiting` entry says that a saved result would be refused, read that result, gather what the reason asks for and send an explicit audit. Another scan does not repeat the Check.
+
+Recheck the candidate and submit through normal audit guards. An implementation already committed remains implemented. Only the independent audit can advance verification.

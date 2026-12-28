@@ -3,13 +3,14 @@ import sys
 from pathlib import Path
 
 from pyramid_errors import PyramidError
+from pyramid_cli_options import add_version, expected_guard
 from pyramid_disclosure import DATA_CLASSES, DECISIONS, PROFILES, save_decision
 from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
-from pyramid_stage_runner import pending_checks
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, pack_context
+from pyramid_stage_runner import add_refused, direct_check, pending_checks, requested_context
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, PacketTooLarge, budget_report, pack_context
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256
 
@@ -17,8 +18,8 @@ from pyramid_state import canonical_sha256
 def add_commands(sub):
     parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
     actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("catalog", "select", "confirm", "context", "preflight", "consent", "run", "pending-checks",
-                   "collect", "budget", "diagnose", "pin"):
+    for action in ("catalog", "select", "reselect", "confirm", "context", "preflight", "consent", "run",
+                   "pending-checks", "collect", "budget", "diagnose", "pin"):
         cmd = actions.add_parser(action)
         cmd.add_argument("--host", required=True, choices=HOSTS, help="Current coordinating host")
         cmd.add_argument("--project", required=True)
@@ -53,6 +54,22 @@ def add_commands(sub):
             cmd.add_argument("--expected-catalog", help="Catalog fingerprint shown to the user")
             for role in ROLES:
                 cmd.add_argument("--" + role)
+        if action == "reselect":
+            # --host names the new coordinating host. All four roles are restated.
+            cmd.add_argument("--expected-catalog", required=True, help="Catalog fingerprint shown to the owner")
+            for role in ROLES:
+                cmd.add_argument("--" + role, required=True)
+            cmd.add_argument("--actor", required=True)
+            cmd.add_argument("--reason", required=True, help="Cite the owner's approval of the new selections")
+            mode = cmd.add_mutually_exclusive_group(required=True)
+            mode.add_argument("--preview", action="store_true")
+            mode.add_argument("--apply", action="store_true",
+                              help="Require --expected-version, --expected-context and --expected-preview")
+            cmd.add_argument("--expected-preview", help="Exact preview_sha256 approved by the owner")
+            add_version(cmd)
+        if action in ("pending-checks", "run"):
+            cmd.add_argument("--retry-denied", help="Authorize one send for a stopped --node using its current hold_sha256")
+            cmd.add_argument("--approval-reference", help="Owner authorization for this specific send")
         if action in ("select", "confirm", "run"):
             cmd.add_argument("--output", required=True, help="New temporary JSON artifact outside canonical project data")
         if action in ("run", "preflight", "context", "budget"):
@@ -173,13 +190,26 @@ def run(args):
                 raise PyramidError("Installation requires a confirmed Lean scope")
             publish_output(output, policy)
             return policy, 0
-        if args.action in ("select", "catalog"):
+        if args.action == "reselect":
+            if not args.expected_catalog.strip():
+                raise PyramidError("models reselect requires a nonempty --expected-catalog from models catalog")
+            if args.apply and (args.expected_version is None or not (args.expected_context or "").strip()):
+                raise PyramidError("models reselect --apply requires --expected-version and --expected-context "
+                                   "from the preview")
+            if args.apply and not (args.expected_preview or "").strip():
+                raise PyramidError("models reselect --apply requires --expected-preview from the approved preview")
+        if args.action in ("select", "catalog", "reselect"):
             menu = model_menu(args.host, available_models(args.host, paths["root"]))
             menu["catalog_sha256"] = canonical_sha256([args.host, menu["models"]])
             if args.action == "catalog":
                 return menu, 0
             if args.expected_catalog and args.expected_catalog != menu["catalog_sha256"]:
                 raise PyramidError("The displayed model catalog changed; refresh the four-role selection")
+            if args.action == "reselect":
+                from pyramid_model_reselect import reselect_models
+                chosen = select_policy(menu, {r: getattr(args, r) for r in ROLES})
+                return reselect_models(paths["root"], chosen, menu["catalog_sha256"], args.actor, args.reason,
+                                       args.apply, expected_guard(args), expected_preview=args.expected_preview), 0
             if args.install_lean and args.lean != "on":
                 raise PyramidError("--install-lean requires --lean on and explicit installation consent")
             output = output_path(paths, args.output)
@@ -203,8 +233,10 @@ def run(args):
             publish_output(output, policy)
             return policy, 0
         if args.action == "pending-checks":
-            checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host)
-            return {"stage_checks": checks}, int(any("interruption" in c or c["status"] == "retryable" for c in checks))
+            checks = pending_checks(args.project, args.node, args.context_bytes, host=args.host,
+                                    retry_denied=args.retry_denied, approval_reference=args.approval_reference)
+            return {"stage_checks": checks}, int(any(c["status"] != "ready" and (
+                "interruption" in c or c["status"] == "retryable") for c in checks))
         if args.action == "context":
             return prepare_context(args, paths)[1], 0
         preview = args.action == "preflight"
@@ -217,7 +249,13 @@ def run(args):
             raise PyramidError("--review-base requires --operation review and --node")
         if (args.review_base is not None) != bool(args.review_keep):
             raise PyramidError("Supply --review-base and --review-keep together for a known case")
-        selection, memory, policy = prepare_context(args, paths)
+        try:
+            selection, memory, policy = prepare_context(args, paths)
+        except PacketTooLarge as exc:
+            # The first packet can exceed the budget before direct_check gets a chance to run.
+            if not preview and args.operation == "audit":
+                add_refused(paths, args.node, exc)
+            raise
         instructions = Path(args.input).expanduser().read_text(encoding="utf-8").strip()
         base = Path(args.review_base).expanduser().read_text(encoding="utf-8").strip() if args.review_base is not None else None
         if policy and "strategy" in policy:
@@ -226,11 +264,21 @@ def run(args):
                 raise PyramidError("Intent changed. Supply the assessed --brief or reassess")
             if args.brief:
                 instructions = brief + "\n" + instructions
-        return dispatch_stage(paths, args.operation, args.node, args.context_bytes, selection, memory,
-                              instructions, output, worker=run_worker, policy=policy,
-                              preflight=preview, review_base=base, review_keep=args.review_keep,
-                              recipient=args.recipient, classes=args.data_class, consent_file=args.consent_file,
-                              show_prompt=getattr(args, "show_prompt", False),
-                              expected_prompt=getattr(args, "expected_prompt_sha256", None)), 0
+        dispatch = dispatch_stage
+        retry = {}
+        if preview and args.operation == "audit":
+            # Preview exactly what the next approved request would send.
+            retry = dict(requests=[requested_context(paths, selection)])
+        elif args.operation == "audit":
+            dispatch = direct_check
+            retry = dict(retry_denied=args.retry_denied, approval_reference=args.approval_reference)
+        elif not preview and (args.retry_denied is not None or args.approval_reference is not None):
+            raise PyramidError("Only an audit can retry a denied Check")
+        return dispatch(paths, args.operation, args.node, args.context_bytes, selection, memory,
+                        instructions, output, worker=run_worker, policy=policy,
+                        preflight=preview, review_base=base, review_keep=args.review_keep,
+                        recipient=args.recipient, classes=args.data_class, consent_file=args.consent_file,
+                        show_prompt=getattr(args, "show_prompt", False),
+                        expected_prompt=getattr(args, "expected_prompt_sha256", None), **retry), 0
     except OSError as exc:
         raise PyramidError(str(exc)) from exc

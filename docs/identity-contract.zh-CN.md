@@ -163,6 +163,7 @@ python3 plugins/pyramid-task/scripts/pyramid.py inspect \
 
 - **可信范围**：仅信任 `ROOT/.pyramid` 真实目录中由 `head.json` 发布并通过既有 V3 完整性校验的记录。若 `.pyramid` 或其中的正式条目为符号链接，运行时拒绝跟随并报告 `metadata-redirected`。
 - **已提交可见性**：读者只能看到经 `head.json` 发布的生命周期变更；写到一半的事件不算有效状态，报告 `project-invalid` 或 `changed-while-reading`。
+- **未完成的模型切换**：只要 `.pyramid/model-runs/reselection.pending.json` 存在（包括已损坏），项目就是 `unverified`，原因为 `project-invalid`，最后一次读取仍有变化时为 `changed-while-reading`。新的 head 已发布时也一样。无论它是目标、候选还是旧观测记录的路径，查询都不恢复切换、不取项目锁，也不等待持锁者。先运行 `validate` 完成或撤销切换，再重新观测。`storage recover` 不处理这种情况。
 - **失效检测**：`guard` 绑定路径、仓库、工作树、项目身份、首条历史记录锚点（`ledger`）与已提交的 `revision`，**不包含 `lock` 锚点**（因为拿项目锁时可能会新建 `lock`）。快照与未核实观测的 `guard` 为 `null`。只修改源码文件不会使其失效；任何已提交事件、历史记录、目录移动或工作树登记变化都会使其失效。
 - **预览到写入核对**：调用方在预览时获取 `guard`，实际写入前必须在项目锁内通过 `pyramid_identity_io.confirm(project, guard)` 再次确认。
 - **零越权变更**：身份判定绝不转移任务归属、绝不授予豁免、绝不从缓存匹配中选择控制策略，也不变更本地资源登记表（移动后 `#16` 登记表仍按原规则进入 `protected`）。

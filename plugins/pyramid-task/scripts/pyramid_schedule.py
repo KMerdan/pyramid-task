@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pyramid_errors import PyramidError
-from pyramid_files import project_paths, project_lock
+from pyramid_files import project_paths, project_lock, recover_reselection
 from pyramid_resource_contract import require
 import pyramid_resources as local
 
@@ -69,6 +69,10 @@ def dispatch(args, invoke):
     if project and (Path(project).expanduser() / local.PRIVATE / "switch.json").exists():
         require(args.command == "storage" and args.action == "recover",
                 "Incomplete storage transaction. Run storage recover")
+    # Reselection binds resources inside its own commit, including on crash
+    # recovery. Finish a pending publication before taking any registry snapshot.
+    if project and args.command != "storage":
+        recover_reselection(project_paths(project))
     if not project or args.command in ("resources", "storage"):
         return invoke(args)
     root = Path(project).expanduser().resolve()
@@ -91,6 +95,8 @@ def dispatch_project(args, invoke, root):
             except (OSError, ValueError, PyramidError):
                 data["resource_status"] = "protected"
         return data, code
+    from pyramid_check_holds import keep_older_holds
+    keep_older_holds(project_paths(root))
     before = None
     if registered:
         paths = project_paths(root)

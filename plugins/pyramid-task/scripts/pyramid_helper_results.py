@@ -32,7 +32,7 @@ def collect(paths, host, nid, files):
                 raise PyramidError("Invalid helper output index")
             op = saved["binding"].get("operation")
             if (op not in ("review", "advise") or saved.get("schema") != "pyramid-model-run-v1"
-                    or saved["binding"] != run_binding(plan, op, node, guard)
+                    or saved["binding"] != run_binding(plan, op, node, guard, state=state)
                     or saved.get("output_sha256") != canonical_sha256(artifact)
                     or not saved.get("stage_context_sha256")):
                 raise PyramidError("Helper output or task guard changed. Refresh the current packet.")

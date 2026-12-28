@@ -7,7 +7,7 @@ description: Revise a Pyramid Task V3 plan when evidence changes its path, topol
 
 Apply `../../references/corrective-planning.md`. Identify the counterexample, failed local alternative, affected requirements and stop condition. Request independent review and compare previewed invalidations before applying.
 
-Use the intent’s Plan selection through `../../references/model-routing.md` for a routed replan candidate. Preserve the four confirmed choices.
+Use the intent’s Plan selection through `../../references/model-routing.md` for a routed replan candidate. Preserve the four confirmed choices. Only `models reselect` changes them, with the owner's approval.
 
 For additive file/context discoveries inside an unchanged owned task, first read only `../../references/task-amendments.md` and use `amend` if eligible. Do not load the full planning references or regenerate the plan for that path.
 

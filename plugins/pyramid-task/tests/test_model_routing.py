@@ -48,7 +48,7 @@ class RoutingTests(unittest.TestCase):
         args = pyramid.build_parser().parse_args([*map(str, arguments), "--project", str(self.root)])
         return pyramid.run(args)[0]
 
-    def worker(self, artifact, operation, node=None, *, changed=None):
+    def worker(self, artifact, operation, node=None, *, changed=None, host="codex"):
         self.count += 1
         out = self.files / f"output-{self.count}.json"
         extra = ["--policy", self.policy_file] if operation == "plan" else []
@@ -63,10 +63,11 @@ class RoutingTests(unittest.TestCase):
             if changed:
                 changed()
             model = selected["model"]
-            return json.dumps(artifact), {"session": "session", "turn": "turn", "requested": model, "effective": model}
+            return json.dumps(artifact), {"session": "session", "turn": "turn", "requested": model,
+                                          "effective": selected.get("resolved", model)}
 
         with patch.object(models, "run_worker", side_effect=execute):
-            result = self.cli("models", "run", "--host", "codex", "--input", self.input, "--output", out,
+            result = self.cli("models", "run", "--host", host, "--input", self.input, "--output", out,
                               "--operation", operation, *extra)
         return out, result["model_run"]
 
@@ -456,6 +457,189 @@ class RoutingTests(unittest.TestCase):
             second, = passed["stage_checks"]
             self.assertEqual(("CONTRACT-102", "ready"), (second["node"], second["status"]))
             self.assertEqual(3, host.call_count)
+
+    CLAUDE = [{"label": "Fable", "value": "fable", "resolved": "claude-fable-5"},
+              {"label": "Opus", "value": "opus", "resolved": "claude-opus-5"}]
+    CHOSEN = {"host": "claude", "roles": dict(zip(ROLES, ["fable", "opus", "fable", "opus"])),
+              "resolved": dict(zip(ROLES, ["claude-fable-5", "claude-opus-5", "claude-fable-5", "claude-opus-5"]))}
+
+    def reselect(self, *extra, roles=("fable", "opus", "fable", "opus"), reason="The owner approved the move",
+                 catalog=None):
+        with patch.object(models, "available_models", return_value=copy.deepcopy(self.CLAUDE)):
+            if catalog is None:
+                catalog = self.cli("models", "catalog", "--host", "claude")["catalog_sha256"]
+            chosen = [flag for role, value in zip(ROLES, roles) for flag in ("--" + role, value)]
+            return self.cli("models", "reselect", "--host", "claude", "--expected-catalog", catalog, *chosen,
+                            "--actor", "owner", "--reason", reason, *extra)
+
+    def result(self, nid, packet):
+        return {"schema": "agent-result-v1", "task": nid, "outcome": "implemented",
+                "changed_files": [], "checks": [], "discovered_risks": [], "suggested_graph_changes": [],
+                "acceptance_evidence": [{"criterion": c["id"], "result": "passed", "reference": "case log"}
+                                        for c in packet["acceptance_criteria"]]}
+
+    def ledger_files(self):
+        meta = self.paths["meta"]
+        return {p.relative_to(meta): p.read_bytes() for p in meta.rglob("*") if p.is_file()}
+
+    def test_reselection_requires_all_preview_guards_on_apply(self):
+        self.create()
+        before = self.ledger_files()
+        preview = self.reselect("--preview")
+        version = ("--expected-version", preview["graph_version"])
+        context = ("--expected-context", preview["context"]["id"])
+        for guards in ((), version, context, (*version, "--expected-context", ""),
+                       (*version, "--expected-context", "  ")):
+            with self.subTest(guards=guards):
+                with self.assertRaisesRegex(PyramidError, "--expected-version.*--expected-context"):
+                    self.reselect("--apply", *guards, catalog=preview["catalog_sha256"])
+                self.assertEqual(before, self.ledger_files())
+        for digest in ((), ("--expected-preview", " "), ("--expected-preview", "0" * 64)):
+            with self.subTest(digest=digest), self.assertRaisesRegex(PyramidError, "--expected-preview"):
+                self.reselect("--apply", *version, *context, *digest, catalog=preview["catalog_sha256"])
+            self.assertEqual(before, self.ledger_files())
+
+    def test_reselection_rejects_blank_catalog_on_preview_and_apply(self):
+        self.create()
+        before = self.ledger_files()
+        preview = self.reselect("--preview")
+        apply = ("--apply", "--expected-version", preview["graph_version"],
+                 "--expected-context", preview["context"]["id"])
+        for mode in (("--preview",), apply):
+            for catalog in ("", "  "):
+                with self.subTest(mode=mode, catalog=catalog):
+                    with self.assertRaisesRegex(PyramidError, "--expected-catalog"):
+                        self.reselect(*mode, catalog=catalog)
+                    self.assertEqual(before, self.ledger_files())
+
+    def test_reselection_is_one_guarded_owner_transaction(self):
+        self.create()
+        untouched = self.ledger_files()
+        preview = self.reselect("--preview")
+        self.assertEqual(("preview", self.policy, self.CHOSEN, []),
+                         (preview["status"], preview["before"], preview["after"], preview["carried"]))
+        self.assertEqual({"working": [], "paused": [], "awaiting_check": [], "held_checks": 0}, preview["orphaned"])
+        version, context = preview["graph_version"], preview["context"]["id"]
+        for pattern, expected_version, expected_context, options in (
+                ("catalog changed", version, context, {"catalog": "0" * 64}),
+                ("Stale graph version", version + 1, context, {}),
+                ("Stale context", version, "CTX-" + "0" * 32, {}),
+                ("owner's approval", version, context, {"reason": " "}),
+                ("current host catalog", version, context, {"roles": ("fable", "opus", "fable", "sonnet")})):
+            with self.assertRaisesRegex(PyramidError, pattern):
+                self.reselect("--apply", "--expected-version", expected_version,
+                              "--expected-context", expected_context, "--expected-preview", preview["preview_sha256"],
+                              **options)
+            self.assertEqual(untouched, self.ledger_files())
+        earlier = load_json(self.paths["state"])
+        applied = self.reselect("--apply", "--expected-version", version, "--expected-context", context,
+                                "--expected-preview", preview["preview_sha256"], catalog=preview["catalog_sha256"])
+        plan, state, event = load_json(self.paths["plan"]), load_json(self.paths["state"]), applied["event"]
+        self.assertEqual(self.CHOSEN, plan["model_policy"])
+        self.assertEqual(dict(self.plan, model_policy=self.CHOSEN), plan)
+        self.assertEqual(canonical_sha256(self.CHOSEN), state["model_policy_sha256"])
+        self.assertEqual((earlier["nodes"], earlier["graph_version"] + 1), (state["nodes"], state["graph_version"]))
+        self.assertEqual(("plan.models-reselected", "owner", plan["intent"]["id"], "The owner approved the move"),
+                         (event["type"], event["actor"], event["node"], event["payload"]["reason"]))
+        self.assertEqual({"model_policy_sha256": earlier["model_policy_sha256"], **self.policy}, event["before"])
+        self.assertEqual({"model_policy_sha256": state["model_policy_sha256"], **self.CHOSEN}, event["after"])
+        self.assertEqual(preview["catalog_sha256"], event["payload"]["catalog_sha256"])
+        self.assertEqual(preview["preview_sha256"], event["payload"]["preview_sha256"])
+        self.assertEqual(event["id"], state["selection_generation"])
+        for name, value in (("event", event), ("plan", plan), ("state", state)):
+            jsonschema.validate(value, load_json(PLUGIN / "schemas" / (name + ".schema.json")))
+        self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
+        with self.assertRaisesRegex(PyramidError, "already uses"):
+            self.reselect("--apply", "--expected-version", state["graph_version"],
+                          "--expected-context", state["context_id"], "--expected-preview", preview["preview_sha256"])
+        # A replan still preserves the selections, now the new ones.
+        self.assertEqual(self.CHOSEN, prepare_replan(plan, self.plan)[0]["model_policy"])
+        with self.assertRaisesRegex(PyramidError, "preserve"):
+            prepare_replan(plan, dict(plan, model_policy=self.policy))
+
+    def test_reselection_carries_the_strategy_and_needs_a_routed_intent(self):
+        from pyramid_model_reselect import next_policy
+        confirmed = dict(self.policy, lean=True, lean_acceptance="auto")
+        moved = next_policy(confirmed, self.CHOSEN)
+        self.assertEqual(dict(self.CHOSEN, lean=True, lean_acceptance="auto"), moved)
+        self.assertEqual(confirmed, next_policy(moved, self.policy))
+        self.assertEqual([], policy_errors(moved))
+        plain = self.files / "plain.json"
+        write_json(plain, self.plan)
+        self.cli("create", "--plan", plain, "--actor", "planner", "--mode", "greenfield")
+        with self.assertRaisesRegex(PyramidError, "no model selection"):
+            self.reselect("--preview")
+
+    def test_reselection_orphans_old_outputs_and_keeps_history_replayable(self):
+        for edge in self.plan["edges"]:
+            if edge["from"] == "CONTRACT-102" and edge["to"] == "RESEARCH-101":
+                edge["type"] = "validation-requires"
+        self.create()
+        first, second = "RESEARCH-101", "CONTRACT-102"
+        # One task is implemented under the old selections and waits for its Check.
+        waiting = self.result(first, self.cli("take", "--node", first, "--actor", "worker")["packet"])
+        out, _ = self.worker(waiting, "work", first)
+        with patch.object(runner, "run_worker", side_effect=PyramidError("host offline")):
+            self.cli("update", "--node", first, "--actor", "worker", "--status", "implemented", "--result", out)
+        # Another holds an old output that was never submitted.
+        unsent = self.result(second, self.cli("take", "--node", second, "--actor", "worker")["packet"])
+        stale, _ = self.worker(unsent, "work", second)
+        old = load_json(self.paths["state"])["model_policy_sha256"]
+        preview = self.reselect("--preview")
+        self.assertEqual(([second], [first]), (preview["orphaned"]["working"], preview["orphaned"]["awaiting_check"]))
+        applied = self.reselect("--apply", "--expected-version", preview["graph_version"],
+                                "--expected-context", preview["context"]["id"], "--expected-preview",
+                                preview["preview_sha256"], catalog=preview["catalog_sha256"])
+        self.assertEqual(preview["orphaned"], applied["orphaned"])
+
+        with patch.object(models, "run_worker") as host, self.assertRaisesRegex(PyramidError, "current host"):
+            self.worker(unsent, "work", second)
+        host.assert_not_called()
+        with patch.object(runner, "run_worker") as host:
+            with self.assertRaisesRegex(PyramidError, "Missing verified"):
+                self.cli("update", "--node", second, "--actor", "worker", "--status", "implemented", "--result", stale)
+            self.assertEqual({"status": "superseded"},
+                             runner.run_check(self.paths, self.plan["plan_id"], old, first, 49152))
+            with self.assertRaisesRegex(PyramidError, "no matching host"):
+                self.cli("models", "pending-checks", "--host", "codex")
+            host.assert_not_called()
+
+        def answer(selection, prompt, project):
+            self.assertEqual(("claude", "check", "fable", "claude-fable-5"),
+                             tuple(selection[key] for key in ("host", "role", "model", "resolved")))
+            artifact = {"schema": "audit-result-v1", "target": selection["node"], "result": "pass",
+                        "checks": [{"id": "check", "result": "passed", "evidence": ["case log"]}],
+                        "affected_claims": [selection["node"]], "recommended_action": "advance"}
+            return json.dumps(artifact), {"requested": "fable", "effective": "claude-fable-5",
+                                          "session": "s", "turn": "t"}
+
+        with patch.object(runner, "run_worker", side_effect=answer):
+            ready, = self.cli("models", "pending-checks", "--host", "claude", "--node", first)["stage_checks"]
+            passed = self.cli("audit", "--node", first, "--actor", "checker", "--result", "pass",
+                              "--evidence", ready["output"], "--expected-guard", ready["model_run"]["binding"]["guard"])
+            self.assertEqual("claude-fable-5", passed["event"]["payload"]["model_run"]["observation"]["effective"])
+            fresh, receipt = self.worker(unsent, "work", second, host="claude")
+            self.assertEqual(("claude", "plan", "fable"), tuple(receipt["binding"][key] for key in ("host", "role", "model")))
+            done = self.cli("update", "--node", second, "--actor", "worker", "--status", "implemented", "--result", fresh)
+        self.assertEqual(receipt, done["event"]["payload"]["model_run"])
+
+        # The ledger with the reselection in it archives, chronicles and restores.
+        archived = self.cli("archive", "--actor", "owner", "--reason", "next intent")
+        out, _ = self.worker(dict(self.plan, plan_id="PLAN-002"), "plan")
+        command = ["new-intent", "--plan", out, "--actor", "owner", "--reason", "next intent"]
+        approval = self.cli(*command, "--preview")
+        self.cli(*command, "--apply", "--approved-by", "owner", "--approval-reference", "review",
+                 "--approved-new-intent-sha256", approval["new_intent_sha256"])
+        self.assertEqual(self.policy, load_json(self.paths["plan"])["model_policy"])
+        chronicle, = self.cli("history")["chronicles"]
+        self.assertEqual(1, sum(point.startswith("plan.models-reselected at graph version")
+                                for point in chronicle["turning_points"]))
+        restored = self.cli("restore", "--archive", archived["archive_id"], "--actor", "owner", "--reason", "restore")
+        self.assertEqual(self.CHOSEN, load_json(self.paths["plan"])["model_policy"])
+        self.assertEqual(restored["event"]["id"], load_json(self.paths["state"])["selection_generation"])
+        self.assertNotEqual(applied["event"]["id"], restored["event"]["id"])
+        self.assertEqual((True, []), (self.cli("validate")["valid"], self.cli("validate")["errors"]))
+        self.assertEqual("healthy", self.cli("doctor")["status"])
 
 
 class HostTests(unittest.TestCase):

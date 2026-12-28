@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local undo record for one model reselection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "event_id", "head_sha256", "plan", "state", "marker", "resources", "sha256"],
+  "properties": {
+    "schema": {"const": "pyramid-reselection-undo-v1"},
+    "event_id": {"type": "string", "pattern": "^EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}$"},
+    "staging": {"type": "string", "pattern": "^[.]EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}[.]tmp$"},
+    "head_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "plan": {"type": "string"},
+    "state": {"type": "string"},
+    "resources": {
+      "type": ["object", "null"], "required": ["binding", "seal"], "additionalProperties": false,
+      "properties": {
+        "binding": {"type": "object", "required": ["instance", "context_id", "head_sha256"]},
+        "seal": {"type": "object", "required": ["generation", "sha256"]}
+      }
+    },
+    "marker": {"type": ["string", "null"]},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  }
+}

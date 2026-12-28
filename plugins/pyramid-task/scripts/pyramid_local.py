@@ -1,6 +1,7 @@
 """Local control data, separate from V3 files, snapshots and model inputs."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -57,12 +58,21 @@ def sync_dir(path):
         os.close(fd)
 
 
-def durable(path: Path, data):
+def sync_if_supported(path):
+    """Some network and shared folders cannot be synced. The files in them still are."""
+    try:
+        sync_dir(path)
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.EBADF, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+
+
+def durable(path: Path, data, *, sync=sync_dir):
     if fcntl is None:
         raise PyramidError("Local writes require filesystem locking")
     if not path.parent.exists():
         path.parent.mkdir(mode=0o700, exist_ok=True)
-        sync_dir(path.parent.parent)
+        sync(path.parent.parent)
     fd, name = tempfile.mkstemp(dir=(path.parent / "local-v1" if path.name == "resource-claims.json" else path.parent),
                                 prefix=".local-write-")
     try:
@@ -72,7 +82,7 @@ def durable(path: Path, data):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(name, path)
-        sync_dir(path.parent)
+        sync(path.parent)
     finally:
         Path(name).unlink(missing_ok=True)
 
