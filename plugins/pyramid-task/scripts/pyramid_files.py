@@ -168,6 +168,18 @@ def project_lock(paths: dict[str, Path], *, recovery=False):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def require_no_reselection(paths):
+    """For readers that never lock, wait or write. A damaged marker is unfinished too.
+
+    A denied read raises. Since Python 3.14 pathlib would answer False for it.
+    """
+    try:
+        os.lstat(paths["reselection"])
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    raise PyramidError("Unfinished model change. Run validate to recover it")
+
+
 def recover_reselection(paths):
     """A reader seeing a pending write waits for its writer or recovers on lock acquisition."""
     if paths["reselection"].exists():

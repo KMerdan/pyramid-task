@@ -69,7 +69,7 @@ Every Check covers its own node. The node kind determines which other versions c
 - A task covers only itself. A gate also covers all work reached by following blocking edges. For both kinds, a `validated-by` edge alone leaves the validating gate out of the receipt.
 - An outcome, capability or work package covers all direct and indirect contributors along `contributes-to` paths. A decision has only itself in its guard. The intent covers all primary nodes. For all five kinds, the receipt also covers direct blocking and `validated-by` targets outside the guard.
 
-After a Git branch switch, an earlier pass can still apply to an unchanged task. Check each changed dependency and validating gate separately. Run fresh Checks for the higher gates, outcomes and intent that cover the changed work. If a reopening marks the task at risk, check the task again too.
+After a Git branch switch, a scan can offer an earlier direct pass for an unchanged task without sending a new request, even if a dependency changed. The same applies to a gate when only its `validated-by` target changed. Check each changed dependency and validating gate separately. Run fresh Checks for the higher gates, outcomes and intent that cover the changed work. If a reopening marks the task at risk, check the task again too.
 
 ### Upgrade from 5.3.0
 
@@ -103,7 +103,7 @@ When two background values have the same canonical digest, `value_from` can refe
 A replan preserves the four selections. Use `models reselect` only when the owner moves an active intent to another host or model, for example to continue a Codex intent in Claude.
 
 1. Work from the new host. Run `models catalog --host HOST --project ROOT` and present the four roles together, as for a new intent. Wait for the owner's choice.
-2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Review `before`, `after`, `orphaned`, `holds` and `dropped_notes` with the owner. Include the owner’s decision reference in the reason before the final preview.
+2. Run `models reselect --project ROOT --host HOST --expected-catalog CATALOG_SHA256 --plan VALUE --execute VALUE --check VALUE --advise VALUE --actor ACTOR --reason REASON --preview --json`. Review `before`, `after`, `orphaned`, `holds`, `dropped_notes` and any `unmatched_check_files` with the owner. Include the owner’s decision reference in the reason before the final preview.
 3. Replace `--preview` with `--apply`. Supply `--expected-preview PREVIEW_SHA256 --expected-version GRAPH_VERSION --expected-context CONTEXT_ID` from `preview_sha256`, `graph_version` and `context.id`. Keep the catalog fingerprint, four choices, actor and reason unchanged. If any input, pending hold, open finding or project guard changed, review a fresh preview with the owner.
 
 | `orphaned` | Effect of the change |
@@ -128,7 +128,7 @@ The `audit` command, every scan and this list use the same rules, including the 
 
 The change is one `plan.models-reselected` event. The revision, contracts, claims, verification, mutation guards and confirmed Lean scope stay as they are. Each switch and each restore of a routed archive starts a new selection generation identified by its event ID. Restoring even the same archive twice requires fresh receipts, Check candidates and disclosure decisions. 5.3.0 starts no generation, but `audit` and every scan find its restore in the ledger and ask for new Checks as well. Ask again before the first send. Existing verification decisions and receipts in the restored history remain intact.
 
-On interruption, reopen with the same runtime to recover under the project lock. The committed head determines whether to keep the new route or restore the previous files. A response of `status: applied` with `projection_status: pending` means the route has committed. Resolve the local write error and run `compile`. Never repeat the switch to repair projections.
+On interruption, run `validate` with the same runtime to recover under the project lock. `inspect --identity` only reports `unverified`. The committed head determines whether to keep the new route or restore the previous files. A response of `status: applied` with `projection_status: pending` means the route has committed. Resolve the local write error and run `compile`. Never repeat the switch to repair projections.
 
 ## Verification boundary
 
