@@ -87,6 +87,9 @@ def emit(data: dict[str, Any], as_json: bool = False) -> int:
 
 
 def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    # The observer acquires non-creating reader pins and reports contention in its own envelope.
+    if args.command == "inspect" and args.snapshot:
+        return _cli_queries.run_queries(args)
     from pyramid_schedule import dispatch
     return dispatch(args, _invoke)
 
@@ -119,7 +122,7 @@ def main() -> int:
             parser.error("inspect requires --project unless --usage is selected")
         if args.usage_days is not None and (not args.usage or not 1 <= args.usage_days <= 36500):
             parser.error("--usage-days requires --usage and a value from 1 to 36500")
-    recorder = UsageRecorder.start(args, RUNTIME_VERSION)
+    recorder = None if args.command == "inspect" and args.snapshot else UsageRecorder.start(args, RUNTIME_VERSION)
     exit_code, stdout_bytes = 1, 0
     try:
         if args.command == "visualize" and args.live:
