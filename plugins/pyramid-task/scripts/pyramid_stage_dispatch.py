@@ -17,7 +17,7 @@ from pyramid_results import _validate_audit_result, continuation_errors
 from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
 from pyramid_state import canonical_sha256, context_identity, require_active
 from pyramid_storage import implementation_frontier, load_assurance_bundle, load_project
-from pyramid_validation import validate_plan
+from pyramid_validation import validate_candidate
 
 
 class ContextRequested(PyramidError):
@@ -326,12 +326,12 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         if not isinstance(artifact.get("plan_id"), str) or not artifact["plan_id"].strip():
             raise PyramidError("Planning output must be a candidate plan with a plan_id")
         artifact["model_policy"] = policy
-        errors = validate_plan(artifact)
+        errors = validate_candidate(artifact)
         if enabled and errors:
             from pyramid_lean import repair_references
             previous = repair_references(artifact, errors, repair)
             if previous:
-                errors = validate_plan(artifact)
+                errors = validate_candidate(artifact)
         if errors:
             raise PyramidError("Invalid planned candidate: " + "; ".join(errors))
         binding = run_binding(artifact, "plan")

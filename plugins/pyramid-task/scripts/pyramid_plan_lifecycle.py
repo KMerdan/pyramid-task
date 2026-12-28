@@ -22,6 +22,8 @@ from pyramid_plan_bundle import _initialize_current
 from pyramid_plan_bundle import _purge_current
 from pyramid_plan_bundle import _resolve_archive
 from pyramid_plan_commands import create_project
+from pyramid_rule_io import preview_rules, settle_rules
+from pyramid_rules import approval_of, carried, event_payload, restored, revisions
 from pyramid_state import active_claims
 from pyramid_state import canonical_sha256
 from pyramid_state import check_expected_version
@@ -31,10 +33,13 @@ from pyramid_state import lifecycle_state
 from pyramid_state import lifecycle_status
 from pyramid_state import validate_state
 from pyramid_storage import load_assurance_bundle
-from pyramid_validation import validate_plan
+from pyramid_validation import validate_candidate, validate_plan
 from typing import Any
 import copy
 import shutil
+
+
+_UNCHECKED = object()
 
 
 def archive_project(
@@ -45,6 +50,7 @@ def archive_project(
     *,
     ports: PlanPorts | None = None,
     _origin: Path | None = None,
+    _rules: Any = _UNCHECKED,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if not reason.strip():
@@ -56,6 +62,10 @@ def archive_project(
     with project_lock(paths):
         paths, plan, state = ports.read_project(project)
         check_expected_version(plan, state, expected_version)
+        # The next plan carries the rules its caller read. A later decision must not get lost.
+        if _rules is not _UNCHECKED and state.get("rules") != _rules:
+            raise PyramidError("Project rules changed during this command. Nothing was written; "
+                               "read inspect --rules and run it again")
         claims = active_claims(state)
         if claims:
             raise PyramidError("Resolve active claims (working or paused) before archiving: " + ", ".join(claims))
@@ -186,13 +196,14 @@ def reset_project(
     transition_approval: dict[str, Any] | None = None,
     *,
     mode: str = "auto",
+    rule_approval: dict[str, Any] | None = None,
     ports: PlanPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if not reason.strip():
         raise PyramidError("reset requires a non-empty reason")
     candidate = load_json(Path(plan_path).expanduser().resolve())
-    errors = validate_plan(candidate)
+    errors = validate_candidate(candidate)
     if errors:
         raise PyramidError("Candidate reset plan is invalid:\n- " + "\n- ".join(errors))
     paths, current, state = ports.read_project(project)
@@ -226,7 +237,11 @@ def reset_project(
             f"Plan ID {candidate['plan_id']} already exists in immutable intent history; "
             "use a new plan_id or restore its archive"
         )
-    archived = archive_project(project, actor, f"Reset: {reason}", expected_version=expected_version, ports=ports)
+    kept = carried(state.get("rules"))
+    at = ports.clock() if candidate.get("rule_proposals") else None
+    rules, rule_report = settle_rules(paths["root"], candidate, kept, actor=actor, at=at, approval=rule_approval)
+    archived = archive_project(project, actor, f"Reset: {reason}", expected_version=expected_version,
+                               ports=ports, _rules=state.get("rules"))
     with project_lock(paths):
         paths, _, archived_state = ports.read_project(project)
         if lifecycle_status(archived_state) != "archived":
@@ -247,9 +262,11 @@ def reset_project(
                 "reset_from_archive": archived["archive_id"],
                 "reason": reason,
                 **({"transition_approval": transition_approval} if transition_approval else {}),
+                **event_payload(rule_report, rule_approval, revisions(kept)),
             },
             mode=next_mode,
             baseline=current_baseline,
+            rules=rules,
          ports=ports)
     compiled = ports.compile_project(project)
     return {
@@ -257,6 +274,7 @@ def reset_project(
         "previous_archive": archived["archive_id"],
         "event": event,
         "plan_id": candidate["plan_id"],
+        **({"rules": {**rule_report, "carried": revisions(kept)}} if kept or "rule_proposals" in candidate else {}),
         **compiled,
     }
 
@@ -276,7 +294,7 @@ def _new_intent_material(
         raise PyramidError("new-intent requires a non-empty reason")
     candidate_path = Path(plan_path).expanduser().resolve()
     candidate = load_json(candidate_path)
-    errors = validate_plan(candidate)
+    errors = validate_candidate(candidate)
     if errors:
         raise PyramidError("Candidate new-intent plan is invalid:\n- " + "\n- ".join(errors))
 
@@ -284,6 +302,7 @@ def _new_intent_material(
     verified_run(paths, candidate, "plan", candidate)
     route = ports.transition_route(project)
     current: dict[str, Any] | None = None
+    kept: dict[str, Any] | None = None
     mode_transition: dict[str, str] | None = None
     selected_mode = detect_repository_mode(paths["root"]) if mode == "auto" else mode
     if selected_mode not in {"greenfield", "brownfield"}:
@@ -311,7 +330,12 @@ def _new_intent_material(
             "plan_sha256": _file_sha256(paths["plan"]),
             "state_sha256": _file_sha256(paths["state"]),
         }
+        kept = carried(state.get("rules"))
 
+    rules = preview_rules(paths["root"], candidate, kept)
+    if rules or kept:
+        rules = {**(rules or {"changes": [], "unchanged": [], "approval_required": False, "rules_sha256": None}),
+                 "carried": revisions(kept)}
     material = {
         "actor": actor,
         "reason": reason,
@@ -326,6 +350,10 @@ def _new_intent_material(
         "blockers": route["blockers"],
         "warnings": route["warnings"],
         **({"mode_transition": mode_transition} if mode_transition else {}),
+        # Approving the intent also covers how its rules start, never raises them.
+        **({"rules": {"rules_sha256": rules["rules_sha256"], "carried": rules["carried"], "outcomes": [
+            [item["id"], item["to_revision"], item["without_approval"]] for item in rules["changes"]]}}
+           if rules else {}),
     }
     approval_required = current is not None
     preview = {
@@ -345,6 +373,7 @@ def _new_intent_material(
         ],
         "blockers": copy.deepcopy(route["blockers"]),
         "warnings": copy.deepcopy(route["warnings"]),
+        **({"rules": rules} if rules else {}),
         "approval_required": approval_required,
         "new_intent_sha256": canonical_sha256(material),
     }
@@ -362,10 +391,14 @@ def new_intent_project(
     approved_by: str | None = None,
     approval_reference: str | None = None,
     approved_new_intent_sha256: str | None = None,
+    approved_rules_sha256: str | None = None,
     expected_version: int | dict[str, Any] | None = None,
     ports: PlanPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
+    # Approving the intent says nothing about its rules. They need their own hash.
+    rule_approval = (approval_of(approved_by, approval_reference, approved_rules_sha256)
+                     if approved_rules_sha256 is not None else None)
     preview, current = _new_intent_material(
         project,
         plan_path,
@@ -381,7 +414,7 @@ def new_intent_project(
         raise PyramidError("New intent is blocked:\n- " + "\n- ".join(preview["blockers"]))
 
     if current is None:
-        created = create_project(project, plan_path, actor, mode=mode, ports=ports)
+        created = create_project(project, plan_path, actor, mode=mode, rule_approval=rule_approval, ports=ports)
         return {
             "schema": "pyramid-new-intent-result-v1",
             "status": "started",
@@ -416,6 +449,7 @@ def new_intent_project(
         },
         transition_approval=approval,
         mode=preview["mode"],
+        rule_approval=rule_approval,
         ports=ports,
     )
     return {
@@ -460,11 +494,14 @@ def restore_project(
         raise PyramidError("Archived plan is invalid:\n- " + "\n- ".join(validation_errors))
     paths = project_paths(project)
     current_archive: dict[str, Any] | None = None
+    rules, moved = source_state.get("rules"), []
     if paths["plan"].exists():
         _, current_plan, current_state = ports.read_project(project)
         check_expected_version(current_plan, current_state, expected_version)
+        kept = current_state.get("rules")
+        rules, moved = restored(kept, rules), revisions(carried(kept))
         current_archive = archive_project(project, actor, f"Restore {archive_reference}: {reason}",
-                                          expected_version=expected_version, ports=ports, _origin=_origin)
+                                          expected_version=expected_version, ports=ports, _origin=_origin, _rules=kept)
     with project_lock(paths):
         _purge_current(paths)
         shutil.copy2(source / ".pyramid" / "plan.json", paths["plan"])
@@ -473,6 +510,8 @@ def restore_project(
             if source_file.exists():
                 shutil.copy2(source_file, paths[key])
         restored_state = copy.deepcopy(source_state)
+        if rules:
+            restored_state["rules"] = rules
         lifecycle = lifecycle_state(restored_state)
         completion = {
             key: lifecycle.get(key)
@@ -516,7 +555,8 @@ def restore_project(
             node=source_plan["intent"]["id"],
             before={"current_archive": current_archive["archive_id"] if current_archive else None},
             after={"restored_from": manifest["archive_id"], "status": lifecycle["status"]},
-            payload={"reason": reason, "archive_id": manifest["archive_id"]},
+            payload={"reason": reason, "archive_id": manifest["archive_id"],
+                     **event_payload({"recorded": []}, moved=moved)},
         )
     compiled = ports.compile_project(project)
     return {

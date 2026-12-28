@@ -154,6 +154,7 @@ def _initialize_current(
     *,
     mode: str = "greenfield",
     baseline: dict[str, Any] | None = None,
+    rules: dict[str, Any] | None = None,
     ports: PlanPorts | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     ports = ports or default_ports()
@@ -165,6 +166,7 @@ def _initialize_current(
         "updated_at": timestamp,
         "lifecycle": default_lifecycle(),
         "nodes": {node["id"]: ports.initial_state(node, timestamp) for node in plan["nodes"]},
+        **({"rules": rules} if rules else {}),
     }
     write_json(paths["plan"], plan)
     manifest = default_project_manifest(plan_id=plan["plan_id"], mode=mode, actor=actor, created_at=timestamp)

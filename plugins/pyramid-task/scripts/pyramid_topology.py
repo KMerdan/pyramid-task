@@ -8,7 +8,7 @@ import copy
 from typing import Any
 from pyramid_errors import PyramidError
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, ID_PATTERN, edges_from, edges_to, node_map
-from pyramid_validation import _is_string_list, validate_plan
+from pyramid_validation import _is_string_list, validate_candidate, validate_plan
 
 EXPANSION_PARENT_FIELDS = (
     "id",
@@ -72,7 +72,7 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
                 merged.setdefault("edges", []).append(copy.deepcopy(edge))
                 existing_edges.add(_edge_key(edge))
     merged["revision"] = old["revision"] + 1
-    errors = validate_plan(merged)
+    errors = validate_candidate(merged)
     if errors:
         raise PyramidError("Candidate replan is invalid:\n- " + "\n- ".join(errors))
     new_nodes = node_map(merged)

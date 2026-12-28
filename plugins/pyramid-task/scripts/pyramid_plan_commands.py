@@ -29,6 +29,8 @@ from pyramid_projection import _dossier_markdown
 from pyramid_projection import _report_markdown
 from pyramid_projection import slugify
 from pyramid_projection import task_packet
+from pyramid_rule_io import preview_rules, settle_rules
+from pyramid_rules import approval_of, event_payload
 from pyramid_proof_io import _proof_errors
 from pyramid_state import state_contract
 from pyramid_state import canonical_sha256
@@ -48,7 +50,7 @@ from pyramid_topology import _semantic_node
 from pyramid_topology import prepare_expansion
 from pyramid_topology import prepare_replan, protected_intent
 from pyramid_changes import invalidate_changed_tasks
-from pyramid_validation import validate_plan
+from pyramid_validation import validate_candidate
 from pyramid_verification import contracts as verification_contracts
 from pyramid_verification import replan_proof_bindings
 from typing import Any
@@ -64,12 +66,13 @@ def create_project(
     mode: str = "auto",
     baseline_path: str | Path | None = None,
     assurance_path: str | Path | None = None,
+    rule_approval: dict[str, Any] | None = None,
     ports: PlanPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     paths = project_paths(project)
     plan = load_json(Path(plan_path).expanduser().resolve())
-    errors = validate_plan(plan)
+    errors = validate_candidate(plan)
     if errors:
         raise PyramidError("Candidate plan is invalid:\n- " + "\n- ".join(errors))
     manifest, baseline, assurance = _prepare_new_project_bundle(
@@ -94,6 +97,7 @@ def create_project(
                 "use a new plan_id or restore its archive"
             )
         timestamp = ports.clock()
+        rules, rule_report = settle_rules(paths["root"], plan, None, actor=actor, at=timestamp, approval=rule_approval)
         state = {
             **state_contract(plan),
             "graph_version": 1,
@@ -101,6 +105,7 @@ def create_project(
             "updated_at": timestamp,
             "lifecycle": default_lifecycle(),
             "nodes": {node["id"]: ports.initial_state(node, timestamp) for node in plan["nodes"]},
+            **({"rules": rules} if rules else {}),
         }
         write_json(paths["plan"], plan)
         write_json(paths["project"], manifest)
@@ -117,7 +122,8 @@ def create_project(
             "node": plan["intent"]["id"],
             "before": None,
             "after": {"plan_id": plan["plan_id"], "revision": plan["revision"]},
-            "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION, **model_run},
+            "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION, **model_run,
+                        **event_payload(rule_report, rule_approval)},
         }
         _persist_event(paths, plan, state, event)
         try:
@@ -131,6 +137,7 @@ def create_project(
         "mode": manifest["mode"],
         "project_format_version": PROJECT_FORMAT_VERSION,
         "event": event,
+        **({"rules": rule_report} if "rule_proposals" in plan else {}),
         **compiled,
     }
 
@@ -328,9 +335,13 @@ def replan_project(
     allow_intent_change: bool = False,
     expected_version: int | dict[str, Any] | None = None,
     *,
+    approved_by: str | None = None,
+    approval_reference: str | None = None,
+    approved_rules_sha256: str | None = None,
     ports: PlanPorts | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
+    rule_approval = approval_of(approved_by, approval_reference, approved_rules_sha256)
     candidate = load_json(Path(plan_path).expanduser().resolve())
     paths, old, state = ports.read_project(project)
     check_expected_version(old, state, expected_version)
@@ -341,8 +352,10 @@ def replan_project(
         manifest, _, assurance = load_assurance_bundle(paths, old)
         inspections = (invalidate_changed_tasks(assurance, affected, "Preview")
                        if manifest and manifest.get("mode") == "brownfield" and assurance is not None else [])
+        rules = preview_rules(paths["root"], merged, state.get("rules"))
         return {
             **metadata,
+            **({"rules": rules} if rules else {}),
             "invalidated_claims": sorted(stale),
             "stale_inspections": sorted(inspections),
             "status": "preview",
@@ -360,6 +373,8 @@ def replan_project(
         merged_nodes = node_map(merged)
         proof_bindings = replan_proof_bindings(paths["root"], current, merged, state)
         timestamp = ports.clock()
+        rules, rule_report = settle_rules(
+            paths["root"], merged, state.get("rules"), actor=actor, at=timestamp, approval=rule_approval)
         next_states: dict[str, Any] = {}
         changed_contracts, stale_claims, affected_tasks, metadata = _replan_impact(
             current, merged, diff, actor, reason)
@@ -388,6 +403,8 @@ def replan_project(
         state["nodes"] = next_states
         if proof_bindings:
             state["proof_contract_bindings"] = proof_bindings
+        if rules:
+            state["rules"] = rules
         write_json(paths["plan"], merged)
         stale_inspections = _invalidate_assurance_for_change(
             paths,
@@ -409,6 +426,7 @@ def replan_project(
                 "diff": diff,
                 **model_run,
                 **metadata,
+                **event_payload(rule_report, rule_approval),
                 "invalidated_claims": sorted(stale_claims),
                 "stale_inspections": stale_inspections,
                 "proof_contract_bindings": {
@@ -423,6 +441,7 @@ def replan_project(
         "event": event,
         "diff": diff,
         "stale_inspections": stale_inspections,
+        **({"rules": rule_report} if "rule_proposals" in merged else {}),
         **compiled,
     }
 

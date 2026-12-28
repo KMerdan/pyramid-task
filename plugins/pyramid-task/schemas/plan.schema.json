@@ -219,9 +219,89 @@
       "items": {
         "$ref": "#/$defs/edge"
       }
+    },
+    "rule_proposals": {
+      "description": "Optional. Decisions that later work must know about. A request grants nothing: the runtime decides from the quoted source and the owner's approval.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/ruleProposal"
+      }
     }
   },
   "$defs": {
+    "ruleId": {"type": "string", "pattern": "^RULE-[A-Z0-9]([A-Z0-9-]{0,78}[A-Z0-9])?$"},
+    "ruleText": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"},
+    "ruleTexts": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleText"}},
+    "ruleProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action", "base_revision", "source", "decision", "reason"],
+      "properties": {
+        "id": {"$ref": "#/$defs/ruleId"},
+        "action": {"enum": ["record", "revise", "retire"]},
+        "base_revision": {"type": "integer", "minimum": 0, "description": "0 for record, otherwise the current revision"},
+        "statement": {"$ref": "#/$defs/ruleText"},
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "location", "quote"],
+          "properties": {
+            "kind": {"enum": ["owner", "intent", "document", "observation"]},
+            "location": {"$ref": "#/$defs/ruleText", "description": "For document a project path, for intent one of statement, constraints, non_goals"},
+            "quote": {"$ref": "#/$defs/ruleText", "description": "Exact words, including any that extend it past this intent"}
+          },
+          "allOf": [
+            {"if": {"properties": {"kind": {"const": "intent"}}},
+             "then": {"properties": {"location": {"enum": ["statement", "constraints", "non_goals"]}}}},
+            {"if": {"properties": {"kind": {"const": "document"}}},
+             "then": {"properties": {"location": {"not": {"pattern": "^/|\\\\|(^|/)([.][.]|[.]pyramid|[.]git|docs/tasks)(/|$)"}}}}}
+          ]
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maker", "basis"],
+          "properties": {"maker": {"$ref": "#/$defs/ruleText"}, "basis": {"$ref": "#/$defs/ruleText"}}
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level"],
+          "properties": {
+            "level": {"enum": ["intent", "component", "project"]},
+            "components": {"$ref": "#/$defs/ruleTexts"},
+            "paths": {"$ref": "#/$defs/ruleTexts"}
+          },
+          "if": {"properties": {"level": {"const": "component"}}},
+          "then": {"anyOf": [
+            {"required": ["components"], "properties": {"components": {"minItems": 1}}},
+            {"required": ["paths"], "properties": {"paths": {"minItems": 1}}}
+          ]}
+        },
+        "authority": {"enum": ["observed", "established", "mandatory"]},
+        "obligation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleText"}], "description": "What evidence demonstrates compliance"},
+        "counterexamples": {"$ref": "#/$defs/ruleTexts"},
+        "conflicts_with": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
+        "policy": {"type": "boolean", "description": "Ask the owner to pin this document as a source of authority"},
+        "replaced_by": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleId"}]},
+        "reason": {"$ref": "#/$defs/ruleText"}
+      },
+      "allOf": [
+        {"if": {"properties": {"action": {"const": "retire"}}},
+         "then": {"properties": {"statement": false, "scope": false, "authority": false, "obligation": false,
+                                 "counterexamples": false, "conflicts_with": false, "policy": false}},
+         "else": {"required": ["statement", "scope", "authority"], "properties": {"replaced_by": {"type": "null"}}}},
+        {"if": {"properties": {"action": {"const": "record"}}},
+         "then": {"properties": {"base_revision": {"const": 0}}},
+         "else": {"properties": {"base_revision": {"minimum": 1}}}},
+        {"if": {"required": ["authority"], "properties": {"authority": {"const": "mandatory"}}},
+         "then": {"required": ["obligation"], "properties": {"obligation": {"type": "string"}}}},
+        {"if": {"required": ["policy"], "properties": {"policy": {"const": true}}},
+         "then": {"properties": {"source": {"properties": {"kind": {"const": "document"}}},
+                                 "authority": {"enum": ["established", "mandatory"]}}}}
+      ]
+    },
     "modelRoles": {
       "type": "object",
       "additionalProperties": false,

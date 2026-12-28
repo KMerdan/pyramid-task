@@ -38,6 +38,21 @@
         }
       }
     },
+    "rules": {
+      "description": "Append-only project rule revisions. Written only by the runtime and absent until a rule is recorded. Read them through inspect --rules.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "records"],
+      "properties": {
+        "schema": {"const": "pyramid-rules-v1"},
+        "records": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/ruleId"},
+          "additionalProperties": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/ruleRevision"}}
+        }
+      }
+    },
     "lifecycle": {
       "type": "object",
       "additionalProperties": false,
@@ -81,6 +96,116 @@
           "last_reopen": {"type": ["object", "null"]}
         }
       }
+    }
+  },
+  "$defs": {
+    "ruleId": {"type": "string", "pattern": "^RULE-[A-Z0-9]([A-Z0-9-]{0,78}[A-Z0-9])?$"},
+    "ruleText": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"},
+    "ruleTexts": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleText"}},
+    "ruleAuthority": {"enum": ["observed", "established", "mandatory"]},
+    "ruleScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "components", "paths"],
+      "properties": {
+        "level": {"enum": ["intent", "component", "project"]},
+        "components": {"$ref": "#/$defs/ruleTexts"},
+        "paths": {"$ref": "#/$defs/ruleTexts"}
+      }
+    },
+    "ruleQuestions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "question"],
+        "properties": {
+          "code": {"enum": ["source-unverified", "authority-not-approved", "scope-not-approved"]},
+          "question": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "ruleRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "status", "statement", "source", "decision", "scope", "authority", "obligation",
+                   "counterexamples", "conflicts_with", "policy", "replaced_by", "reason", "authorization",
+                   "requested", "unresolved", "recorded"],
+      "properties": {
+        "revision": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["active", "retired"]},
+        "statement": {"$ref": "#/$defs/ruleText"},
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "location", "quote", "revision", "commit", "verified"],
+          "properties": {
+            "kind": {"enum": ["owner", "intent", "document", "observation"]},
+            "location": {"$ref": "#/$defs/ruleText"},
+            "quote": {"$ref": "#/$defs/ruleText"},
+            "revision": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}],
+                         "description": "Digest the runtime computed: the file for a document, otherwise the quoted words"},
+            "commit": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"}]},
+            "verified": {"type": "boolean", "description": "The runtime found the quoted words at this location"}
+          }
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maker", "basis"],
+          "properties": {"maker": {"$ref": "#/$defs/ruleText"}, "basis": {"$ref": "#/$defs/ruleText"}}
+        },
+        "scope": {"$ref": "#/$defs/ruleScope"},
+        "authority": {"$ref": "#/$defs/ruleAuthority"},
+        "obligation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleText"}]},
+        "counterexamples": {"$ref": "#/$defs/ruleTexts"},
+        "conflicts_with": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
+        "policy": {"type": "boolean"},
+        "replaced_by": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleId"}]},
+        "reason": {"$ref": "#/$defs/ruleText"},
+        "authorization": {"oneOf": [
+          {"type": "null"},
+          {"type": "object", "additionalProperties": false,
+           "required": ["kind", "approved_by", "approval_reference", "rules_sha256"],
+           "properties": {"kind": {"const": "owner"}, "approved_by": {"$ref": "#/$defs/ruleText"},
+                          "approval_reference": {"$ref": "#/$defs/ruleText"},
+                          "rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
+          {"type": "object", "additionalProperties": false,
+           "required": ["kind", "rule", "revision"],
+           "properties": {"kind": {"const": "policy"}, "rule": {"$ref": "#/$defs/ruleId"},
+                          "revision": {"type": "integer", "minimum": 1}}}
+        ]},
+        "requested": {"oneOf": [
+          {"type": "null"},
+          {"type": "object", "additionalProperties": false, "required": ["authority", "scope"],
+           "properties": {"authority": {"$ref": "#/$defs/ruleAuthority"}, "scope": {"$ref": "#/$defs/ruleScope"}}}
+        ], "description": "What was asked for when the record holds less"},
+        "unresolved": {"$ref": "#/$defs/ruleQuestions"},
+        "recorded": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["at", "actor", "plan_id", "plan_revision", "proposal_sha256"],
+          "properties": {
+            "at": {"type": "string", "minLength": 1},
+            "actor": {"type": "string", "minLength": 1},
+            "plan_id": {"type": "string", "minLength": 1},
+            "plan_revision": {"type": "integer", "minimum": 1},
+            "proposal_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"authorization": {"type": "null"}}},
+         "then": {
+           "properties": {"scope": {"properties": {"level": {"const": "intent"}}}},
+           "anyOf": [
+             {"properties": {"authority": {"const": "observed"}}},
+             {"properties": {"authority": {"const": "established"},
+                             "source": {"properties": {"kind": {"const": "intent"}, "verified": {"const": true}}}}}
+           ]}},
+        {"if": {"properties": {"authority": {"const": "mandatory"}}},
+         "then": {"properties": {"obligation": {"type": "string"}}}}
+      ]
     }
   }
 }
