@@ -33,6 +33,9 @@ class RoutingTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.files = Path(tmp.name).resolve()
+        private = patch.dict("os.environ", PYRAMID_INVENTORY_DIR=str(self.files / "inventory"))
+        private.start()
+        self.addCleanup(private.stop)
         self.root = self.files / "project"
         self.root.mkdir()
         self.paths = project_paths(self.root)

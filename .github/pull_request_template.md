@@ -13,7 +13,8 @@ Explain any graph, state, event, agent-packet, or lifecycle impact.
 ## Validation
 
 - [ ] `python3 tools/validate_repository.py`
-- [ ] `python3 -m unittest discover -s plugins/pyramid-task/tests -p 'test_*.py' -v`
+- [ ] `python3 tools/run_unit_tests.py discover -s plugins/pyramid-task/tests -p 'test_*.py' -v`
+- [ ] `python3 tools/run_unit_tests.py discover -s tools/tests -p 'test_*.py' -v` (or `make check` to run validation and both isolated test suites)
 - [ ] Relevant manual or browser checks
 
 ## Safety

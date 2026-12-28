@@ -44,6 +44,7 @@ Use the [architecture](architecture.md) for authority and integration rules. Rea
 | Behavior | Implementation | Coverage |
 |---|---|---|
 | Dispatch and resource declarations | `pyramid_schedule.py`, `pyramid_resources.py`, `pyramid_resource_contract.py`, `pyramid_local.py` | `test_resources.py`, `test_resource_schedule.py` |
+| Private incremental inventory store | `pyramid_inventory.py`, `pyramid_inventory_io.py`, `pyramid_schedule.py`; schema `schemas/inventory-record.schema.json` | `test_inventory.py`; see [private inventory store](private-inventory-store.md) |
 | Optional native operations | [Git host](../plugins/pyramid-task/hosts/git_worktree.py), [Docker host](../plugins/pyramid-task/hosts/docker_host.py) | `test_git_worktree_host.py`, `test_docker_host.py` |
 | Inventory, archive eligibility and packaging | `pyramid_cli_storage.py`, `pyramid_storage_plan.py`, `pyramid_packing.py`, `pyramid_pack_io.py` | `test_storage_plan.py`, `test_storage_packs.py` |
 | Directory retirement, materialization and recovery | `pyramid_cold.py`, `pyramid_storage_transaction.py` | `test_storage_cold.py`, `test_storage_qualification.py` |

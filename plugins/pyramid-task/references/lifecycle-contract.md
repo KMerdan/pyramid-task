@@ -20,6 +20,12 @@ Use local repair when the claim and graph contract remain valid. Use approved `e
 
 A temporary interruption uses task-level `pause`, not plan archive or claim release. A paused task retains a canonical handoff pointer and counts as active work, while independent tasks remain available. `resume` validates that handoff against current graph, assurance, and worktree state before returning the node to `working`. See `handoff-contract.md` for ownership modes, required evidence, stale-handoff handling, and takeover rules.
 
+## Private project summary
+
+After a committed change the runtime saves a per-user summary of that project: its path and checkout identity, intent, graph version, last activity, history references and unfinished tasks with their owner and handoff references. The summary lives in `${XDG_STATE_HOME:-~/.local/state}/pyramid-task/inventory-v1`, or in the absolute directory named by `PYRAMID_INVENTORY_DIR`. It holds titles and actor names but no checkpoint text, evidence contents or commands. No query command reads it yet.
+
+The summary is reference only and describes the last known state. It never authorizes a claim, takeover, deletion or acceptance and never overrides canonical state. `Pyramid: inventory coverage degraded` on stderr means the project commit succeeded and the summary may be incomplete. Do not repeat the command or edit the summary. A later successful change reconciles it once the storage problem is resolved.
+
 ## Completion lifecycle
 
 The final intent audit establishes that the intended state is verified. `close` formalizes completion and is allowed only when:
