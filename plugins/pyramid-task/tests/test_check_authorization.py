@@ -307,6 +307,11 @@ class CheckCase(flows.WorkflowCase):
         write_json(path, {key: value for key, value in load_json(path).items()
                           if key not in ("audited_sha256", "failed_checks")})
 
+    def submit_before_upgrade(self, node, check, verdict="pass"):
+        """5.3 accepted the verified output without a version check. Only the fixture runs that old submission."""
+        with patch.object(pyramid_check_legacy.Ledger, "proves", return_value=True):
+            return self.accept(node, check, verdict)
+
     def lose_owners(self, how):
         owners = self.folder / pyramid_check_holds.OWNERS
         if how == "lost":

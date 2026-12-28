@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import unittest
 from itertools import product
 from pathlib import Path
@@ -1105,15 +1106,17 @@ class OlderResults(FindingCase):
             self.saved(note=note)
         self.assertEqual((["first", "second"], 1, 1, 1), cost())
 
+    def move_gate(self, plan):
+        """GATE still validates OUTCOME, but contributes only to the intent."""
+        plan["nodes"].append(self.another(plan, GATE, "GATE-900"))
+        plan["edges"] = [{**edge, "to": INTENT} if (edge["from"], edge["type"]) == (GATE, "contributes-to") else edge
+                         for edge in plan["edges"]]
+        plan["edges"] += [{"from": "GATE-900", "to": INTENT, "type": "contributes-to"},
+                          {"from": INTENT, "to": "GATE-900", "type": "validated-by"},
+                          *({"from": "GATE-900", "to": node, "type": "validation-requires"} for node in (OUTCOME, GATE))]
+
     def test_rework_of_a_gate_beside_an_outcome_retires_its_result(self):
         """A gate can validate an outcome and contribute to something else. The guard of the outcome leaves it out."""
-        def move_gate(plan):
-            plan["nodes"].append(self.another(plan, GATE, "GATE-900"))
-            plan["edges"] = [{**edge, "to": INTENT} if (edge["from"], edge["type"]) == (GATE, "contributes-to") else edge
-                             for edge in plan["edges"]]
-            plan["edges"] += [{"from": "GATE-900", "to": INTENT, "type": "contributes-to"},
-                              {"from": INTENT, "to": "GATE-900", "type": "validated-by"},
-                              *({"from": "GATE-900", "to": node, "type": "validation-requires"} for node in (OUTCOME, GATE))]
 
         def reject(node):
             self.verdict(node, finds_a_defect, "fail")
@@ -1123,7 +1126,7 @@ class OlderResults(FindingCase):
             with self.host(supplies_proof):
                 self.accept(GATE, self.implemented(GATE))
 
-        self.replan(change=move_gate)
+        self.replan(change=self.move_gate)
         self.reach(OUTCOME)
         rework(reject)
         # The same once more leaves the gate as it was, and so the packet of the outcome.
@@ -1136,6 +1139,119 @@ class OlderResults(FindingCase):
                 if start:
                     rework(start)
                 self.assert_counts(not start, OUTCOME, check)
+
+
+    def test_upgrade_across_git_branches_with_identical_reports(self):
+        """Git replaces the ledger, keeping the untracked 5.3 result. Both branches report exactly the same work."""
+        def git(*args):
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                           cwd=self.t.root, env=env, check=True, capture_output=True)
+
+        def commit(label):
+            git("add", "-A")
+            git("commit", "-qm", label)
+
+        def implement(branch):
+            git("checkout", "-qb", branch, "base")
+            source.write_text(branch)
+            with self.host("offline"):
+                self.implemented(GATE)
+            if node == OUTCOME:
+                with self.host():
+                    self.accept(GATE, self.direct(node=GATE))
+            commit(branch)
+
+        cases = ("upgrade", "existing", "ignored", "submitted", "separate gate", "contributing gate")
+        for layout in self.cases(cases):
+            with self.subTest(layout=layout):
+                node = OUTCOME if layout.endswith("gate") else GATE
+                if layout == "separate gate":
+                    self.replan(change=self.move_gate)
+                self.cover()
+                source = self.t.root / "impl.txt"
+                ignore = "/.pyramid/local-v1/\n/.pyramid/resource-claims.json\n"
+                if layout not in ("upgrade", "existing"):
+                    ignore += "/.pyramid/model-runs/\n"
+                (self.t.root / ".gitignore").write_text(ignore)
+                git("init", "-q", "-b", "base")
+                commit("shared tasks")
+                if layout == "existing":
+                    implement("B")
+                implement("A")
+                check = self.saved(node, "automatic" if node == GATE else "direct")
+                evidence = self.t.files / "A.json"
+                shutil.copyfile(check["output"], evidence)
+                check["output"] = evidence
+                if layout == "submitted":
+                    self.submit_before_upgrade(node, check)
+                    commit("A passed on 5.3")
+                git("stash", "push", "-q")
+                if layout == "existing":
+                    git("checkout", "-q", "B")
+                else:
+                    implement("B")
+                self.assertEqual("B", source.read_text())
+                self.assertTrue(self.receipt(check["model_run"]).is_file())
+                if layout == "contributing gate":
+                    with self.assertRaisesRegex(PyramidError, "Stale audit guard"):
+                        self.accept(node, check)
+                    self.assertEqual([], self.dropped())
+                    continue
+                problem = self.assert_needs_check(node, check)
+                with self.host(finds_a_defect) as host:
+                    new = self.pending("--node", node) if node == GATE else self.direct(node=node)
+                    self.assertEqual([node], host.nodes)
+                    self.assertEqual([problem], [item["reason"] for item in new["refused"]])
+                    self.assertIn(problem, new["reason"])
+                    if node == GATE:
+                        self.assertEqual(new["model_run"], self.pending()["model_run"])
+                        self.assertEqual([node], host.nodes)
+                self.assertEqual("fail", self.accept(node, new, "fail")["status"])
+
+    def assert_needs_check(self, node, check, verdict="pass"):
+        before = self.ledger()
+        with self.assertRaisesRegex(PyramidError, r"5\.3\.0.*version.*new Check") as error:
+            self.accept(node, check, verdict)
+        self.assertEqual(before, self.ledger())
+        digest = check["model_run"]["output_sha256"]
+        entry, = (e for e in self.dropped() if e.get("refused", {}).get("output_sha256") == digest)
+        self.assertNotIn("output_sha256", entry)
+        self.assertEqual(str(error.exception), entry["refused"]["reason"])
+        self.assertTrue(Path(entry["refused"]["file"]).is_file())
+        return str(error.exception)
+
+    def test_upgrade_keeps_both_verdicts_visible_until_a_fresh_check(self):
+        for node in self.cases((GATE, OUTCOME)):
+            with self.subTest(node=node):
+                if node == OUTCOME:
+                    self.replan(change=self.move_gate)
+                self.reach(node)
+                if node == GATE:
+                    self.implement_gate()
+                with self.host(with_note("old defect", finds_a_defect)):
+                    failure = self.direct(node=node)
+                self.as_5_3_receipt(failure["model_run"])
+                passed = self.saved(node, note="old pass")
+                for check, verdict in ((failure, "fail"), (passed, "pass")):
+                    reason = self.assert_needs_check(node, check, verdict)
+                self.assertCountEqual([(node, "audit", "old defect", "link"), (node, "audit", "old pass")], self.listed())
+                with self.host(with_note("fresh")):
+                    report = self.direct(node=node)
+                self.assertEqual([reason, reason], [e["reason"] for e in report["refused"]])
+                self.assertIn("Failed checks: link", report["reason"])
+                self.assertEqual("pass", self.accept(node, report)["status"])
+
+    def test_unversioned_receipt_cannot_hide_an_equal_versioned_check(self):
+        self.cover()
+        self.implement_gate()
+        old = self.saved()
+        with self.host(with_note("saved by 5.3", supplies_proof)) as host:
+            new = self.direct(node=GATE)
+        self.assertEqual([GATE], host.nodes)
+        self.assertEqual(old["model_run"]["output_sha256"], new["model_run"]["output_sha256"])
+        self.assertNotIn("refused", new)
+        self.assert_offered(GATE, new)
 
 
 class PacketSizes(FindingCase):
