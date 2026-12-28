@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 from pyramid_errors import PyramidError
+from pyramid_coverage_io import coverage_status
 from pyramid_files import project_paths, project_lock, load_json, utc_now, write_projection_text, write_projection_json
 from pyramid_storage import load_project, load_assurance_bundle, implementation_frontier
 from pyramid_state import lifecycle_status, context_identity
@@ -31,7 +32,8 @@ def _compile_project_locked(project: str | Path, *, allow_archived: bool = False
     prepared = prepare_graph_nodes(plan, state, baseline, assurance, frontier)
     snapshot = graph_snapshot(
         plan, state, baseline, assurance, manifest, frontier,
-        generated_at=clock(), prepared=prepared
+        generated_at=clock(), prepared=prepared,
+        line_coverage=coverage_status(paths, plan, state) if isinstance(plan.get("coverage_gate"), dict) else None,
     )
     snapshot["history"] = history_summary(paths["meta"], plan["plan_id"])
     by_id = node_map(plan)

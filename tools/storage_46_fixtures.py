@@ -31,6 +31,7 @@ def inventory(*, stock=False):
     commands = children(pyramid.build_parser())
     expected = dict(CONTRACT["actions"])
     if stock:
+        expected.pop("coverage", None)
         expected.pop("checkpoint", None)
         expected.pop("resources", None)
         expected.pop("storage", None)

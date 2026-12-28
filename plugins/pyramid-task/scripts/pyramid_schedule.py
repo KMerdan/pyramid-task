@@ -8,7 +8,7 @@ from pyramid_files import project_paths, project_lock
 from pyramid_resource_contract import require
 import pyramid_resources as local
 
-PREVIEWS = frozenset({"new-intent", "assess", "impact", "amend", "expand", "replan"})
+PREVIEWS = frozenset({"coverage", "new-intent", "assess", "impact", "amend", "expand", "replan"})
 SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}
@@ -105,7 +105,10 @@ def dispatch_project(args, invoke, root):
             local.durable(root / local.PRIVATE / "review.json", local.binding(paths))
         except (OSError, ValueError, KeyError, PyramidError):
             data["storage_status"] = "review-pending"
-    if not code and registered:
+    # A failed measurement is a committed observation. A rejected invocation
+    # raises before this point and never refreshes resource ownership.
+    recorded = args.command == "coverage" and code == 1 and data.get("schema") == "pyramid-coverage-status-v1"
+    if registered and (not code or recorded):
         try:
             require(before is not None, "No previous binding")
             refresh(args, paths, before, data)

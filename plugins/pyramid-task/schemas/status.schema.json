@@ -16,6 +16,7 @@
     "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
   },
   "properties": {
+    "line_coverage": {"type": "object", "required": ["schema", "applicability", "scope", "minimum", "current", "historical"], "properties": {"schema": {"const": "pyramid-coverage-status-v1"}}},
     "stale_inspections": {
       "type": "object", "additionalProperties": false,
       "required": ["in_scope", "elsewhere"],

@@ -30,6 +30,14 @@ from pyramid_storage_transaction import MARKER
 from pyramid_files import load_json, write_json
 
 
+ONE_LINE_COMMAND = [sys.executable, "-c", """
+from pathlib import Path
+import sys
+Path(sys.argv[1]).write_text("SF:src/executor/entry.py\\nDA:1,1\\nend_of_record\\n")
+Path(sys.argv[2]).write_text('<testsuite tests="1"><testcase name="fixture"/></testsuite>')
+""".strip().replace("\n", "; "), "{report}", "{junit}"]
+
+
 class CoveragePlanningTests(unittest.TestCase):
     def setUp(self):
         tmp = self.tmp = tempfile.TemporaryDirectory()
@@ -415,6 +423,7 @@ class CoveragePlanningTests(unittest.TestCase):
                     self.assertEqual(original["nodes"][task][field], state["nodes"][task][field])
 
     def test_cli_replan_reopens_only_prior_audits_affected_by_a_changed_gate(self):
+        self.policy["command"] = ONE_LINE_COMMAND
         reopened = {"GATE-290": "pending", "INTENT-001": "unverified", "OUTCOME-010": "unverified"}
         for name, plan, minimum in (("added", self.plan, 90), ("raised", self.gated, 95)):
             with self.subTest(policy=name):
@@ -425,11 +434,8 @@ class CoveragePlanningTests(unittest.TestCase):
                 harness = self.harness(plan)
                 self.cli_create(plan)
                 if name == "raised":
-                    # Seed the prior verdict of a coverage-verifying build.
-                    with patch("pyramid_results.coverage_blockers", return_value=[]):
-                        harness.complete()
-                else:
-                    harness.complete()
+                    self.cli("coverage", "--collect", "--actor", "collector")
+                harness.complete()
                 _, _, approved = load_project(self.root)
                 before = self.snapshot()
                 replan = ("replan", "--plan", self.candidate, "--actor", "planner",
@@ -494,12 +500,10 @@ class CoveragePlanningTests(unittest.TestCase):
     def cold_archive(self, plan):
         harness = self.harness(plan)
         self.create(plan)
-        # Model a prior coverage-verifying runtime only while completing the fixture.
-        # Exercise actual archive, packing, offload and restore without mocks.
-        with patch("pyramid_results.coverage_blockers", new=lambda *_: []), \
-                patch("pyramid_state.coverage_blockers", new=lambda *_: []):
-            harness.complete()
-            close_project(self.root, "owner")
+        if isinstance(plan.get("coverage_gate"), dict):
+            self.cli("coverage", "--collect", "--actor", "collector")
+        harness.complete()
+        close_project(self.root, "owner")
         write_json(self.candidate, dict(self.plan, plan_id="PLAN-SECOND"))
         archive = reset_project(self.root, self.candidate, "owner", "next")["previous_archive"]
         # The most recent completed archive is reserved for rollback.
@@ -531,6 +535,7 @@ class CoveragePlanningTests(unittest.TestCase):
         self.assertFalse((self.root / MARKER).exists())
 
     def test_cold_restore_resolves_changed_baseline_in_the_actual_worktree(self):
+        self.policy["command"] = ONE_LINE_COMMAND
         self.git("init", "-q")
         (self.root / ".gitignore").write_text(".pyramid/local-v1/\n", encoding="utf-8")
         self.git("commit", "-q", "--allow-empty", "-m", "base")
@@ -545,7 +550,7 @@ class CoveragePlanningTests(unittest.TestCase):
     def test_read_only_status_warns_and_only_verified_work_can_advance(self):
         harness = self.harness(self.gated)
         preview = new_intent_project(self.root, self.candidate, "planner", "new plan", mode="greenfield")
-        self.assertIn("coverage-verifying runtime", " ".join(preview["warnings"]))
+        self.assertIn("coverage --collect", " ".join(preview["warnings"]))
         self.assertIn("warnings", self.create(self.gated))
         for nid in ("RESEARCH-101", "CONTRACT-102", "TASK-201"):
             harness.implement(nid)

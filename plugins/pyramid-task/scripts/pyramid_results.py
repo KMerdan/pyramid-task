@@ -102,8 +102,9 @@ def _validate_agent_result(result: dict[str, Any], node: dict[str, Any]) -> list
     return errors
 
 
-def _audit_prerequisite_errors(plan: dict[str, Any], state: dict[str, Any], node: dict[str, Any]) -> list[str]:
-    errors = coverage_blockers(plan, node)
+def _audit_prerequisite_errors(plan: dict[str, Any], state: dict[str, Any], node: dict[str, Any],
+                               line_coverage: dict | None = None) -> list[str]:
+    errors = coverage_blockers(plan, node, line_coverage)
     item = state["nodes"][node["id"]]
     if node["kind"] in EXECUTABLE_KINDS and item["execution"] != "implemented":
         errors.append(f"{node['id']} must be implemented before audit pass")

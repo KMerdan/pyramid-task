@@ -100,7 +100,7 @@ def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         return pyramid_resources.run(args)
     if args.command == 'models':
         return _cli_models.run(args)
-    if args.command in ('create', 'new-intent', 'assess', 'impact', 'replan', 'expand', 'close', 'archive', 'reset', 'restore', 'clean'):
+    if args.command in ('coverage', 'create', 'new-intent', 'assess', 'impact', 'replan', 'expand', 'close', 'archive', 'reset', 'restore', 'clean'):
         return _cli_plan.run_plan(args)
     if args.command in ('take', 'checkpoint', 'pause', 'resume', 'update', 'audit', 'amend', 'reopen'):
         return _cli_task.run_task(args)

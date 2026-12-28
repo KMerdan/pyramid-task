@@ -18,6 +18,12 @@ from pyramid_plan_lifecycle import reset_project
 from pyramid_plan_lifecycle import restore_project
 
 def add_initial_commands(sub):
+    coverage = sub.add_parser("coverage", help="Inspect evidence or explicitly run the approved coverage command")
+    add_project(coverage)
+    coverage.add_argument("--collect", dest="apply", action="store_true", help="Execute the approved runner and record the result")
+    coverage.add_argument("--actor", help="Required with --collect")
+    add_version(coverage)
+    add_json(coverage)
     create = sub.add_parser("create", help="Create a project from a candidate plan")
     add_project(create)
     create.add_argument("--plan", required=True)
@@ -137,6 +143,18 @@ def add_lifecycle_commands(sub):
 
 
 def run_plan(args):
+    if args.command == "coverage":
+        if args.apply:
+            if not args.actor or not args.actor.strip():
+                raise PyramidError("coverage --collect requires --actor")
+            from pyramid_coverage_collect import collect
+            status = collect(args.project, args.actor, expected_guard(args))
+            return status, 0 if status["current"]["valid"] else 1
+        if args.actor is not None or expected_guard(args) is not None:
+            raise PyramidError("Actor and mutation guards require coverage --collect")
+        from pyramid_coverage_io import coverage_status
+        from pyramid_storage import load_project
+        return coverage_status(*load_project(args.project)), 0
     if args.command == "create":
             return create_project(
                 args.project,

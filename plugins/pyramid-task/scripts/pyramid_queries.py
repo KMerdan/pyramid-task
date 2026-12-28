@@ -4,6 +4,7 @@ from pathlib import Path
 from pyramid_assurance_io import artifact_footprint
 from pyramid_assurance_rules import assurance_for_tasks
 from pyramid_assurance_rules import assurance_summary
+from pyramid_coverage_io import coverage_status
 from pyramid_coverage_planning import repository_coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_files import load_json
@@ -269,7 +270,9 @@ def inspect_project(
     if parallel_ready:
         return parallel_batch()
     active = lifecycle_status(state) == "active"
-    policy_blockers = repository_coverage_blockers(paths["root"], plan) if active else []
+    policy_blockers = repository_coverage_blockers(paths["root"], plan)
+    lines = coverage_status(paths, plan, state, policy_blockers=policy_blockers)
+    coverage_fields = {"line_coverage": lines} if "coverage_gate" in plan or policy_blockers else {}
 
     def readiness(audit_readiness, readiness_summary):
         nodes = node_map(plan)
@@ -277,7 +280,7 @@ def inspect_project(
             raise PyramidError(f"Unknown node: {audit_readiness}")
         node = nodes[audit_readiness]
         covered_tasks = _covered_assurance_tasks(plan, node)
-        blockers = policy_blockers + _audit_prerequisite_errors(plan, state, node)
+        blockers = policy_blockers + _audit_prerequisite_errors(plan, state, node, lines)
         blockers.extend(ports.audit_dependencies(paths, plan, state, node, _scan=scan))
         blockers.extend(ports.proof_errors(paths, plan, state, {audit_readiness}, _scan=scan))
         coverage = None
@@ -291,6 +294,7 @@ def inspect_project(
             blockers.extend(coverage["blockers"])
         result = {
             "schema": "pyramid-audit-readiness-v1",
+            **coverage_fields,
             "target": audit_readiness,
             "graph_version": state["graph_version"],
             "context": context,
@@ -389,7 +393,7 @@ def inspect_project(
             "nodes": nodes,
         }
     target = status_view if isinstance(status_view, str) else None
-    diagnostics = {}
+    diagnostics = {"line_coverage": lines}
     if target is not None:
         node = node_map(plan).get(target)
         if not active or not node or node["selection"] != "primary":
@@ -413,11 +417,12 @@ def inspect_project(
     snapshot = ports.snapshot(
         plan, state, baseline, assurance, manifest, frontier
     )
-    closure_blockers = policy_blockers + completion_errors(plan, state, baseline, assurance, frontier) if active else []
+    closure_blockers = policy_blockers + completion_errors(plan, state, baseline, assurance, frontier, lines) if active else []
     if active and not closure_blockers:
         closure_blockers = ports.proof_errors(paths, plan, state, _scan=scan)
     overview = {
         "schema": "pyramid-summary-v1",
+        **coverage_fields,
         "plan_id": plan["plan_id"],
         "title": plan["title"],
         "revision": plan["revision"],
@@ -445,9 +450,9 @@ def inspect_project(
         "blocked": [node["id"] for node in snapshot["nodes"] if node["availability"] in {"blocked", "locked"}],
         "pending_audits": [node["id"] for node in snapshot["nodes"] if node["kind"] == "audit" and node["state"]["verification"] != "passed" and node["selection"] == "primary"],
     }
-    if policy_blockers:
+    if coverage_fields:
         overview["closure_blockers"] = closure_blockers
-        overview["summary"] = {**overview["summary"], "closure_ready": False}
+        overview["summary"] = {**overview["summary"], "closure_ready": overview["closure_ready"]}
     if status_view:
         from pyramid_status import delivery_status
         return {**delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,

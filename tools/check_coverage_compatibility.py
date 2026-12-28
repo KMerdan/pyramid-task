@@ -78,6 +78,36 @@ def exercise(tmp, old):
     if json.loads((project / ".pyramid/plan.json").read_text())["coverage_gate"] != policy:
         raise AssertionError("Restore lost the coverage binding")
 
+    # Repeat the writer boundary with a live C03 measurement, including a
+    # full archive/restore cycle. Never infer enforcement from the reader version.
+    project = tmp / "measured-project"
+    (project / "src").mkdir(parents=True)
+    source = project / "src/entry.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    (project / "suite.py").write_text(
+        "from pathlib import Path\nimport sys\n"
+        'Path(sys.argv[1]).write_text("SF:src/entry.py\\nDA:1,1\\nend_of_record\\n")\n'
+        'Path(sys.argv[2]).write_text("<testsuite><testcase/></testsuite>")\n',
+        encoding="utf-8")
+    approved = dict(policy, command=[sys.executable, "suite.py", "{report}", "{junit}"])
+    measured = put("measured.json", dict(plan, schema_version=3, coverage_gate=approved))
+    run(cli, "create", *actor, "--plan", measured, "--mode", "greenfield")
+    observation = run(cli, "coverage", *actor, "--collect")
+    if observation["current"]["valid"] is not True or observation["historical"]["verdict"] is not None:
+        raise AssertionError("Collection must establish current evidence only")
+    run(legacy, "audit", *actor, "--node", "GATE-290", "--result", "pass", "--evidence", audit,
+        reject=incompatible)
+    run(legacy, "close", *actor, reject=incompatible)
+    archived = run(cli, "reset", *cause, "--plan", disabled)["previous_archive"]
+    run(legacy, "restore", *cause, "--archive", archived, reject=incompatible)
+    run(cli, "restore", *cause, "--archive", archived)
+    if run(cli, "coverage")["current"] != observation["current"]:
+        raise AssertionError("Restore lost the measured candidate")
+    source.write_text("value = 2\n", encoding="utf-8")
+    if run(cli, "coverage")["current"]["reason"] != "stale":
+        raise AssertionError("Restored measurement accepted a source edit")
+    run(cli, "validate")
+
     project = tmp / "legacy-project"
     project.mkdir()
     (project / ".pyramid-coverage.json").write_text(json.dumps({"coverage_gate": policy}), encoding="utf-8")
@@ -110,6 +140,10 @@ def exercise(tmp, old):
             run(cli, *audit_args, reject="repository minimum")
         run(legacy, *audit_args)
     run(cli, "close", *actor, reject="repository minimum")
+    status = run(cli, "coverage")
+    if (status["applicability"] != "required" or status["current"]["valid"] is not False
+            or any(value is not None for value in status["historical"].values())):
+        raise AssertionError("Legacy approvals cannot establish historical enforcement")
 
 
 if __name__ == "__main__":

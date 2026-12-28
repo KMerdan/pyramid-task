@@ -1,6 +1,7 @@
 {
   "base": "675096608cd731d7effd7a5c6ea477396341abab",
   "actions": {
+    "coverage": "read|collect",
     "create": "initialize",
     "new-intent": "preview|switch",
     "assess": "preview|baseline",
@@ -67,6 +68,7 @@
       "validate",
       "doctor",
       "inspect --usage",
+      "coverage --collect -- failed measurement recorded",
       "models pending-checks -- retryable"
     ],
     "negative": 1,

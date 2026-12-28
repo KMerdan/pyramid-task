@@ -243,6 +243,7 @@ def graph_snapshot(
     *,
     generated_at: str,
     prepared: tuple | None = None,
+    line_coverage: dict | None = None,
 ) -> dict[str, Any]:
     enriched, counts, primary, verified = (prepared if prepared is not None else
         prepare_graph_nodes(plan, state, baseline, assurance, frontier))
@@ -261,7 +262,7 @@ def graph_snapshot(
             "primary_nodes": len(primary),
             "verified_primary_nodes": verified,
             "closure_ready": not completion_errors(
-                plan, state, baseline, assurance, frontier
+                plan, state, baseline, assurance, frontier, line_coverage
             ),
             "availability": dict(sorted(counts.items())),
         },
@@ -416,9 +417,14 @@ def _report_markdown(report: dict[str, Any]) -> str:
         "",
         report["intent"]["statement"],
         "",
-        "## Success Evidence",
-        "",
     ]
+    if lines_status := report.get("line_coverage"):
+        current = lines_status["current"]
+        lines.extend(["## Line Coverage", "",
+                      f"- {lines_status['scope']} >= {lines_status['minimum']}%: {current['reason']} "
+                      f"({current['covered']}/{current['total']})",
+                      f"- Evidence: `{current['evidence_ref']}`", ""])
+    lines.extend(["## Success Evidence", ""])
     for item in report["success_evidence"]:
         lines.append(f"- `{item['id']}` — {item['description']} (covered by: {', '.join(item['covered_by']) or 'none'})")
     lines.extend(["", "## Verified Primary Nodes", ""])
