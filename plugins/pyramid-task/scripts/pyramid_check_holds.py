@@ -231,8 +231,8 @@ class Check:
     """One implementation, the binding of its next Check and the files that can stop it.
 
     The binding of a gate covers only the work below it. `own` is the state and implementation of the
-    audited node itself, and of the gates that only validate it. So neither a result nor a decision
-    passes to another version.
+    audited node itself, and of the gates that only validate it, with the newest restore. So neither a
+    result nor a decision passes to another version.
     """
     binding: dict
     own: list
