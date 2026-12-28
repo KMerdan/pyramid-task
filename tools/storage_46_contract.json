@@ -30,6 +30,7 @@
     "history": "read|bind|repair",
     "visualize": "render|live",
     "models": {
+      "activity": "read",
       "catalog": "read",
       "select": "worker-output",
       "confirm": "output",

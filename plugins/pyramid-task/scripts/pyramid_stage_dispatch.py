@@ -8,6 +8,7 @@ from pyramid_coverage_policy import coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_disclosure import compare_decision, describe, draft_context, draft_prompt, local_count, redact
 from pyramid_activity import record_stage
+from pyramid_model_activity import observe_dispatch
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_review import check_proof_bundle, check_size, focused_review
 from pyramid_files import load_json, project_lock, write_json
@@ -144,6 +145,7 @@ def read_artifact(text):
     return artifact
 
 
+@observe_dispatch
 def dispatch_stage(paths, operation, nid, budget, selection, memory, instructions, output, *, worker, policy=None,
                    preflight=False, review_base=None, review_keep=(), recipient=None, classes=(),
                    consent_file=None, expected_prompt=None, show_prompt=False):
@@ -234,7 +236,7 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                     "excerpt_sha256": canonical_sha256(excerpt), "excerpt_bytes": len(encode_context(excerpt).encode())}
         prompt = compose(memory)
         prompt_sha = canonical_sha256(prompt)
-        text, observed = worker(selection, prompt, project)
+        text, observed = worker(selection, prompt, project, kind="context_retry")
         check_observation(selection, observed)
         if recovery["observation"]["session"] == observed["session"]:
             raise PyramidError("Context retry must use a fresh worker session")
@@ -260,7 +262,7 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
             if consent_file is not None or expected_prompt is not None:
                 raise PyramidError("Repair needs another prompt. Preview it separately before sending.")
             check_size(selection["host"], prompt)
-            response, observation = worker(selection, prompt, project)
+            response, observation = worker(selection, prompt, project, kind="repair")
             check_observation(selection, observation)
             return read_artifact(response), observation
 
@@ -342,7 +344,7 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                         "prompt_sha256": prompt_sha, "proposal": raw}
             notes = None
         receipt = record_run(paths, binding, artifact, observed, stage_context_sha256=canonical_sha256(memory), notes=notes,
-                             recovery=recovery, lean=report)
+                             recovery=recovery, lean=report, attempt=worker.reference())
         publish_output(output, artifact)
         if nid and operation in ("review", "advise") and not draft and not focus:
             write_json(helper_path(paths, output), {"schema": "pyramid-helper-output-v1",
