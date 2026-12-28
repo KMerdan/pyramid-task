@@ -5,9 +5,8 @@ from pyramid_assurance_io import artifact_footprint
 from pyramid_assurance_rules import assurance_for_tasks
 from pyramid_assurance_rules import assurance_summary
 from pyramid_errors import PyramidError
+from pyramid_files import history_read
 from pyramid_files import load_json
-from pyramid_files import project_lock
-from pyramid_files import project_paths
 from pyramid_graph import availability
 from pyramid_graph import node_map
 from pyramid_history import HistoryError
@@ -69,8 +68,7 @@ def inspect_history(
     commit: str | None = None,
     replay: str | None = None,
 ) -> dict[str, Any]:
-    paths = project_paths(project)
-    with project_lock(paths):
+    with history_read(project) as paths:
         current_plan_id = (
             load_json(paths["plan"]).get("plan_id") if paths["plan"].exists() else None
         )
@@ -88,8 +86,7 @@ def inspect_history(
 
 
 def inspect_history_health(project: str | Path) -> dict[str, Any]:
-    paths = project_paths(project)
-    with project_lock(paths):
+    with history_read(project) as paths:
         return history_health(paths["meta"])
 
 

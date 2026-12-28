@@ -194,7 +194,7 @@ flowchart LR
     BIND --> REPLAY
 ```
 
-The chronicle copies the historical start and end contracts required for later interpretation; it does not copy historical nodes into the current graph. A later code binding appends evidence instead of mutating the closed chronicle. Each append is prepared in a recoverable transaction, then atomically publishes the immutable record and hash-linked head before rebuilding the disposable index. A pending transaction blocks mixed-state reads and can only be completed by deterministic repair. Generated indexes and dashboard summaries remain disposable projections.
+The chronicle copies the historical start and end contracts required for later interpretation; it does not copy historical nodes into the current graph. A later code binding appends evidence instead of mutating the closed chronicle. Each append is prepared in a recoverable transaction, then atomically publishes the immutable record and hash-linked head before rebuilding the disposable index. A pending transaction blocks mixed-state reads and can only be completed by deterministic repair. Generated indexes and dashboard summaries remain disposable projections. Read-only `history` queries (including `--doctor`, `--intent`, `--path`, `--commit`, and `--replay`) never create missing roots, `.pyramid/`, or `.pyramid/lock` files; see [Read-only history queries](history-read-only.md) ([简体中文](history-read-only.zh-CN.md)).
 
 ## Planning and delivery boundary
 

@@ -44,4 +44,5 @@ python3 ../../scripts/pyramid.py history --project <project-root> --bind <chroni
 - Never hand-edit `.pyramid/history`, infer missing changed files, or promote replay fidelity from prose.
 - Never delete `transaction.json` to bypass recovery. Use `--doctor`; use `--repair` only to finish the validated prepared record.
 - Never execute replay commands, check out commits, or create worktrees during a history inspection.
+- Treat a missing, moved or permission error as an unverified location, not as absent history. Confirm the current root; do not recreate the path or run `--repair`.
 - Distinguish an exact repository-tree binding from deterministic runtime behavior; surface environment limitations.

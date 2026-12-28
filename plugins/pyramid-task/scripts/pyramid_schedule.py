@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pyramid_errors import PyramidError
-from pyramid_files import project_paths, project_lock, recover_reselection
+from pyramid_files import history_access_error, project_paths, project_lock, recover_reselection
 from pyramid_resource_contract import require
 import pyramid_resources as local
 
@@ -61,7 +61,21 @@ def refresh(args, paths, before, data):
         data["resource_summary"] = local.summary(registry)
 
 
+def _reads_history(args):
+    return args.command == "history" and not getattr(args, "repair", False) and not getattr(args, "bind", None)
+
+
 def dispatch(args, invoke):
+    try:
+        return _dispatch(args, invoke)
+    except OSError as error:
+        # The storage switch check or pin can fail before the history reader runs.
+        if _reads_history(args):
+            raise history_access_error(error) from error
+        raise
+
+
+def _dispatch(args, invoke):
     if args.command == "inspect" and getattr(args, "identity", False):
         # Missing, locked and interrupted projects are results of this read.
         return invoke(args)
@@ -71,7 +85,7 @@ def dispatch(args, invoke):
                 "Incomplete storage transaction. Run storage recover")
     # Reselection binds resources inside its own commit, including on crash
     # recovery. Finish a pending publication before taking any registry snapshot.
-    if project and args.command != "storage":
+    if project and args.command != "storage" and not _reads_history(args):
         recover_reselection(project_paths(project))
     if not project or args.command in ("resources", "storage"):
         return invoke(args)
