@@ -115,7 +115,8 @@ class UsageRecorder:
 
     @classmethod
     def start(cls, args, version: str):
-        if not collection_enabled() or (args.command == 'inspect' and getattr(args, 'usage', False)):
+        if (not collection_enabled() or (args.command == 'inspect' and getattr(args, 'usage', False))
+                or (args.command == 'models' and getattr(args, 'action', None) == 'activity')):
             return None
         connection = None
         try:
@@ -154,7 +155,7 @@ class UsageRecorder:
                     invocations=invocations+1, last_seen=excluded.last_seen''', (*key, now, now))
             _transaction(connection, record_start)
             return cls(connection, key)
-        except (OSError, sqlite3.Error, ValueError) as error:
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as error:
             _close(connection, 'start')
             _warn('start', error)
             return None
@@ -222,7 +223,7 @@ def usage_report(commands, *, days: int | None = None, detail: bool = False) -> 
                 status = 'available' if rows else 'empty'
             finally:
                 connection.close()
-    except (OSError, sqlite3.Error, ValueError) as exc:
+    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
         rows = []
         status, error = 'unavailable', f'Cannot read local usage counters ({type(exc).__name__})'
     result = {

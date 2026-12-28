@@ -48,6 +48,8 @@ Compare invocation counts, failure/unfinished counts, stdout bytes and duration;
 
 Keep recommendations read-only: do not change the workflow, disable collection or remove commands from an analysis request.
 
+For model requests, retries or which request produced an accepted result in one project, follow `../../references/model-activity.md` instead.
+
 ## Workflow
 
 1. Locate `<project-root>/.pyramid/plan.json`.

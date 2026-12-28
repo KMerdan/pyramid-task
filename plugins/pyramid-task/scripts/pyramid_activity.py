@@ -8,6 +8,11 @@ from pyramid_state import canonical_sha256
 FIELDS = ("work", "review", "audit", "focused", "with_findings", "rounds", "last_review_work")
 
 
+def activity_summary(paths, plan, state):
+    from pyramid_model_activity import activity_summary as read_activity
+    return read_activity(paths, plan, state)
+
+
 def activity_path(paths, plan_id, policy_hash, nid):
     return paths["meta"] / "model-runs" / "activity" / (canonical_sha256([plan_id, policy_hash, nid]) + ".json")
 

@@ -105,7 +105,8 @@ def current_worker_notes(paths, plan, nid, guard):
     return notes
 
 
-def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None):
+def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None,
+               attempt=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -118,6 +119,8 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
     digest = canonical_sha256(output)
     record = {"schema": "pyramid-model-run-v1", "binding": binding,
               "output_sha256": digest, "observation": observation}
+    if attempt is not None:
+        record["attempt"] = attempt
     if stage_context_sha256 is not None:
         record["stage_context_sha256"] = stage_context_sha256
     if lean is not None:
