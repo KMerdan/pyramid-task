@@ -180,6 +180,11 @@ def saved_view(folder, digest, current, paths, notes, full):
     return result
 
 
+def continuation_nodes(folder, state):
+    return [row(folder, n, item) for n, item in sorted(state["nodes"].items())
+            if item["execution"] in ("paused", "working")]
+
+
 def inspect_continuation(project, nid, full=False, checkpoint_id=None):
     try:
         paths, plan, state = load_project(project)
@@ -187,8 +192,7 @@ def inspect_continuation(project, nid, full=False, checkpoint_id=None):
         result = {"schema": "pyramid-continuation-v1", "authority": "reference_only",
                   "context": context_identity(plan, state), "nodes": []}
         if nid == "*":
-            result["nodes"] = [row(folder, n, item) for n, item in sorted(state["nodes"].items())
-                               if item["execution"] in ("paused", "working")]
+            result["nodes"] = continuation_nodes(folder, state)
             return result
         item = state["nodes"].get(nid)
         store.require(item, "Unknown continuation task")

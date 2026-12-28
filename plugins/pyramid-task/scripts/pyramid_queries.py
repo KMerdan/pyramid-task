@@ -187,6 +187,7 @@ def inspect_project(
     footprint_limit: int = 10000,
     nid: str | None = None,
     ports: QueryPorts | None = None,
+    _scan: ProofInspection | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if harness_explain and (not harness or audit_readiness):
@@ -210,7 +211,7 @@ def inspect_project(
             raise PyramidError(str(exc)) from exc
     frontier = implementation_frontier(paths)
     context = context_identity(plan, state)
-    scan = ProofInspection()
+    scan = _scan or ProofInspection()
 
     def harness_for(harness):
         try:

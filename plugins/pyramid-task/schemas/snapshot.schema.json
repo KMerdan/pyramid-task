@@ -1,0 +1,286 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/snapshot.schema.json",
+  "title": "Pyramid read-only snapshot v1",
+  "type": "object",
+  "required": ["schema", "state", "observed_at", "capabilities"],
+  "properties": {
+    "schema": {"const": "pyramid-snapshot-v1"},
+    "observed_at": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "state": {"enum": ["ok", "partial", "retry", "stale", "unsupported"]},
+    "capabilities": {
+      "type": "object", "additionalProperties": false,
+      "required": ["snapshot", "events", "proofs", "line_coverage", "activity"],
+      "properties": {
+        "snapshot": {"const": true}, "events": {"type": "boolean"}, "proofs": {"type": "boolean"},
+        "line_coverage": {"type": "boolean"}, "activity": {"type": "boolean"}
+      }
+    }
+  },
+  "if": {"properties": {"state": {"enum": ["ok", "partial"]}}},
+  "then": {
+    "allOf": [
+      {
+        "if": {"properties": {"evidence": {"properties": {"line_coverage": {"properties": {
+          "current": {"properties": {"reason": {"const": "unsupported"}}}
+        }}}}}},
+        "then": {"properties": {"capabilities": {"properties": {"line_coverage": {"const": false}}}}},
+        "else": {"properties": {"capabilities": {"properties": {"line_coverage": {"const": true}}}}}
+      },
+      {
+        "if": {"properties": {"activity": {"properties": {"status": {"const": "unsupported"}}}}},
+        "then": {"properties": {"capabilities": {"properties": {"activity": {"const": false}}}}},
+        "else": {"properties": {"capabilities": {"properties": {"activity": {"const": true}}}}}
+      }
+    ],
+    "required": ["context", "status", "readiness", "frontier", "continuation", "activity", "evidence", "revisions", "omitted", "events", "cursor", "has_more"],
+    "properties": {
+      "context": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "plan_id", "plan_revision", "graph_version"],
+        "properties": {
+          "id": {"$ref": "#/$defs/contextId"},
+          "plan_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "plan_revision": {"$ref": "#/$defs/positive"}, "graph_version": {"$ref": "#/$defs/positive"}
+        }
+      },
+      "status": {"$ref": "#/$defs/status"},
+      "readiness": {
+        "type": "object", "additionalProperties": false,
+        "required": ["closure_ready", "closure_blockers", "focus"],
+        "properties": {
+          "closure_ready": {"type": "boolean"}, "closure_blockers": {"$ref": "#/$defs/count"},
+          "focus": {
+            "type": ["object", "null"], "additionalProperties": false,
+            "required": ["target", "ready", "blockers", "refresh_inspections"],
+            "properties": {
+              "target": {"$ref": "#/$defs/node"}, "ready": {"type": "boolean"},
+              "blockers": {"$ref": "#/$defs/count"}, "refresh_inspections": {"$ref": "#/$defs/count"}
+            }
+          }
+        }
+      },
+      "frontier": {"$ref": "#/$defs/frontier"},
+      "continuation": {
+        "type": "object", "additionalProperties": false, "required": ["authority", "nodes"],
+        "properties": {
+          "authority": {"const": "reference_only"},
+          "nodes": {"type": "array", "maxItems": 16, "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["node", "execution", "verification", "health", "lease_active", "checkpoint_id", "has_handoff"],
+            "properties": {
+              "node": {"$ref": "#/$defs/node"}, "execution": {"enum": ["paused", "working"]},
+              "verification": {"$ref": "#/$defs/verification"}, "health": {"enum": ["clear", "at-risk", "blocked"]},
+              "lease_active": {"type": "boolean"}, "has_handoff": {"type": "boolean"},
+              "checkpoint_id": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha"}]}
+            }
+          }}
+        }
+      },
+      "evidence": {
+        "type": "object", "additionalProperties": false, "required": ["line_coverage", "proofs"],
+        "properties": {
+          "line_coverage": {"$ref": "#/$defs/coverage"},
+          "proofs": {"type": "array", "maxItems": 16, "items": {
+            "type": "object", "additionalProperties": false, "required": ["node", "verification", "freshness"],
+            "properties": {
+              "node": {"$ref": "#/$defs/node"}, "verification": {"$ref": "#/$defs/verification"},
+              "freshness": {"enum": ["missing", "stale", "current"]}
+            }
+          }}
+        }
+      },
+      "activity": {
+        "type": "object", "additionalProperties": false,
+        "required": ["status", "attempt_count", "result_count", "unlinked_count", "truncated"],
+        "properties": {
+          "status": {"enum": ["unsupported", "unavailable", "partial", "available", "empty"]},
+          "attempt_count": {"$ref": "#/$defs/optionalCount"}, "result_count": {"$ref": "#/$defs/optionalCount"},
+          "unlinked_count": {"$ref": "#/$defs/optionalCount"}, "truncated": {"type": "boolean"}
+        },
+        "if": {"properties": {"status": {"const": "unsupported"}}},
+        "then": {"properties": {
+          "attempt_count": {"const": null}, "result_count": {"const": null}, "unlinked_count": {"const": null},
+          "truncated": {"const": false}
+        }},
+        "else": {
+          "properties": {"result_count": {"type": "integer"}, "unlinked_count": {"type": "integer"}},
+          "if": {"properties": {"status": {"const": "unavailable"}}},
+          "then": {"properties": {"attempt_count": {"const": null}}},
+          "else": {"properties": {"attempt_count": {"type": "integer"}}}
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"status": {"const": "empty"}}},
+            "then": {"properties": {
+              "attempt_count": {"const": 0}, "result_count": {"const": 0}, "truncated": {"const": false}
+            }}
+          },
+          {
+            "if": {"properties": {"status": {"const": "available"}}},
+            "then": {
+              "properties": {"unlinked_count": {"const": 0}},
+              "not": {"properties": {"attempt_count": {"const": 0}, "result_count": {"const": 0}}}
+            }
+          },
+          {
+            "if": {"properties": {"result_count": {"const": 0}}},
+            "then": {"properties": {"unlinked_count": {"const": 0}}}
+          }
+        ]
+      },
+      "revisions": {
+        "type": "object", "required": ["evidence", "continuation", "activity"],
+        "propertyNames": {"enum": ["evidence", "continuation", "activity"]},
+        "additionalProperties": {"$ref": "#/$defs/sha"}
+      },
+      "omitted": {
+        "type": "object",
+        "propertyNames": {"enum": ["ready", "working", "paused", "blocked", "gates", "groups", "serial", "continuation", "proofs", "events", "activity"]},
+        "additionalProperties": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "cursor": {"type": ["string", "null"], "pattern": "^v1\\.[a-f0-9]{64}$"},
+      "has_more": {"type": "boolean"},
+      "events": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/event"}}
+    }
+  },
+  "else": {
+    "required": ["reason"],
+    "properties": {"reason": {"enum": ["cursor", "options", "size", "contract", "changed", "unavailable"]}}
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "node": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{0,127}$"},
+    "nullableNode": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/node"}]},
+    "nodes": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/node"}},
+    "contextId": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},
+    "verification": {"enum": ["unverified", "pending", "passed", "failed"]},
+    "positive": {"type": "integer", "minimum": 1},
+    "count": {"type": "integer", "minimum": 0},
+    "optionalCount": {"type": ["integer", "null"], "minimum": 0},
+    "sha": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "evidenceRef": {"type": ["string", "null"], "pattern": "^sha256:[a-f0-9]{64}$"},
+    "status": {
+      "type": "object", "additionalProperties": false,
+      "required": ["intent", "outcome", "lifecycle", "verification_mode", "progress", "ready", "working", "paused", "blocked", "gates"],
+      "properties": {
+        "intent": {"$ref": "#/$defs/node"}, "outcome": {"$ref": "#/$defs/nullableNode"},
+        "lifecycle": {"enum": ["active", "completed", "archived"]},
+        "verification_mode": {"enum": ["candidate-bound", "legacy-unbound"]},
+        "progress": {
+          "type": "object", "required": ["executable", "implemented", "primary", "verified", "gates", "passed_gates"],
+          "propertyNames": {"enum": ["executable", "implemented", "primary", "verified", "gates", "passed_gates"]},
+          "additionalProperties": {"$ref": "#/$defs/count"}
+        },
+        "ready": {"$ref": "#/$defs/nodes"}, "working": {"$ref": "#/$defs/nodes"},
+        "paused": {"$ref": "#/$defs/nodes"}, "blocked": {"$ref": "#/$defs/nodes"},
+        "gates": {"type": "array", "maxItems": 16, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "verification"],
+          "properties": {"id": {"$ref": "#/$defs/node"}, "verification": {"$ref": "#/$defs/verification"}}
+        }}
+      }
+    },
+    "frontier": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_agents", "candidate_count", "parallel_task_count", "groups", "serial"],
+      "properties": {
+        "max_agents": {"$ref": "#/$defs/positive"}, "candidate_count": {"$ref": "#/$defs/count"},
+        "parallel_task_count": {"$ref": "#/$defs/count"}, "serial": {"$ref": "#/$defs/nodes"},
+        "groups": {"type": "array", "maxItems": 16, "items": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task_ids", "recommended_subagents", "isolation", "join_gate"],
+          "properties": {
+            "task_ids": {"$ref": "#/$defs/nodes"}, "recommended_subagents": {"$ref": "#/$defs/positive"},
+            "isolation": {"enum": ["separate-worktrees", "shared-read-only"]}, "join_gate": {"$ref": "#/$defs/nullableNode"}
+          }
+        }}
+      }
+    },
+    "coverage": {
+      "description": "Allowlisted projection of native status.line_coverage into evidence.line_coverage. Without a verifier the policy remains visible with null validity and unsupported reason.",
+      "type": "object", "additionalProperties": false,
+      "required": ["applicability", "scope", "minimum", "repository_blocked", "current", "historical"],
+      "properties": {
+        "applicability": {"enum": ["required", "off", "unspecified"]}, "scope": {"enum": ["project", "changed", null]},
+        "minimum": {"type": ["integer", "null"], "minimum": 1, "maximum": 100},
+        "repository_blocked": {"type": "boolean"},
+        "current": {
+          "type": "object", "additionalProperties": false, "required": ["valid", "reason", "evidence_ref", "covered", "total"],
+          "properties": {
+            "valid": {"type": ["boolean", "null"]}, "evidence_ref": {"$ref": "#/$defs/evidenceRef"},
+            "covered": {"$ref": "#/$defs/optionalCount"}, "total": {"$ref": "#/$defs/optionalCount"},
+            "reason": {"enum": ["unsupported", "off", "unspecified", "policy_mismatch", "missing", "invalid", "stale", "baseline_unavailable", "command_failed", "tests_failed", "tests_skipped", "incomplete", "empty", "below_minimum", "no_applicable_lines", "passed"]}
+          },
+          "if": {"properties": {"valid": {"const": true}}},
+          "then": {
+            "properties": {"reason": {"enum": ["passed", "no_applicable_lines"]}, "evidence_ref": {"type": "string"}},
+            "if": {"properties": {"reason": {"const": "passed"}}},
+            "then": {"properties": {"covered": {"$ref": "#/$defs/positive"}, "total": {"$ref": "#/$defs/positive"}}},
+            "else": {"properties": {"covered": {"const": 0}, "total": {"const": 0}}}
+          },
+          "else": {"properties": {"reason": {"not": {"enum": ["passed", "no_applicable_lines"]}}}}
+        },
+        "historical": {
+          "type": "object", "additionalProperties": false, "required": ["verdict", "writer", "evidence_ref"],
+          "properties": {
+            "verdict": {"enum": ["pass", "fail", null]}, "writer": {"enum": ["pyramid-coverage-v1", null]},
+            "evidence_ref": {"$ref": "#/$defs/evidenceRef"}
+          },
+          "if": {"properties": {"writer": {"const": null}}},
+          "then": {"properties": {"verdict": {"const": null}, "evidence_ref": {"const": null}}},
+          "else": {
+            "properties": {"verdict": {"type": "string"}},
+            "if": {"properties": {"verdict": {"const": "pass"}}},
+            "then": {"properties": {"evidence_ref": {"type": "string"}}}
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"applicability": {"const": "required"}}},
+          "then": {
+            "properties": {"current": {"properties": {"reason": {"not": {"enum": ["off", "unspecified"]}}}}},
+            "if": {"properties": {"repository_blocked": {"const": true}}},
+            "then": {"properties": {"current": {"properties": {
+              "reason": {"enum": ["unsupported", "policy_mismatch", "invalid"]}
+            }}}},
+            "else": {"properties": {"scope": {"type": "string"}, "minimum": {"type": "integer"}}}
+          },
+          "else": {
+            "properties": {"scope": {"const": null}, "minimum": {"const": null}, "repository_blocked": {"const": false}},
+            "if": {"properties": {"applicability": {"const": "off"}}},
+            "then": {"properties": {"current": {"properties": {"reason": {"enum": ["off", "unsupported"]}}}}},
+            "else": {"properties": {"current": {"properties": {"reason": {"enum": ["unspecified", "unsupported"]}}}}}
+          }
+        },
+        {
+          "if": {"properties": {"current": {"properties": {"reason": {"enum": ["off", "unspecified", "unsupported"]}}}}},
+          "then": {"properties": {
+            "current": {"properties": {
+              "valid": {"const": null}, "evidence_ref": {"const": null}, "covered": {"const": null}, "total": {"const": null}
+            }},
+            "historical": {"properties": {"writer": {"const": null}}}
+          }},
+          "else": {"properties": {"current": {"properties": {"valid": {"type": "boolean"}}}}}
+        },
+        {
+          "if": {"properties": {"current": {"properties": {"reason": {"const": "no_applicable_lines"}}}}},
+          "then": {"properties": {"scope": {"const": "changed"}}}
+        }
+      ]
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["graph_version", "plan_revision", "context_id", "type", "node", "sha256", "previous_sha256"],
+      "properties": {
+        "graph_version": {"$ref": "#/$defs/positive"}, "plan_revision": {"$ref": "#/$defs/positive"},
+        "context_id": {"$ref": "#/$defs/contextId"}, "node": {"$ref": "#/$defs/nullableNode"},
+        "sha256": {"$ref": "#/$defs/sha"}, "previous_sha256": {"$ref": "#/$defs/sha"},
+        "type": {"enum": ["plan.created", "plan.replanned", "plan.archived", "plan.restored", "plan.completed",
+          "task.taken", "task.reclaimed-expired", "task.paused", "task.resumed", "task.amended", "task.reopened",
+          "task.expanded", "task.implemented", "task.blocked", "task.at-risk", "task.clear", "task.release",
+          "audit.pending", "audit.pass", "audit.fail", "assurance.baseline-assessed", "assurance.impact-updated", "coverage.collected"]}
+      }
+    }
+  }
+}

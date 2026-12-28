@@ -269,7 +269,8 @@ def head_validation_errors(
     return errors
 
 
-def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
+def event_chain_validation_errors(paths: dict[str, Path], *, visit=None) -> list[str]:
+    """Optionally collect a page in chain order. Discard it if validation fails."""
     if not paths["events"].exists():
         return []
     records: list[tuple[int, str, str, Path, dict[str, Any]]] = []
@@ -305,6 +306,8 @@ def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
             errors.append(f"{event_id}: hash-chain metadata disappeared after it was introduced")
         prior_id = event_id
         prior_sha256 = _file_sha256(event_path)
+        if visit is not None:
+            visit(event, prior_sha256)
     return errors
 
 
