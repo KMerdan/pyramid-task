@@ -17,7 +17,7 @@
       "model_run": {"type": "object", "required": ["schema", "binding", "observation", "output_sha256"]},
       "reason": {"type": "string"},
       "refused": {
-        "description": "Unsubmitted 5.3.0 Checks without proof of the gate version. These cannot be used as candidates.",
+        "description": "Unsubmitted 5.3.0 Checks without proof of the version of the node or a dependency. These cannot be used as candidates.",
         "type": "array", "minItems": 1,
         "items": {
           "type": "object", "additionalProperties": false,

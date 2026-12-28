@@ -1157,6 +1157,18 @@ class OlderResults(FindingCase):
                     rework(start)
                 self.assert_counts(not older and not start, OUTCOME, check)
 
+    def test_upgrade_reuses_a_check_when_all_dependencies_are_covered(self):
+        def change_kind(plan):
+            next(item for item in plan["nodes"] if item["id"] == OUTCOME)["kind"] = kind
+            if kind == "decision":
+                plan["edges"] = [e for e in plan["edges"] if e["from"] != OUTCOME or e["type"] != "validated-by"]
+
+        for kind in self.cases(("capability", "work-package", "decision")):
+            with self.subTest(kind=kind):
+                self.replan(change=change_kind)
+                self.reach(OUTCOME)
+                check = self.saved_outcome()
+                self.assertEqual("pass", self.accept(OUTCOME, check)["status"])
 
     def test_upgrade_across_git_branches_with_identical_reports(self):
         """Git replaces the ledger, keeping the untracked 5.3 result. Both branches report exactly the same work."""
@@ -1179,12 +1191,25 @@ class OlderResults(FindingCase):
                     self.accept(GATE, self.direct(node=GATE))
             commit(branch)
 
-        cases = ("upgrade", "existing", "ignored", "submitted", "separate gate", "contributing gate")
-        for layout in self.cases(cases):
-            with self.subTest(layout=layout):
-                node = OUTCOME if layout.endswith("gate") else GATE
-                if layout == "separate gate":
-                    self.replan(change=self.move_gate)
+        def arrangement(plan):
+            next(item for item in plan["nodes"] if item["id"] == OUTCOME)["kind"] = kind
+            if layout != "contributing gate":
+                self.move_gate(plan)
+            if layout in blocking:
+                # A decision can depend on a gate without a validated-by edge.
+                edge = next(e for e in plan["edges"] if e["from"] == OUTCOME and e["to"] == GATE)
+                self.assertEqual("validated-by", edge["type"])
+                edge["type"] = layout
+
+        blocking = ("requires", "contract-requires", "integration-requires", "validation-requires")
+        cases = [(layout, "audit") for layout in ("upgrade", "existing", "ignored", "submitted")]
+        cases.extend(product(("separate gate", "contributing gate"), ("outcome", "capability", "work-package", "decision")))
+        cases.extend((edge, "decision") for edge in blocking)
+        for layout, kind in self.cases(cases):
+            with self.subTest(layout=layout, kind=kind):
+                node = GATE if kind == "audit" else OUTCOME
+                if node == OUTCOME:
+                    self.replan(change=arrangement)
                 self.cover()
                 source = self.t.root / "impl.txt"
                 ignore = "/.pyramid/local-v1/\n/.pyramid/resource-claims.json\n"
@@ -1210,7 +1235,7 @@ class OlderResults(FindingCase):
                     implement("B")
                 self.assertEqual("B", source.read_text())
                 self.assertTrue(self.receipt(check["model_run"]).is_file())
-                if layout == "contributing gate":
+                if layout == "contributing gate" and kind != "decision":
                     with self.assertRaisesRegex(PyramidError, "Stale audit guard"):
                         self.accept(node, check)
                     self.assertEqual([], self.dropped())

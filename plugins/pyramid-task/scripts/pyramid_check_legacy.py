@@ -12,7 +12,7 @@ from itertools import product
 
 from pyramid_errors import PyramidError
 from pyramid_files import listed, load_json, project_paths
-from pyramid_graph import edges_from, node_map
+from pyramid_graph import node_map
 from pyramid_model_receipts import run_binding
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
 from pyramid_stage_dispatch import active_binding
@@ -120,19 +120,17 @@ class Ledger:
         return next((event["id"] for event in self.events if event.get("type") == "plan.restored"), None)
 
     def needs_version(self, nid):
-        """Git can replace a gate's implementation without changing its report or leaving a ledger event."""
+        """Git can replace a gate or a dependency without changing its report or leaving a ledger event."""
         node = node_map(self.plan)[nid]
-        if node["kind"] != "outcome":
-            return node["kind"] == "audit"
-        covered = _covered_assurance_tasks(self.plan, node)
-        return any(edge["to"] not in covered for edge in edges_from(self.plan, nid, {"validated-by"}))
+        # A missing dependency version cannot be recovered from the node's own history or Check packet.
+        return node["kind"] == "audit" or any(other != nid for other in beyond_guard(self.plan, node))
 
     def proves(self, record):
         """Whether a result with the current binding can only concern its node as it is now.
 
         A restore replaces the ledger, and what it replaced can have had the same binding. Otherwise the binding
-        proves it for a task and the intent. An outcome whose guard covers all its gates can still have had
-        another verdict. Check the packet and the history of that node as well.
+        proves it for a task and the intent. A node with all its dependencies covered can still have
+        had another verdict. Check the packet and the history of that node as well.
         """
         if self.needs_version(record["binding"]["node"]):
             return False
