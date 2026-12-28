@@ -13,7 +13,6 @@ from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
 from pyramid_check_holds import audit_binding, locate
-from pyramid_check_legacy import version_required
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
 from pyramid_stage_context import DEFAULT_CONTEXT_BYTES
@@ -556,15 +555,6 @@ def update_task(
     return response
 
 
-def outdated(nid, receipt):
-    if "audited_sha256" in receipt:
-        problem = f"{nid} has changed since this Check was sent, for example by a rework, another verdict or a restore."
-    else:
-        problem = (f"Nothing proves that this result concerns {nid} as it is now. 5.3 did not save which version it "
-                   "sent. The result and its receipt stay as history.")
-    return problem + " Run models run --operation audit with the current packet."
-
-
 def audit_node(
     project: str | Path,
     nid: str,
@@ -607,8 +597,9 @@ def audit_node(
             receipt = next(check.receipts(model_run["model_run"]), None)
             if not receipt:
                 if check.refused_legacy(model_run["model_run"]):
-                    raise PyramidError(version_required(nid))
-                raise PyramidError(outdated(nid, model_run["model_run"]))
+                    raise PyramidError(check.ledger.unproven(nid))
+                raise PyramidError(f"{nid} has changed since this Check was sent, for example by a rework, another "
+                                   "verdict or a restore. Run models run --operation audit with the current packet.")
             model_run["model_run"] = receipt
         evidence, pending = examine(paths, plan, state, nid, evidence, result_value)
         item = state["nodes"][nid]

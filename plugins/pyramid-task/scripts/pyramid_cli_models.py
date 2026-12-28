@@ -9,8 +9,8 @@ from pyramid_strategy import CHOICES, assess, confirm
 from pyramid_files import load_json, project_lock, project_paths
 from pyramid_model_hosts import available_models, run_worker
 from pyramid_model_policy import HOSTS, OPERATIONS, ROLES, model_menu, route
-from pyramid_stage_runner import direct_check, pending_checks, requested_context
-from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, budget_report, pack_context
+from pyramid_stage_runner import add_refused, direct_check, pending_checks, requested_context
+from pyramid_stage_context import DEFAULT_CONTEXT_BYTES, PacketTooLarge, budget_report, pack_context
 from pyramid_stage_dispatch import active_binding, dispatch_stage, publish_output
 from pyramid_state import canonical_sha256
 
@@ -249,7 +249,13 @@ def run(args):
             raise PyramidError("--review-base requires --operation review and --node")
         if (args.review_base is not None) != bool(args.review_keep):
             raise PyramidError("Supply --review-base and --review-keep together for a known case")
-        selection, memory, policy = prepare_context(args, paths)
+        try:
+            selection, memory, policy = prepare_context(args, paths)
+        except PacketTooLarge as exc:
+            # The first packet can exceed the budget before direct_check gets a chance to run.
+            if not preview and args.operation == "audit":
+                add_refused(paths, args.node, exc)
+            raise
         instructions = Path(args.input).expanduser().read_text(encoding="utf-8").strip()
         base = Path(args.review_base).expanduser().read_text(encoding="utf-8").strip() if args.review_base is not None else None
         if policy and "strategy" in policy:

@@ -92,11 +92,6 @@ def recorded(paths):
             yield plan["plan_id"], nid, None, None, set(names(event))
 
 
-def version_required(nid):
-    return (f"The 5.3.0 receipt cannot prove which version of {nid} was checked. "
-            "Run a new Check with models run --operation audit. The earlier result stays in history.")
-
-
 class Ledger:
     """What only the ledger tells about the version of a node, and what it proves about a receipt of 5.3. Read once."""
 
@@ -124,6 +119,14 @@ class Ledger:
         node = node_map(self.plan)[nid]
         # A missing dependency version cannot be recovered from the node's own history or Check packet.
         return node["kind"] == "audit" or any(other != nid for other in beyond_guard(self.plan, node))
+
+    def unproven(self, nid):
+        """Explain a 5.3 result rejected by proves(), including a failed history or packet check."""
+        if self.needs_version(nid):
+            return (f"The 5.3.0 receipt cannot prove which version of {nid} was checked. "
+                    "Run a new Check with models run --operation audit. The earlier result stays in history.")
+        return (f"Nothing proves that this result concerns {nid} as it is now. 5.3 did not save which version it "
+                "sent. The result and its receipt stay as history. Run models run --operation audit with the current packet.")
 
     def proves(self, record):
         """Whether a result with the current binding can only concern its node as it is now.

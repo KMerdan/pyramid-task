@@ -40,15 +40,19 @@ def check_claim(paths, plan_id, nid):
         yield True
 
 
+def add_refused(paths, nid, exc):
+    """Preserve an interrupted Check's error and stop while disclosing any refused 5.3 results."""
+    report = beside_findings(paths, {nid: {}})[nid]
+    if "refused" in report:
+        exc.refused = report["refused"]
+
+
 @contextmanager
 def report_refused_on_error(paths, nid):
-    """An interrupted direct Check must still disclose unversioned results, without changing the stop."""
     try:
         yield
     except PyramidError as exc:
-        report = beside_findings(paths, {nid: {}})[nid]
-        if "refused" in report:
-            exc.refused = report["refused"]
+        add_refused(paths, nid, exc)
         raise
 
 
@@ -194,8 +198,7 @@ def automatic_checks(paths, plan, check, memory):
 
     5.3 looks for a result under the name of that packet. A result of another version keeps the file.
     """
-    for parts in ([check.binding, memory], [check.binding, memory, check.own]):
-        output = check.candidate.with_name(canonical_sha256(parts) + ".json")
+    for output in check.automatic_outputs(memory):
         results = [*ready_checks(paths, plan, check, output)]
         if results or not saved_check(paths, plan, check.binding, output):
             break

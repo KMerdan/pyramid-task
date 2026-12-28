@@ -62,11 +62,20 @@ An authorized result answers that request and stays ready until submitted. It do
 
 `audit` accepts a result only while its node is as it was when the Check was sent. After a rework, an accepted verdict or an archive restore, run a new Check. Do the same when a failure, a reopening or scope drift elsewhere has marked the node at risk, or when a gate that only validates an outcome has changed. Several results can concern the same version of a node, and submitting one retires the others. So the `reason` in the report of every scan and direct audit names the others with findings, also those that `audit` would refuse. Read them before you submit a result.
 
+### Which changes require another Check
+
+Every Check covers its own node. The node kind determines which other versions count. Blocking edges are `requires`, `contract-requires`, `integration-requires` and `validation-requires`.
+
+- A task covers only itself. A gate also covers all work reached by following blocking edges. For both kinds, a `validated-by` edge alone leaves the validating gate out of the receipt.
+- An outcome, capability or work package covers all direct and indirect contributors along `contributes-to` paths. A decision has only itself in its guard. The intent covers all primary nodes. For all five kinds, the receipt also covers direct blocking and `validated-by` targets outside the guard.
+
+After a Git branch switch, an earlier pass can still apply to an unchanged task. Check each changed dependency and validating gate separately. Run fresh Checks for the higher gates, outcomes and intent that cover the changed work. If a reopening marks the task at risk, check the task again too.
+
 ### Upgrade from 5.3.0
 
 Run a fresh Check for every pending gate whose only receipt is from 5.3.0. It cannot prove which implementation was checked. A scan can run the new Check when authorized. Run `models run --operation audit` separately for each outcome, capability, work package or decision whose guard omits a dependency. This includes `validated-by`, `requires`, `contract-requires`, `integration-requires` and `validation-requires` targets outside the guard. A decision covers only itself. The other three kinds cover work that contributes to them along `contributes-to` paths. Both rules apply even to projects that have never switched branches.
 
-A scan or direct audit lists these rejected results under `refused`. Review the file, reason, notes and any failed checks before submitting the fresh result. The model change preview shows the same reason and file in `dropped_notes[].refused`. When the result file is missing, the file shown is the receipt. A 5.3.0 receipt preserves notes but cannot recover failed checks. Neither a refusal nor a new Check deletes the earlier evidence.
+A scan or direct audit lists unsubmitted 5.3.0 results with a matching binding but insufficient proof under `refused`. This includes a failure whose original packet can no longer be established after a review note changes. Even when the first packet exceeds the budget, the direct audit error lists these results. Review the file, reason, notes and any failed checks before submitting the fresh result. The model change preview shows the same reason and file in `dropped_notes[].refused`. When the result file is missing, the file shown is the receipt. A 5.3.0 receipt preserves notes but cannot recover failed checks. Neither a refusal nor a new Check deletes the earlier evidence.
 
 Unless a restore intervened, the guard can still prove the version of a task or the intent. A task's guard covers only the task itself. For an outcome, capability or work package whose guard covers all its dependencies, the ledger and Check packet must also prove the version. A restore requires fresh Checks for earlier pending results and renewed approval before sending. The ledger keeps every accepted verdict.
 
@@ -112,6 +121,8 @@ A replan preserves the four selections. Use `models reselect` only when the owne
 | `operation` is `audit` | The `notes` and `failed_checks` of a completed Check that nobody submitted, for a task, gate, outcome, capability, work package, decision or intent. Versioned findings retire on rework or submission. An unsubmitted 5.3.0 result that cannot establish the version of the node or a dependency stays visible as refused while its binding matches. Unless the entry has `refused` or `unreadable`, `audit` accepts this result. |
 | `refused` | `audit` would refuse this result as it is. The field contains its `output_sha256` and the `reason`. When a node or dependency version cannot be established it also names the `file` to inspect. |
 | `unreadable` | Names a file or folder that is missing or that cannot be read or trusted. The node is `null` when nobody can tell it. The entry does not block the change and hides no other finding. A file that still exists can contain one, so inspect it first. When it is an index in `notes`, the list also contains findings that a later answer settled, because only the index tells them apart. |
+
+If several receipts could match a damaged file, inspect `unmatched_check_files` with the owner too. The preview lists that file once, separately from the findings each receipt preserves in `dropped_notes`. Both lists count toward `preview_sha256`.
 
 The `audit` command, every scan and this list use the same rules, including the proof required for a 5.3.0 result. Two things only `audit` can tell. It alone runs a Lean acceptance proof, and without the result file the list knows only the receipt. The preview fails when the names of the saved results or stops cannot be listed.
 

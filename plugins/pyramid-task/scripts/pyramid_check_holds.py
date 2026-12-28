@@ -230,9 +230,9 @@ def keep_older_holds(paths):
 class Check:
     """One implementation, the binding of its next Check and the files that can stop it.
 
-    The binding of a gate covers only the work below it. `own` is the state and implementation of the
-    audited node itself, and of the gates that only validate it, with the newest restore. So neither a
-    result nor a decision passes to another version.
+    The guard covers the task itself or the blocking dependencies of a gate. For both, `own` records
+    the node and the newest restore. For non-executable nodes it also records direct requirements
+    and validating gates outside the guard. A task or gate does not add its own validators here.
     """
     binding: dict
     own: list
@@ -260,14 +260,18 @@ class Check:
                 yield receipt
 
     def refused_legacy(self, run):
-        """Only after looking for a current receipt, including any with an identical result."""
-        if self.ledger.needs_version(self.binding["node"]):
-            return next((r for r in equal_runs(self.ledger.paths, run) if r.get("audited_sha256") is None), None)
+        """After exhausting receipts that prove this version, keep any matching 5.3 finding visible."""
+        return next((r for r in equal_runs(self.ledger.paths, run) if r.get("audited_sha256") is None), None)
 
     @property
     def candidate(self):
         """An explicit or approved result stays valid until its subject changes, whatever packet produced it."""
         return self.hold.with_name(canonical_sha256(["submission", self.binding, self.own]) + ".json")
+
+    def automatic_outputs(self, packet):
+        """An automatic Check uses the first packet's name, or the versioned name if that one is taken."""
+        for parts in ([self.binding, packet], [self.binding, packet, self.own]):
+            yield self.hold.with_name(canonical_sha256(parts) + ".json")
 
     def stop(self):
         paths = dict.fromkeys((self.marker, self.hold, *self.older, *self.unexplained))

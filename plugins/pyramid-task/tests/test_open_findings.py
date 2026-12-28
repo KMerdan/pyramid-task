@@ -13,6 +13,7 @@ import jsonschema
 import test_check_authorization as checks
 import pyramid_audit_rules
 import pyramid_check_legacy
+import pyramid_open_findings
 import pyramid_storage
 import pyramid_task_commands
 from pyramid_errors import PyramidError
@@ -272,7 +273,7 @@ class CheckResults(FindingCase):
                 self.assertEqual([], self.dropped())
 
     def test_submitted_result_retires_the_others_of_its_node(self):
-        """Unversioned gate findings stay visible as refused while the binding still matches."""
+        """An unsubmitted 5.3 finding stays visible as refused while its binding still matches."""
         verdicts = (answer, "pass"), (finds_a_defect, "fail"), (needs_proof, "fail")
         cases = (case for case in product((NODE, GATE, OUTCOME), verdicts, (False, True))
                  if case[:2] != (OUTCOME, verdicts[2]))  # Only executable work can wait for proof.
@@ -293,9 +294,15 @@ class CheckResults(FindingCase):
                 self.assertEqual(legacy, any("refused" in e for e in self.dropped()))
                 self.accept(node, first, verdict)
                 before = self.ledger()
-                self.assertEqual([waiting] if legacy else [], self.listed())
-                with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{OUTDATED}"):
+                # Passing an outcome leaves its contributors unchanged. Its other 5.3 result
+                # still matches the guard, but the ledger no longer proves it.
+                refused = legacy or older and node == OUTCOME and verdict == "pass"
+                self.assertEqual([waiting] if refused else [], self.listed())
+                with self.assertRaisesRegex(PyramidError, f"Stale audit guard|{OUTDATED}") as error:
                     self.accept(node, second, "fail")
+                if refused:
+                    entry, = self.dropped()
+                    self.assertEqual(str(error.exception), entry["refused"]["reason"])
                 self.assertEqual(before, self.ledger())
 
     def test_result_stays_valid_while_nothing_changes_its_node(self):
@@ -413,6 +420,44 @@ class CheckResults(FindingCase):
         self.assertIn(check["output"], new["reason"])
         self.assertNotIn("of this version", new["reason"])
 
+    def test_automatic_check_damage_is_listed_once(self):
+        for node, part in self.cases(product((NODE, GATE), ("result", "receipt"))):
+            with self.subTest(node=node, damaged=part):
+                self.reach(node)
+                check = self.check(node, with_note("not checked", finds_a_defect))
+                receipt, output = self.receipt(check["model_run"]), Path(check["output"])
+                (output if part == "result" else receipt).write_text("{")
+                entry, = self.dropped()
+                self.assertIn(str(output), entry["unreadable"])
+                if part == "receipt":
+                    self.assertIn(str(receipt), entry["unreadable"])
+                    self.assertNotIn("notes", entry)
+                else:
+                    self.assertEqual(["not checked"], entry["notes"])
+                    self.assertEqual("link", entry["failed_checks"][0]["id"])
+
+    def test_bare_candidate_does_not_identify_one_of_two_missing_outputs(self):
+        self.implement()
+        with self.host(with_note("first", finds_a_defect), with_note("second")):
+            first, second = self.direct(), self.direct()
+        kept, = self.folder.glob("*.*.json")
+        candidate = kept.with_name(kept.name.split(".")[0] + ".json")
+        self.assertEqual(load_json(Path(first["output"])), load_json(kept))
+        self.assertEqual(load_json(Path(second["output"])), load_json(candidate))
+        kept.unlink()
+        candidate.write_text("{")
+        normal = self.cli(*self.args())
+        listed = pyramid_open_findings.listed
+        with patch.object(pyramid_open_findings, "listed", lambda *a: list(reversed(listed(*a)))):
+            self.assertEqual(normal, self.cli(*self.args()))
+        self.assertCountEqual([["first"], ["second"]], [e["notes"] for e in normal["dropped_notes"]])
+        self.assertTrue(all("unreadable" not in e for e in normal["dropped_notes"]))
+        warning, = normal["unmatched_check_files"]
+        self.assertEqual(NODE, warning["node"])
+        self.assertIn(str(candidate), warning["unreadable"])
+        candidate.unlink()
+        self.assertNotEqual(normal["preview_sha256"], self.cli(*self.args())["preview_sha256"])
+
     def test_report_of_an_outdated_result_names_nothing_of_the_next_version(self):
         """Another session can rework the first task while the same scan checks the second one."""
         for node in (NODE, SIBLING):
@@ -470,7 +515,9 @@ class CheckResults(FindingCase):
                     (self.paths["meta"] / "model-runs" / damaged.name).write_text(content)
                     closed = submitted if damaged == earlier else accepted
                     problems = [(node, problem) for node, problem in self.problems() if damaged.name in problem]
-                    self.assertEqual([None] * (not closed), [node for node, _ in problems])
+                    # An unproven result still names the node and identifies its damaged receipt.
+                    target = GATE if damaged == latest and not submitted else None
+                    self.assertEqual([target] * (not closed), [node for node, _ in problems])
 
     def test_check_that_finishes_after_the_preview_invalidates_the_approval(self):
         self.implement()
@@ -855,19 +902,29 @@ class OlderResults(FindingCase):
     def assert_counts(self, accepted, node, check):
         """The preview offers a result exactly while `audit` accepts it. A refusal changes no file."""
         def listed():
-            return [(e["node"], e["operation"], *e["notes"]) for e in self.dropped()
-                    if e.get("notes") == ["saved by 5.3"] and "output_sha256" in e]
+            return [e for e in self.dropped() if e.get("notes") == ["saved by 5.3"]]
 
-        self.assertEqual([(node, "audit", "saved by 5.3")] if accepted else [], listed())
+        entries = listed()
+        digest = check["model_run"]["output_sha256"]
+        self.assertEqual([digest] if accepted else [], [e["output_sha256"] for e in entries if "output_sha256" in e])
         if accepted:
             self.assertEqual("pass", self.accept(node, check)["status"])
             self.assertEqual([], listed())
         before = self.ledger()
         # An accepted result changes the guard of a task and the intent.
-        with self.assertRaisesRegex(PyramidError, "Stale audit guard" if accepted and node in (NODE, INTENT) else OUTDATED):
+        expected = "Stale audit guard" if accepted and node in (NODE, INTENT) else OUTDATED
+        with self.assertRaisesRegex(PyramidError, expected) as error:
             self.accept(node, check)
         self.assertEqual(before, self.ledger())
         if not accepted:
+            if "5.3" in str(error.exception):
+                entry, = entries
+                self.assertEqual((node, "audit"), (entry["node"], entry["operation"]))
+                self.assertEqual(digest, entry["refused"]["output_sha256"])
+                self.assertEqual(str(error.exception), entry["refused"]["reason"])
+                self.assertTrue(Path(entry["refused"]["file"]).is_file())
+            else:
+                self.assertEqual([], entries)
             claimed = load_json(self.paths["state"])["nodes"][node]["execution"] == "working"
             reply, result = (finds_a_defect, "fail") if claimed else (supplies_proof, "pass")
             with self.host(reply):
@@ -969,6 +1026,32 @@ class OlderResults(FindingCase):
             # The ledger of this branch ends before the verdict, so only the packet can tell.
             "on another Git branch": (False, [self.commit, accept_another, self.saved_outcome, self.checkout]),
             "with a lost event": (False, [self.saved_outcome, self.lose_event])})
+
+    def test_legacy_outcome_failure_remains_visible_when_its_packet_cannot_be_proved(self):
+        self.reach(OUTCOME)
+        self.review(OUTCOME)
+        with self.host(with_note("old defect", finds_a_defect)):
+            failure = self.direct(node=OUTCOME)
+        self.as_5_3_receipt(failure["model_run"])
+        self.review(OUTCOME)
+        before = self.ledger()
+        with self.assertRaisesRegex(PyramidError, "Nothing proves") as error:
+            self.accept(OUTCOME, failure, "fail")
+        old, = (e for e in self.dropped() if e["operation"] == "audit")
+        self.assertNotIn("output_sha256", old)
+        self.assertEqual(["old defect"], old["notes"])
+        self.assertEqual("link", old["failed_checks"][0]["id"])
+        self.assertEqual(str(error.exception), old["refused"]["reason"])
+        self.assertEqual(failure["model_run"]["output_sha256"], old["refused"]["output_sha256"])
+        self.assertEqual(self.ledger(), before)
+        with self.host(with_note("second")):
+            report = self.direct(node=OUTCOME)
+        refused, = report["refused"]
+        self.assertEqual(str(error.exception), refused["reason"])
+        self.assertEqual(old["failed_checks"], refused["failed_checks"])
+        self.assertEqual(old["notes"], refused["notes"])
+        self.assertEqual(load_json(Path(failure["output"])), load_json(Path(refused["file"])))
+        self.assertEqual(1, report["reason"].count(refused["file"]))
 
     def saved_outcome(self):
         return self.saved(OUTCOME)
@@ -1310,6 +1393,22 @@ class OlderResults(FindingCase):
             self.assertTrue(report["interruption"]["denied"])
             self.assertEqual(first["hold_sha256"], report["hold_sha256"])
             self.assertEqual([reason], [entry["reason"] for entry in report["refused"]])
+
+    def test_first_packet_over_budget_preserves_findings_and_approval(self):
+        self.cover()
+        self.implement_gate()
+        old = self.saved(entry="automatic")
+        reason = self.assert_needs_check(GATE, old)
+        with self.host("approval denied", answer) as host:
+            held = self.direct(node=GATE)
+            decision = self.approval(held)
+            short = self.direct(*decision, "--context-bytes", 1, node=GATE)
+            self.assertIn("requires at least", short["error"])
+            self.assertEqual([GATE], host.nodes)
+            self.assertEqual(held["refused"], short["refused"])
+            self.assertEqual([reason], [e["reason"] for e in short["refused"]])
+            self.assertIn("output", self.direct(*decision, node=GATE))
+            self.assertEqual([GATE, GATE], host.nodes)
 
 
 class PacketSizes(FindingCase):

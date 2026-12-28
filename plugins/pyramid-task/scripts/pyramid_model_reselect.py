@@ -12,7 +12,7 @@ from pyramid_files import project_lock, project_paths
 from pyramid_model_policy import policy_errors
 from pyramid_reselect_transaction import publication
 from pyramid_model_receipts import policy_marker
-from pyramid_open_findings import open_findings
+from pyramid_open_findings import preview_findings
 from pyramid_state import canonical_sha256, check_expected_version, context_identity, require_active
 
 EVENT_TYPE = "plan.models-reselected"
@@ -67,7 +67,7 @@ def review(paths, plan, state, policy, catalog_sha256, actor, reason):
         "reason": reason,
         "orphaned": effects,
         "holds": holds,
-        "dropped_notes": open_findings(paths, plan, state),
+        **preview_findings(paths, plan, state),
     }
     return {"status": "preview", **preview, "preview_sha256": canonical_sha256(preview)}
 
