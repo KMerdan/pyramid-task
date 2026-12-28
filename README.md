@@ -213,4 +213,4 @@ Workers get a focused context packet and can look up missing facts on demand. Th
 
 </details>
 
-[Architecture](docs/architecture.md) · [Runtime and tests](docs/runtime-navigation.md) · [Contributing](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [MIT license](LICENSE)
+[Architecture](docs/architecture.md) · [Runtime and tests](docs/runtime-navigation.md) · [Contributing](CONTRIBUTING.md) · [Release history](CHANGELOG.md) · [Apache License 2.0](LICENSE)

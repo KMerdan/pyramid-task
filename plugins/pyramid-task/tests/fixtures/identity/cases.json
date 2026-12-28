@@ -1,0 +1,493 @@
+{
+  "schema": "identity-cases-v1",
+  "note": "期望判定。prior 是移动或改动前的 inspect --identity 输出，target 是 --project，others 含 --candidate 和自动复查的旧位置。levels 顺序为 repository/checkout/project/intent。reasons 只列必须出现的代码。",
+  "cli_cases": [
+    {
+      "id": "linked-move",
+      "setup": "链接工作树 A 建项目并暂停 RESEARCH-101，存 prior，git worktree move A C",
+      "target": "C",
+      "expect": {
+        "relation": "continuous",
+        "levels": [
+          "continuous",
+          "continuous",
+          "continuous",
+          "continuous"
+        ],
+        "tasks": {
+          "RESEARCH-101": "continuous"
+        },
+        "last_known": "absent",
+        "successor": "C",
+        "invalidated": [
+          "location"
+        ],
+        "review": []
+      }
+    },
+    {
+      "id": "old-path-reused",
+      "setup": "接 linked-move，在 A 新建链接工作树，并用同一份计划创建新项目",
+      "target": "A",
+      "candidates": [
+        "C"
+      ],
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          "continuous",
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "tasks": {
+          "RESEARCH-101": "separate"
+        },
+        "reasons": [
+          "history-unrelated"
+        ],
+        "last_known": "replaced",
+        "successor": "C"
+      },
+      "isolation": "A 的 identities 与 revision.ledger 都与 prior 不同。C 的 identities 与 prior 全部相同，revision 相同"
+    },
+    {
+      "id": "old-path-empty-checkout",
+      "setup": "接 linked-move，在 A 新建链接工作树，不建项目",
+      "target": "A",
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          "continuous",
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "reasons": [
+          "project-missing"
+        ],
+        "last_known": "absent",
+        "successor": null
+      }
+    },
+    {
+      "id": "aba-b-present",
+      "setup": "无 Git。P 建 A，存 prior，mv P Q，在 P 用同一份计划建 B",
+      "target": "P",
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          null,
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "reasons": [
+          "history-unrelated"
+        ],
+        "successor": null
+      }
+    },
+    {
+      "id": "aba-a-returns",
+      "setup": "接上例，存 priorB，移走 B，mv Q P",
+      "target": "P",
+      "expect": {
+        "relation": "continuous",
+        "invalidated": [],
+        "last_known": "verified"
+      },
+      "also": "用 priorB 比较同一目标得到 separate"
+    },
+    {
+      "id": "clone-tracked",
+      "setup": ".pyramid 已提交的主仓，存 prior，同一提交独立 clone",
+      "target": "clone",
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          "separate",
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "reasons": [
+          "original-verified"
+        ],
+        "last_known": "verified",
+        "successor": "main"
+      }
+    },
+    {
+      "id": "clone-original-gone",
+      "setup": "接上例，删除主仓",
+      "target": "clone",
+      "expect": {
+        "relation": "uncertain",
+        "levels": [
+          "uncertain",
+          "uncertain",
+          "uncertain",
+          "uncertain"
+        ],
+        "last_known": "absent",
+        "successor": null,
+        "review": [
+          "clone"
+        ]
+      }
+    },
+    {
+      "id": "runtime-restore",
+      "setup": "建 PLAN-001 存 p1，reset 到 PLAN-002 存 p2，restore 归档",
+      "target": "原根",
+      "expect_p2": {
+        "relation": "continuous",
+        "levels": [
+          null,
+          "continuous",
+          "continuous",
+          "separate"
+        ],
+        "invalidated": [
+          "intent",
+          "revision"
+        ]
+      },
+      "expect_p1": {
+        "relation": "continuous",
+        "levels": [
+          null,
+          "continuous",
+          "continuous",
+          "continuous"
+        ]
+      }
+    },
+    {
+      "id": "backup-restore",
+      "setup": "复制整目录作备份，删除原根，把备份放回原路径或新路径",
+      "target": "备份位置",
+      "expect": {
+        "relation": "uncertain",
+        "successor": null
+      },
+      "note": "ext4 可能复用 inode，此时原因是 anchor-changed。APFS 上是 root-changed 和 metadata-changed。两种都必须是 uncertain"
+    },
+    {
+      "id": "rollback-in-place",
+      "setup": "存旧 .pyramid 内容，推进任务后存 prior，在原 inode 上写回旧内容",
+      "target": "原根",
+      "expect": {
+        "relation": "uncertain",
+        "reasons": [
+          "history-behind"
+        ]
+      }
+    },
+    {
+      "id": "redirected-metadata",
+      "setup": "P 建项目存 prior，把 .pyramid 移到别处并建符号链接指回",
+      "target": "P",
+      "expect": {
+        "relation": "uncertain",
+        "reasons": [
+          "metadata-redirected"
+        ],
+        "observation": {
+          "status": "unverified",
+          "revision": null,
+          "identities.project": null
+        }
+      }
+    },
+    {
+      "id": "redirected-alias",
+      "setup": "X/.pyramid 是指向 P/.pyramid 的符号链接，P 未动",
+      "target": "X",
+      "expect": {
+        "relation": "separate",
+        "reasons": [
+          "metadata-redirected",
+          "original-verified"
+        ],
+        "successor": "P"
+      }
+    },
+    {
+      "id": "byte-copy",
+      "setup": "无 Git，copytree n 到 m，两边任务状态一致，handoff 相同",
+      "target": "m",
+      "expect": {
+        "relation": "separate",
+        "reasons": [
+          "original-verified"
+        ],
+        "last_known": "verified",
+        "successor": "n"
+      }
+    },
+    {
+      "id": "byte-copy-original-gone",
+      "setup": "接上例，删除 n",
+      "target": "m",
+      "expect": {
+        "relation": "uncertain",
+        "last_known": "absent",
+        "successor": null,
+        "review": [
+          "m"
+        ]
+      }
+    },
+    {
+      "id": "divergent-copies",
+      "setup": "复制后两边各自领取不同任务，prior 取 n 分叉后的观测，删除 n",
+      "target": "m",
+      "expect": {
+        "relation": "separate",
+        "reasons": [
+          "history-forked"
+        ],
+        "successor": null
+      }
+    },
+    {
+      "id": "linked-copy",
+      "setup": "cp -R 链接工作树 A 到 E，两者 .git 指向同一管理目录",
+      "target": "E",
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          "continuous",
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "reasons": [
+          "worktree-unregistered",
+          "original-verified"
+        ]
+      }
+    },
+    {
+      "id": "raw-move",
+      "setup": "不经 git 直接 mv 链接工作树",
+      "target": "新位置",
+      "expect": {
+        "relation": "uncertain",
+        "levels": [
+          "continuous",
+          "uncertain",
+          "continuous",
+          "continuous"
+        ],
+        "reasons": [
+          "worktree-unregistered"
+        ]
+      },
+      "then": "git worktree repair 后为 continuous"
+    },
+    {
+      "id": "main-moved",
+      "setup": "移动主仓，链接工作树留在原处，.git 指针失效",
+      "target": "链接工作树",
+      "expect": {
+        "relation": "uncertain",
+        "levels": [
+          "uncertain",
+          "uncertain",
+          "continuous",
+          "continuous"
+        ],
+        "reasons": [
+          "git-unreadable"
+        ],
+        "last_known": "uncertain"
+      }
+    },
+    {
+      "id": "snapshot",
+      "setup": "归档后把 .pyramid/archives/<id> 当作根",
+      "target": "归档目录",
+      "expect": {
+        "relation": "separate",
+        "reasons": [
+          "snapshot"
+        ],
+        "observation": {
+          "role": "snapshot"
+        }
+      }
+    },
+    {
+      "id": "legacy-no-ledger",
+      "setup": "V3 项目缺 .pyramid/history",
+      "target": "原根",
+      "expect": {
+        "relation": "continuous",
+        "observation": {
+          "status": "verified",
+          "reasons": [
+            "history-missing"
+          ],
+          "revision.ledger": null
+        }
+      }
+    },
+    {
+      "id": "missing-root",
+      "setup": "根不存在",
+      "target": "缺失路径",
+      "expect": {
+        "observation": {
+          "status": "absent",
+          "reasons": [
+            "root-missing"
+          ]
+        },
+        "with_prior": {
+          "relation": "uncertain",
+          "last_known": "absent",
+          "successor": null,
+          "review": []
+        }
+      },
+      "side_effect": "查询前后目录树一致，不得生成任何目录或 lock"
+    },
+    {
+      "id": "denied-root",
+      "setup": "父目录去掉执行权限",
+      "target": "根",
+      "expect": {
+        "relation": "uncertain",
+        "last_known": "unreachable",
+        "observation": {
+          "status": "unreachable",
+          "reasons": [
+            "unreadable"
+          ]
+        },
+        "review": [
+          "target"
+        ]
+      }
+    },
+    {
+      "id": "uncommitted-event",
+      "setup": "写入事件文件但不发布 head",
+      "target": "原根",
+      "expect": {
+        "observation": {
+          "status": "unverified",
+          "reasons": [
+            "project-invalid"
+          ],
+          "revision": null
+        }
+      }
+    },
+    {
+      "id": "stale-guard",
+      "setup": "取 guard 后领取任务，再带 --expected-identity",
+      "expect": {
+        "exit": 2
+      },
+      "also": "只改源码文件时 guard 不变，退出码 0"
+    },
+    {
+      "id": "inventory-lost",
+      "setup": "删除或损坏 prior 文件",
+      "expect": {
+        "compare_exit": 2,
+        "observe": "不带 --prior 的输出除 observed_at 和 digest 外逐字段相同"
+      }
+    },
+    {
+      "id": "second-worktree-tracked-metadata",
+      "setup": ".pyramid 已提交，A 为主仓，在同一提交上 git worktree add C",
+      "target": "C",
+      "expect": {
+        "relation": "separate",
+        "levels": [
+          "continuous",
+          "separate",
+          "separate",
+          "separate"
+        ],
+        "reasons": [
+          "checkout-changed",
+          "original-verified"
+        ],
+        "last_known": "verified",
+        "successor": "A"
+      }
+    },
+    {
+      "id": "git-init-in-place",
+      "setup": "无 Git 项目存 prior，再在根执行 git init",
+      "target": "原根",
+      "expect": {
+        "relation": "continuous",
+        "levels": [
+          null,
+          null,
+          "continuous",
+          "continuous"
+        ],
+        "invalidated": [
+          "repository"
+        ]
+      }
+    }
+  ],
+  "pure_cases": [
+    {
+      "id": "inode-reused-by-other-project",
+      "given": "所有 device:inode 相同，ledger.origin 不同",
+      "expect": "separate / history-unrelated",
+      "assertions": {"relation": "separate", "reasons": ["history-unrelated"], "last_known": "replaced"}
+    },
+    {
+      "id": "inode-reused-by-copy",
+      "given": "所有 device:inode 相同，谱系延续，anchor 的 ctime 不同",
+      "expect": "uncertain / anchor-changed",
+      "assertions": {"relation": "uncertain", "reasons": ["anchor-changed"], "successor": null}
+    },
+    {
+      "id": "device-renumbered-in-place",
+      "given": "同路径、inode 与 anchor 全同，只有 device 变化",
+      "expect": "continuous",
+      "assertions": {"relation": "continuous", "invalidated": ["device"], "last_known": "verified"}
+    },
+    {
+      "id": "device-changed-elsewhere",
+      "given": "路径与 device 都变化，inode 与 anchor 相同",
+      "expect": "uncertain",
+      "assertions": {"relation": "uncertain", "reasons": ["root-changed"], "successor": null}
+    },
+    {
+      "id": "volume-offline",
+      "given": "旧路径缺失，且最近存在的上级目录在另一 device",
+      "expect": "last_known unreachable，不是 absent",
+      "assertions": {"relation": "uncertain", "last_known": "unreachable", "successor": null}
+    },
+    {
+      "id": "mountpoint-empty",
+      "given": "同路径，目标处没有项目，且根所在 device 与 prior 不同",
+      "expect": "uncertain / device-changed，last_known unreachable",
+      "assertions": {"relation": "uncertain", "reasons": ["device-changed"], "last_known": "unreachable"}
+    },
+    {
+      "id": "two-verified",
+      "given": "两个不同位置都满足连续条件",
+      "expect": "都为 uncertain / successor-ambiguous，successor 为 null",
+      "assertions": {
+        "relation": "uncertain",
+        "reasons": ["successor-ambiguous"],
+        "successor": null,
+        "review": ["/volume/project", "/other/project"]
+      }
+    }
+  ]
+}

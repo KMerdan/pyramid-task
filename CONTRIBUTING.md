@@ -72,4 +72,4 @@ Explain:
 
 Keep changes focused. Do not commit generated project state, credentials, caches, or unrelated formatting churn.
 
-By contributing, you agree that your contribution is licensed under the MIT License.
+By contributing, you agree that your contribution is licensed under the [Apache License, Version 2.0](LICENSE).

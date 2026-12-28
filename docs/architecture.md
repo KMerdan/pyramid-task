@@ -19,7 +19,13 @@ The coordinator submits changes against the current graph context or the task or
 - **Local coordination.** For enrolled projects the outer CLI refreshes a head-bound claim snapshot after successful mutations. A task lease, a consumer hold and an authorization to remove a resource are separate. Missing or stale records require reconciliation. Only the host acts on native resources after checking identity, consumers, authorization and exclusion.
 - **Archive operations.** A successful outer intent switch can record a hint to review archives. A separate request or opted-in idle window can pack one eligible archive. Export retains the directory. Offload requires an exact preview, exclusive access and an independent verified backup. The runtime stages cold restores and records the transaction before switching generations.
 
-[Operator guide](storage-4.6.md) · [Resource protocol](../plugins/pyramid-task/references/resource-claims.md) · [Corrective planning](../plugins/pyramid-task/references/corrective-planning.md)
+[Operator guide](storage-4.6.md) · [Resource protocol](../plugins/pyramid-task/references/resource-claims.md) · [Identity contract](identity-contract.md) · [Corrective planning](../plugins/pyramid-task/references/corrective-planning.md)
+
+## Project and worktree identity boundary
+
+`inspect --identity` provides one read-only local identity contract shared by project principles (`#41`, `#44`) and per-user unfinished-work inventory (`#50`). `pyramid_identity.py` holds pure comparison rules (`decide`), `pyramid_identity_io.py` performs bounded read-only observation and lock-time guard confirmation (`confirm`), and `pyramid_worktree.py` shares Git common-dir and bidirectional worktree registration checks with `hosts/git_worktree.py`.
+
+The trusted boundary is the real `ROOT/.pyramid` directory as published by `head.json`; symlinked metadata is refused (`metadata-redirected`), and uncommitted event writes are never exposed as verified revisions. Project policy binds only `identities.project` and committed `revision`, never per-user observation timestamps or paths, so missing or corrupt inventory files cannot affect policy enforcement. Divergent copies remain visible and separate, and ambiguous provenance surfaces for review instead of transferring ownership, granting waivers, or selecting a controlling policy. Existing V3 projects (including projects without `.pyramid/history`) and non-Git roots stay supported without altering canonical V3 formats. See [Project and worktree identity contract](identity-contract.md) ([简体中文](identity-contract.zh-CN.md)) for the full decision table and consumer boundaries.
 
 ## Stage dispatch and memory
 

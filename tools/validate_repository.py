@@ -38,6 +38,14 @@ def main() -> int:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         errors.append(str(exc))
 
+    # The installed plugin must carry the same terms as the source checkout.
+    for name in ("LICENSE", "NOTICE"):
+        try:
+            if (ROOT / name).read_bytes() != (PLUGIN / name).read_bytes():
+                errors.append(f"plugin {name} must match the repository copy")
+        except OSError as exc:
+            errors.append(str(exc))
+
     try:
         marketplace = read_json(marketplace_path)
         entries = [item for item in marketplace.get("plugins", []) if item.get("name") == "pyramid-task"]

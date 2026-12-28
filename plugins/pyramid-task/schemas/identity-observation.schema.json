@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/identity-observation.schema.json",
+  "title": "One read-only identity observation of an explicitly named root",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "authority", "observed_at", "path", "root", "role", "status", "reasons", "identities", "revision", "guard", "digest"],
+  "properties": {
+    "schema": {"const": "pyramid-identity-observation-v1"},
+    "authority": {"const": "reference_only"},
+    "observed_at": {"type": "string", "minLength": 1},
+    "path": {"type": "string", "minLength": 1},
+    "root": {"$ref": "#/$defs/nullableNative"},
+    "role": {"enum": ["live", "snapshot"]},
+    "status": {"enum": ["verified", "no-project", "unverified", "absent", "unreachable"]},
+    "reasons": {"type": "array", "uniqueItems": true, "items": {"enum": [
+      "root-missing", "unreadable", "project-missing", "metadata-redirected", "project-invalid", "storage-pending",
+      "changed-while-reading", "snapshot", "history-missing", "git-unreadable", "worktree-unregistered"
+    ]}},
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "checkout", "project", "intent", "tasks"],
+      "properties": {
+        "repository": {"anyOf": [{"$ref": "#/$defs/repository"}, {"type": "null"}]},
+        "checkout": {"anyOf": [{"$ref": "#/$defs/checkout"}, {"type": "null"}]},
+        "project": {"anyOf": [{"$ref": "#/$defs/project"}, {"type": "null"}]},
+        "intent": {"anyOf": [{"$ref": "#/$defs/intent"}, {"type": "null"}]},
+        "tasks": {"type": "array", "items": {"$ref": "#/$defs/task"}}
+      }
+    },
+    "revision": {"anyOf": [{"$ref": "#/$defs/revision"}, {"type": "null"}]},
+    "guard": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}], "description": "Unchanged while the same project stays in the same place at the same revision."},
+    "digest": {"$ref": "#/$defs/hash", "description": "Covers every other field, including observed_at. Detects damage. Not an identity or a revision."}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "verified"}}},
+      "then": {"properties": {
+        "root": {"$ref": "#/$defs/native"},
+        "identities": {"properties": {"project": {"type": "object"}, "intent": {"type": "object"}}},
+        "revision": {"type": "object"}
+      }},
+      "else": {"properties": {
+        "identities": {"properties": {"project": {"type": "null"}, "intent": {"type": "null"}, "tasks": {"maxItems": 0}}},
+        "revision": {"type": "null"},
+        "guard": {"type": "null"}
+      }}
+    },
+    {
+      "if": {"properties": {"role": {"const": "snapshot"}}},
+      "then": {"properties": {"guard": {"type": "null"}, "reasons": {"contains": {"const": "snapshot"}}}}
+    }
+  ],
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}(?![\\s\\S])"},
+    "native": {"type": "string", "pattern": "^[0-9]+:[0-9]+(?![\\s\\S])", "description": "Device and inode. Kept by a rename, new for a copy."},
+    "eventId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}(?![\\s\\S])"},
+    "nullableNative": {"anyOf": [{"$ref": "#/$defs/native"}, {"type": "null"}]},
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "native"],
+      "properties": {"id": {"$ref": "#/$defs/hash"}, "native": {"$ref": "#/$defs/native"}}
+    },
+    "checkout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "native", "admin", "registered"],
+      "properties": {
+        "id": {"$ref": "#/$defs/hash"},
+        "kind": {"enum": ["main", "linked", "separate", "directory"]},
+        "native": {"$ref": "#/$defs/native"},
+        "admin": {"$ref": "#/$defs/nullableNative"},
+        "registered": {"type": "boolean"}
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "metadata", "anchors"],
+      "properties": {
+        "id": {"$ref": "#/$defs/hash"},
+        "metadata": {"$ref": "#/$defs/native"},
+        "anchors": {"type": "array", "maxItems": 2, "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "native", "changed_ns"],
+          "properties": {
+            "file": {"enum": ["lock", "ledger"]},
+            "native": {"$ref": "#/$defs/native"},
+            "changed_ns": {"type": "string", "pattern": "^-?[0-9]+(?![\\s\\S])"}
+          }
+        }}
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256"],
+      "properties": {"id": {"$ref": "#/$defs/eventId"}, "sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "plan_id", "genesis"],
+      "properties": {
+        "id": {"$ref": "#/$defs/hash"},
+        "plan_id": {"type": "string", "minLength": 1},
+        "genesis": {"anyOf": [{"$ref": "#/$defs/reference"}, {"type": "null"}]}
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "node_id", "claim"],
+      "properties": {
+        "id": {"$ref": "#/$defs/hash"},
+        "node_id": {"type": "string", "minLength": 1},
+        "claim": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["context_id", "plan_revision", "graph_version", "lifecycle", "event", "head_sha256", "ledger"],
+      "properties": {
+        "context_id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}(?![\\s\\S])"},
+        "plan_revision": {"type": "integer", "minimum": 0},
+        "graph_version": {"type": "integer", "minimum": 0},
+        "lifecycle": {"enum": ["active", "completed", "archived"]},
+        "event": {"anyOf": [{
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "sha256", "type", "at"],
+          "properties": {
+            "id": {"$ref": "#/$defs/eventId"}, "sha256": {"$ref": "#/$defs/hash"},
+            "type": {"type": "string", "minLength": 1}, "at": {"type": "string", "minLength": 1}
+          }
+        }, {"type": "null"}]},
+        "head_sha256": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "ledger": {"anyOf": [{
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["origin", "chain_sha256", "entries"],
+          "properties": {
+            "origin": {"$ref": "#/$defs/hash"}, "chain_sha256": {"$ref": "#/$defs/hash"},
+            "entries": {"type": "integer", "minimum": 1}
+          }
+        }, {"type": "null"}]}
+      }
+    }
+  }
+}
