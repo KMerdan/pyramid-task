@@ -208,3 +208,49 @@ class TrustTests(unittest.TestCase):
         report = json.loads(Path(close_project(self.root, "owner")["report"]).read_text())
         self.assertEqual("waived", report["trust_manifest"]["trust"]["strength"])
         self.assertEqual("human_signed", report["trust_manifest"]["trust"]["independence"])
+
+    def test_transitive_probe_reuse_keeps_every_implementer_out_of_review(self):
+        """Isolate A → B → C reuse from ordinary task dependencies."""
+        leaf = "TASK-201"
+        self.plan["edges"] = [e for e in self.plan["edges"] if e["type"] not in {"requires", "contract-requires"}]
+        self.plan["edges"].append({"from": "GATE-290", "to": NID, "type": "validation-requires"})
+        for consumer, producer in ((OTHER, NID), (leaf, OTHER)):
+            ev = self.case.node(consumer)["required_evidence"][0]
+            source = self.case.node(producer)["required_evidence"][0]
+            ev["verification"] = {"criteria": ev["verification"]["criteria"], "reuse": producer + "/" + source["id"]}
+        self.case.node(OTHER)["acceptance_criteria"][0]["judgment_only"] = True
+        self.probes.create()
+        run = self.probes.execute()
+        self.probes.submit(self.probes.review(run))
+
+        def prepare(nid, actor):
+            proof = fixture.core.inspect_project(self.root, harness=nid)["reusable_proofs"][0]
+            if actor:
+                take_task(self.root, actor, nid=nid)
+                result = self.case.result(nid, proof)
+                update_task(self.root, nid, actor, "implemented", result_path=self.case.write("result.json", result))
+
+            def review(reviewer):
+                audit = self.probes.review(run)
+                audit.update(target=nid, affected_claims=[nid], proofs=[proof])
+                ev = self.case.node(nid)["required_evidence"][0]
+                audit["evidence_bundle"][0].update(requirement=ev["id"], reviewer=reviewer)
+                audit_node(self.root, nid, reviewer, "pass", self.case.write("audit.json", audit))
+            return review
+
+        prepare(OTHER, "middle")("checker")
+        review_leaf = prepare(leaf, "leaf")
+        head = self.root / ".pyramid/head.json"
+        original = head.read_bytes()
+        for actor in ("operator", "leaf", "middle"):
+            with self.subTest(actor=actor), self.assertRaisesRegex(PyramidError, "implementer"):
+                review_leaf(actor)
+            self.assertEqual(original, head.read_bytes())
+        review_leaf("checker")
+        for nid, actor in (("GATE-290", "gate"), ("OUTCOME-010", None), ("INTENT-001", None)):
+            prepare(nid, actor)("checker")
+        report = json.loads(Path(close_project(self.root, "owner")["report"]).read_text())
+        linked = report["trust_manifest"]["nodes"][leaf]
+        self.assertIn(OTHER, linked["trust_dependencies"])
+        self.assertEqual("review_only", linked["trust"]["strength"])
+        self.assertEqual("independent", linked["trust"]["independence"])

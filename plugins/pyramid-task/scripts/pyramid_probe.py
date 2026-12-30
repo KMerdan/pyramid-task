@@ -20,7 +20,7 @@ import tempfile
 from pyramid_errors import PyramidError
 from pyramid_files import history_read, project_lock, project_paths
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, edges_from, edges_to, node_map
-from pyramid_probe_spec import probe_errors
+from pyramid_probe_spec import probe_errors, reused_producers
 from pyramid_state import require_active
 from pyramid_storage import implementation_frontier, load_project
 from pyramid_verification import contracts, digest
@@ -108,7 +108,7 @@ def _publish(root, slot, record, *, archive=False):
             pending.unlink(missing_ok=True)
 
 
-def contributors(plan, *roots):
+def contributors(plan, *roots, include_reuse=False):
     """Collect the primary implementations that a claim or aggregate depends on."""
     nodes = node_map(plan)
     pending, seen = set(roots), set()
@@ -117,6 +117,10 @@ def contributors(plan, *roots):
         seen.add(nid)
         deps = {e["to"] for e in edges_from(plan, nid, AUDIT_BLOCKING | {"validated-by"})}
         deps.update(e["from"] for e in edges_to(plan, nid, {"contributes-to"}))
+        if include_reuse:
+            # Reviewers must also be independent of intermediate consumers.
+            # Their reviews do not change the original producer's execution ID.
+            deps.update(reused_producers(nodes[nid]))
         pending.update(key for key in deps - seen if nodes[key]["selection"] == "primary")
     return sorted(key for key in seen if nodes[key]["kind"] in EXECUTABLE_KINDS)
 

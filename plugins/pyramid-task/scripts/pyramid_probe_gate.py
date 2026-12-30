@@ -14,7 +14,7 @@ from pyramid_verification import VerificationError, contracts
 def _implementations(root, plan, *owners):
     paths = project_paths(root)
     frontier = implementation_frontier(paths)
-    workers = contributors(plan, *owners)
+    workers = contributors(plan, *owners, include_reuse=True)
     if not workers:
         raise VerificationError("proof_gap: no contributing implementation to review")
     for key in workers:
