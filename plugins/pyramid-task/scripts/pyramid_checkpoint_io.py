@@ -169,6 +169,7 @@ def availability(paths, plan, node, *, moved=False):
             record = read(folder, digest)
             if (record["schema"] == "pyramid-checkpoint-v1" and record["node"] == node
                     and record["workspace"] == folder.name and record["draft"]):
+                verified(folder, record["notes"])
                 for ref in record["draft"].values():
                     verified(folder, ref)
                 if latest(folder, node) == digest:
