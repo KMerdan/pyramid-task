@@ -57,8 +57,12 @@ def settle_rules(root, plan, container, *, actor, at, approval=None):
                   project=native(root) if plan.get("rule_proposals") else None)
 
 
-def inspect_rules(project, full=False):
+def inspect_rules(project, full=False, node_id=None):
     paths, plan, state = load_project(project, recover=False)
     latest = [chain[-1] for chain in records(state.get("rules")).values()]
-    return view(plan, state, _documents(paths["root"], documents_needed(latest), commits=False),
-                context=context_identity(plan, state), full=full)
+    report = view(plan, state, _documents(paths["root"], documents_needed(latest), commits=False),
+                  context=context_identity(plan, state), full=full)
+    if node_id:
+        from pyramid_rule_scope import inspection
+        return inspection(paths["root"], plan, state, report, node_id, full=full)
+    return report

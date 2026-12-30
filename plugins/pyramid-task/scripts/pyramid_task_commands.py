@@ -12,6 +12,7 @@ from typing import Any, Callable
 from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
+from pyramid_rule_scope import claim_inputs, observe_changes
 from pyramid_check_holds import audit_binding, locate
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
@@ -106,6 +107,7 @@ def take_task(
         if scope_check:
             submission_scope.reserve(paths, plan, nid)
         before = copy.deepcopy(item)
+        claim_inputs(paths["root"], plan, state, item)
         item["work_origin"] = (
             item["execution"]
             if item["execution"] in {"planned", "needs-rework"}
@@ -481,6 +483,7 @@ def update_task(
             item["lease_expires_at"] = None
             item["work_origin"] = None
             item["last_result"] = result
+            observe_changes(paths["root"], plan, state, item)
             scope_drift, assurance_invalidated = ports.record_drift(
                 paths, plan, state, nid, result, actor
             )

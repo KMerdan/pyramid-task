@@ -50,6 +50,21 @@
         }
       }
     },
+    "applicability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["target", "current", "omitted", "historical", "historical_omitted", "change_information", "blockers", "blockers_omitted", "next_action"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "current": {"type": "array", "items": {"allOf": [{"$ref": "#/$defs/decision"}, {"required": ["matches"]}]}},
+        "historical": {"type": "array", "items": {"$ref": "#/$defs/decision"}},
+        "omitted": {"type": "integer", "minimum": 0},
+        "historical_omitted": {"type": "integer", "minimum": 0},
+        "change_information": {"enum": ["reported", "unreported"]},
+        "blockers": {"type": "array", "items": {"type": "string"}},
+        "blockers_omitted": {"type": "integer", "minimum": 0},
+        "next_action": {"type": "string"}
+      }
+    },
     "unrecorded": {
       "description": "Requests in the current plan that no recorded revision answers, for example after an older runtime applied it.",
       "type": "array",
@@ -62,6 +77,22 @@
     }
   },
   "$defs": {
+    "decision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["node", "id", "revision", "fingerprint", "proof_id", "status", "reason"],
+      "properties": {
+        "node": {"type": "string"},
+        "id": {"$ref": "#/$defs/ruleId"},
+        "revision": {"type": "integer", "minimum": 1},
+        "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "proof_id": {"type": ["string", "null"]},
+        "status": {"enum": ["passed", "implementation_defect", "proof_gap", "interrupted", "advisory", "exception"]},
+        "reason": {"type": "string"},
+        "matches": {"type": "array", "items": {"type": "string"}},
+        "exception_id": {"type": "string"},
+        "expires_at": {"type": "string"}
+      }
+    },
     "ruleId": {"type": "string", "pattern": "^RULE-[A-Z0-9]([A-Z0-9-]{0,78}[A-Z0-9])?$"},
     "ruleText": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"},
     "ruleTexts": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleText"}},
