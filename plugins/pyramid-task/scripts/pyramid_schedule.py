@@ -65,6 +65,13 @@ def _reads_history(args):
     return args.command == "history" and not getattr(args, "repair", False) and not getattr(args, "bind", None)
 
 
+def _reads_without_recovery(args):
+    # Only an explicit mutation may recover a pending write for an evidence command.
+    return (_reads_history(args)
+            or (args.command == "probe" and args.approve is None)
+            or (args.command == "rule-exception" and not args.apply))
+
+
 def dispatch(args, invoke):
     try:
         return _dispatch(args, invoke)
@@ -85,7 +92,7 @@ def _dispatch(args, invoke):
                 "Incomplete storage transaction. Run storage recover")
     # Reselection binds resources inside its own commit, including on crash
     # recovery. Finish a pending publication before taking any registry snapshot.
-    if project and args.command != "storage" and not _reads_history(args):
+    if project and args.command != "storage" and not _reads_without_recovery(args):
         recover_reselection(project_paths(project))
     if not project or args.command in ("resources", "storage"):
         return invoke(args)
