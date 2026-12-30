@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
+from pyramid_coverage_io import decision
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
 from pyramid_rule_scope import claim_inputs, has_mandatory, observe_changes
@@ -34,7 +35,7 @@ from pyramid_results import RESERVED_RULE_FIELDS, _validate_agent_result
 from pyramid_proof_io import _normalize_proofs
 from pyramid_probe_spec import has_probes
 from pyramid_amendment import prepare_amendment
-from pyramid_parallel import _task_scopes, _patterns_overlap
+from pyramid_parallel import _task_scopes, _scope_is_broad_or_external
 from pyramid_assurance_rules import asset_ids_for_file
 from pyramid_validation import validate_plan
 from pyramid_verification import VerificationError, validate_amendment_inputs
@@ -618,7 +619,7 @@ def audit_node(
                 raise PyramidError(f"{nid} has changed since this Check was sent, for example by a rework, another "
                                    "verdict or a restore. Run models run --operation audit with the current packet.")
             model_run["model_run"] = receipt
-        evidence, pending = examine(paths, plan, state, nid, evidence, result_value,
+        evidence, pending, lines = examine(paths, plan, state, nid, evidence, result_value,
                                     actor=actor, receipt=model_run.get("model_run"))
         item = state["nodes"][nid]
         if result_value == "pass" and has_probes(plan):
@@ -687,6 +688,7 @@ def audit_node(
             payload={
                 **model_run,
                 "audit": evidence,
+                **({"line_coverage": decision(lines, result_value)} if lines and not pending else {}),
                 "invalidated": invalidated,
                 "stale_inspections": stale_inspections,
             },
@@ -758,7 +760,10 @@ def amend_task(
             if other_id == nid or state["nodes"][other_id]["execution"] not in {"working", "paused"}:
                 continue
             scopes = _task_scopes(other)
-            if writes and (not scopes or any(_patterns_overlap(path, scope) for path in writes for scope in scopes)):
+            # Amendments name existing files. Only scheduling must compare two
+            # patterns whose future matches cannot be enumerated.
+            if writes and (not scopes or any(map(_scope_is_broad_or_external, scopes))
+                           or any(_path_matches(path, scopes) for path in writes)):
                 raise PyramidError(f"Amendment conflicts with active task {other_id}; resolve ownership first")
         if writes and manifest and manifest.get("mode") == "brownfield":
             mapped = {

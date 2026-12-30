@@ -60,6 +60,7 @@
         "close_verify_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
+    "line_coverage": {"type": "object", "required": ["schema", "applicability", "scope", "minimum", "current", "historical"], "properties": {"schema": {"const": "pyramid-coverage-status-v1"}}},
     "change_dossier": {"type": "string"}
   }
 }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pyramid Task Standalone"
+  short_description: "Run Pyramid Task without installing the plugin"
+  default_prompt: "Use $pyramid-task-standalone to verify this standalone install and route my request to one Pyramid Task workflow."

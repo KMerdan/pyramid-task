@@ -6,9 +6,11 @@ project, takes a lock, obtains time, or invokes the compatibility facade.
 from __future__ import annotations
 import copy
 from typing import Any
+from pyramid_coverage_policy import meets_minimum
 from pyramid_errors import PyramidError
 from pyramid_probe_spec import has_probes
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, ID_PATTERN, edges_from, edges_to, node_map
+from pyramid_verification import uses_harness
 from pyramid_validation import _is_string_list, validate_candidate, validate_plan
 
 EXPANSION_PARENT_FIELDS = (
@@ -46,7 +48,7 @@ def _active_requirements(plan: dict[str, Any]) -> set[str]:
 
 
 def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_change: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    if old.get("schema_version") == 2 and candidate.get("schema_version") != 2:
+    if uses_harness(old) and not uses_harness(candidate):
         raise PyramidError("A harness-enabled plan cannot downgrade to legacy unbound verification")
     if candidate.get("plan_id") != old.get("plan_id"):
         raise PyramidError("A replan must preserve plan_id")
@@ -57,6 +59,11 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
     if not allow_intent_change and protected_intent(old) != protected_intent(candidate):
         raise PyramidError("Protected intent changed. Obtain owner approval before using --allow-intent-change.")
     merged = copy.deepcopy(candidate)
+    if "coverage_gate" in old and "coverage_gate" not in merged:
+        merged["coverage_gate"] = copy.deepcopy(old["coverage_gate"])
+    if old.get("schema_version") == 3 and (
+            merged.get("schema_version") != 3 or not meets_minimum(merged["coverage_gate"], old["coverage_gate"])):
+        raise PyramidError("A replan must preserve the approved coverage gate. Only its minimum may increase.")
     if 'model_policy' in candidate and candidate['model_policy'] != old.get('model_policy'):
         raise PyramidError('A replan must preserve the intent model selections')
     if 'model_policy' in old:

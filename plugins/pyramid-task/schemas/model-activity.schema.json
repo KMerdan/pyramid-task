@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/model-activity.schema.json",
+  "title": "Local attempts and accepted results in one worktree and plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "plan_ref", "attempt_count", "result_count", "unlinked_count",
+               "truncated", "attempts", "results"],
+  "properties": {
+    "schema": {"const": "pyramid-model-activity-v1"},
+    "status": {"enum": ["available", "empty", "partial", "unavailable"]},
+    "plan_ref": {"$ref": "#/$defs/optional_ref"},
+    "attempt_count": {"type": ["integer", "null"], "minimum": 0},
+    "result_count": {"type": "integer", "minimum": 0},
+    "unlinked_count": {"type": "integer", "minimum": 0},
+    "truncated": {"type": "boolean"},
+    "attempts": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/attempt"}},
+    "results": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/result"}}
+  },
+  "if": {"properties": {"status": {"const": "unavailable"}}},
+  "then": {"properties": {"attempt_count": {"type": "null"}, "attempts": {"maxItems": 0}}},
+  "else": {"properties": {"attempt_count": {"type": "integer"}}},
+  "allOf": [{
+    "if": {"properties": {"plan_ref": {"type": "null"}}},
+    "then": {
+      "properties": {
+        "results": {"maxItems": 0}, "result_count": {"const": 0}, "unlinked_count": {"const": 0},
+        "attempts": {"items": {"properties": {
+          "operation": {"enum": ["plan", "assess"]}, "role": {"const": "plan"},
+          "status": {"enum": ["started", "failed", "returned"]}
+        }}}
+      }
+    },
+    "else": {
+      "properties": {"attempts": {"items": {"properties": {"operation": {"$ref": "#/$defs/operation"}}}}}
+    }
+  }],
+  "$defs": {
+    "ref": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "optional_ref": {"anyOf": [{"$ref": "#/$defs/ref"}, {"type": "null"}]},
+    "role": {"enum": ["plan", "execute", "check", "advise"]},
+    "operation": {"enum": ["plan", "replan", "expand", "work", "audit", "advise", "review"]},
+    "attempt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operation", "role", "attempt_id", "parent_attempt_id", "started_at",
+                   "kind", "status", "result_ref", "provenance", "text_estimate"],
+      "properties": {
+        "operation": {"anyOf": [{"$ref": "#/$defs/operation"}, {"const": "assess"}]},
+        "role": {"$ref": "#/$defs/role"},
+        "attempt_id": {"$ref": "#/$defs/ref"},
+        "parent_attempt_id": {"$ref": "#/$defs/optional_ref"},
+        "started_at": {"type": "string", "format": "date-time", "maxLength": 27},
+        "kind": {"enum": ["request", "context_retry", "repair"]},
+        "status": {"enum": ["started", "failed", "returned", "published"]},
+        "result_ref": {"$ref": "#/$defs/optional_ref"},
+        "provenance": {"const": "worker"},
+        "text_estimate": {
+          "type": ["object", "null"], "additionalProperties": false,
+          "required": ["method", "input", "output"],
+          "properties": {
+            "method": {"const": "utf8_bytes_div_4"},
+            "input": {"type": "integer", "minimum": 0},
+            "output": {"type": ["integer", "null"], "minimum": 0}
+          }
+        }
+      },
+      "if": {"properties": {"status": {"const": "published"}}},
+      "then": {"properties": {"result_ref": {"$ref": "#/$defs/ref"}}},
+      "else": {"properties": {"result_ref": {"type": "null"}}}
+    },
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operation", "role", "attempt_id", "result_ref", "provenance"],
+      "properties": {
+        "operation": {"$ref": "#/$defs/operation"},
+        "role": {"$ref": "#/$defs/role"},
+        "attempt_id": {"$ref": "#/$defs/optional_ref"},
+        "result_ref": {"$ref": "#/$defs/ref"},
+        "provenance": {"enum": ["linked", "unlinked"]}
+      },
+      "if": {"properties": {"provenance": {"const": "linked"}}},
+      "then": {"properties": {"attempt_id": {"$ref": "#/$defs/ref"}}},
+      "else": {"properties": {"attempt_id": {"type": "null"}}}
+    }
+  }
+}

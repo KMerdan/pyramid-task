@@ -4,6 +4,8 @@ from pathlib import Path
 from pyramid_assurance_io import artifact_footprint
 from pyramid_assurance_rules import assurance_for_tasks
 from pyramid_assurance_rules import assurance_summary
+from pyramid_coverage_io import coverage_status
+from pyramid_coverage_planning import repository_coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_files import history_read
 from pyramid_files import load_json
@@ -26,7 +28,7 @@ from pyramid_state import lifecycle_status
 from pyramid_state import task_mutation_guard
 from pyramid_storage import implementation_frontier
 from pyramid_storage import load_assurance_bundle
-from pyramid_verification import ProofInspection, VerificationError
+from pyramid_verification import uses_harness, ProofInspection, VerificationError
 from pyramid_verification import query_harness
 from pyramid_output import readiness_summary as summarize_readiness
 from typing import Any
@@ -182,6 +184,7 @@ def inspect_project(
     footprint_limit: int = 10000,
     nid: str | None = None,
     ports: QueryPorts | None = None,
+    _scan: ProofInspection | None = None,
 ) -> dict[str, Any]:
     ports = ports or default_ports()
     if harness_explain and (not harness or audit_readiness):
@@ -205,7 +208,7 @@ def inspect_project(
             raise PyramidError(str(exc)) from exc
     frontier = implementation_frontier(paths)
     context = context_identity(plan, state)
-    scan = ProofInspection()
+    scan = _scan or ProofInspection()
 
     def harness_for(harness):
         try:
@@ -292,13 +295,20 @@ def inspect_project(
             assurance=assurance,
         )
 
+    if parallel_ready:
+        return parallel_batch()
+    active = lifecycle_status(state) == "active"
+    policy_blockers = repository_coverage_blockers(paths["root"], plan)
+    lines = coverage_status(paths, plan, state, policy_blockers=policy_blockers)
+    coverage_fields = {"line_coverage": lines} if "coverage_gate" in plan or policy_blockers else {}
+
     def readiness(audit_readiness, readiness_summary):
         nodes = node_map(plan)
         if audit_readiness not in nodes:
             raise PyramidError(f"Unknown node: {audit_readiness}")
         node = nodes[audit_readiness]
         covered_tasks = _covered_assurance_tasks(plan, node)
-        blockers = _audit_prerequisite_errors(plan, state, node)
+        blockers = policy_blockers + _audit_prerequisite_errors(plan, state, node, lines)
         blockers.extend(ports.audit_dependencies(paths, plan, state, node, _scan=scan))
         blockers.extend(ports.proof_errors(paths, plan, state, {audit_readiness}, _scan=scan))
         coverage = None
@@ -312,6 +322,7 @@ def inspect_project(
             blockers.extend(coverage["blockers"])
         result = {
             "schema": "pyramid-audit-readiness-v1",
+            **coverage_fields,
             "target": audit_readiness,
             "graph_version": state["graph_version"],
             "context": context,
@@ -327,7 +338,7 @@ def inspect_project(
             "ready": not blockers,
             "blockers": sorted(set(blockers)),
             "assurance": coverage,
-            "harness_query": f"inspect --harness {audit_readiness}" if plan.get("schema_version") == 2 else None,
+            "harness_query": f"inspect --harness {audit_readiness}" if uses_harness(plan) else None,
             "refresh_inspection_ids": sorted(
                 inspection.get("id")
                 for inspection in (assurance or {}).get("inspections", [])
@@ -348,8 +359,6 @@ def inspect_project(
             return summarize_readiness(result, str(paths['root']), stale_reason_count=stale_count)
         return result
 
-    if parallel_ready:
-        return parallel_batch()
     if audit_readiness:
         result = readiness(audit_readiness, readiness_summary)
         if with_harness:
@@ -418,9 +427,8 @@ def inspect_project(
             "context": context,
             "nodes": nodes,
         }
-    active = lifecycle_status(state) == "active"
     target = status_view if isinstance(status_view, str) else None
-    diagnostics = {}
+    diagnostics = {"line_coverage": lines}
     if target is not None:
         node = node_map(plan).get(target)
         if not active or not node or node["selection"] != "primary":
@@ -444,7 +452,7 @@ def inspect_project(
     snapshot = ports.snapshot(
         plan, state, baseline, assurance, manifest, frontier
     )
-    closure_blockers = completion_errors(plan, state, baseline, assurance, frontier) if active else []
+    closure_blockers = policy_blockers + completion_errors(plan, state, baseline, assurance, frontier, lines) if active else []
     if active and not closure_blockers:
         closure_blockers = ports.proof_errors(paths, plan, state, _scan=scan)
     if active and recheck:
@@ -456,6 +464,7 @@ def inspect_project(
         snapshot["summary"]["closure_ready"] = not closure_blockers
     overview = {
         "schema": "pyramid-summary-v1",
+        **coverage_fields,
         "plan_id": plan["plan_id"],
         "title": plan["title"],
         "revision": plan["revision"],
@@ -474,7 +483,7 @@ def inspect_project(
         if baseline is not None and assurance is not None
         else None,
         "closure_ready": active and not closure_blockers,
-        "verification_mode": "candidate-bound" if plan.get("schema_version") == 2 else "legacy-unbound",
+        "verification_mode": "candidate-bound" if uses_harness(plan) else "legacy-unbound",
         "intent": plan["intent"],
         "summary": snapshot["summary"],
         "ready": [node["id"] for node in snapshot["nodes"] if node["availability"] in {"ready", "needs-rework"}],
@@ -483,6 +492,9 @@ def inspect_project(
         "blocked": [node["id"] for node in snapshot["nodes"] if node["availability"] in {"blocked", "locked"}],
         "pending_audits": [node["id"] for node in snapshot["nodes"] if node["kind"] == "audit" and node["state"]["verification"] != "passed" and node["selection"] == "primary"],
     }
+    if coverage_fields:
+        overview["closure_blockers"] = closure_blockers
+        overview["summary"] = {**overview["summary"], "closure_ready": overview["closure_ready"]}
     if status_view:
         from pyramid_status import delivery_status
         return {**delivery_status(overview, snapshot, state, readiness, parallel_batch, status_full,

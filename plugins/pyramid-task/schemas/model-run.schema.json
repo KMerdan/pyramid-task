@@ -18,6 +18,13 @@
         "reference_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
+    "attempt": {
+      "type": "object", "additionalProperties": false, "required": ["schema", "attempt_id"],
+      "properties": {
+        "schema": {"const": "pyramid-attempt-ref-v1"},
+        "attempt_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
     "lean": {
       "type": "object",
       "additionalProperties": false,

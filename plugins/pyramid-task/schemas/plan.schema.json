@@ -16,6 +16,35 @@
     "edges"
   ],
   "properties": {
+    "coverage_gate": {
+      "oneOf": [
+        {"const": "off"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scope", "minimum", "format", "include", "exclude", "command"],
+          "properties": {
+            "scope": {"enum": ["changed", "project"]},
+            "minimum": {"type": "integer", "minimum": 1, "maximum": 100},
+            "base": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+            "format": {"enum": ["coverage-json", "lcov"]},
+            "include": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+            "exclude": {"type": "array", "maxItems": 64, "uniqueItems": true,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+            "command": {"type": "array", "minItems": 2, "maxItems": 64,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 1024},
+                        "allOf": [
+                          {"contains": {"pattern": "[{]report[}]"}, "maxContains": 1},
+                          {"contains": {"pattern": "[{]junit[}]"}, "maxContains": 1}
+                        ]}
+          },
+          "if": {"properties": {"scope": {"const": "changed"}}},
+          "then": {"required": ["base"]},
+          "else": {"not": {"required": ["base"]}}
+        }
+      ]
+    },
     "lean_acceptance": {
       "type": "object",
       "required": [
@@ -71,7 +100,8 @@
     "schema_version": {
       "enum": [
         1,
-        2
+        2,
+        3
       ]
     },
     "model_policy": {
@@ -832,10 +862,15 @@
   },
   "allOf": [
     {
+      "if": {"properties": {"schema_version": {"const": 3}}},
+      "then": {"required": ["coverage_gate"], "properties": {"coverage_gate": {"type": "object"}}},
+      "else": {"properties": {"coverage_gate": {"const": "off"}}}
+    },
+    {
       "if": {
         "properties": {
           "schema_version": {
-            "const": 2
+            "enum": [2, 3]
           }
         }
       },

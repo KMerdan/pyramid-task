@@ -4,6 +4,7 @@ No project, clock or command imports; inputs retain existing validation semantic
 """
 from __future__ import annotations
 from typing import Any
+from pyramid_coverage_policy import coverage_blockers
 from pyramid_diagnosis import diagnosis_errors
 from pyramid_graph import EXECUTABLE_KINDS, AUDIT_BLOCKING, edges_from, edges_to, node_map
 from pyramid_validation import _is_string_list
@@ -105,8 +106,9 @@ def _validate_agent_result(result: dict[str, Any], node: dict[str, Any]) -> list
     return errors
 
 
-def _audit_prerequisite_errors(plan: dict[str, Any], state: dict[str, Any], node: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
+def _audit_prerequisite_errors(plan: dict[str, Any], state: dict[str, Any], node: dict[str, Any],
+                               line_coverage: dict | None = None) -> list[str]:
+    errors = coverage_blockers(plan, node, line_coverage)
     item = state["nodes"][node["id"]]
     if node["kind"] in EXECUTABLE_KINDS and item["execution"] != "implemented":
         errors.append(f"{node['id']} must be implemented before audit pass")

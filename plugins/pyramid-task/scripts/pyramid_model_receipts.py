@@ -152,7 +152,7 @@ def current_worker_notes(paths, plan, nid, guard, state, *, proven=None):
 
 
 def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None,
-               retry_approval=None, audited=None, project_rules=None):
+               retry_approval=None, audited=None, project_rules=None, attempt=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -169,6 +169,8 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
         record["retry_approval"] = retry_approval
     if project_rules:
         record["project_rules_sha256"] = canonical_sha256(project_rules)
+    if attempt is not None:
+        record["attempt"] = attempt
     if stage_context_sha256 is not None:
         record["stage_context_sha256"] = stage_context_sha256
     if lean is not None:

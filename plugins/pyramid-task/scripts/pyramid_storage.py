@@ -16,7 +16,7 @@ from pyramid_handoff_io import handoff_validation_errors
 from pyramid_state import canonical_sha256, canonical_context_id, context_identity, validate_state
 from pyramid_validation import validate_plan
 from pyramid_history import history_validation_errors
-from pyramid_verification import VerificationError, publish_artifacts
+from pyramid_verification import uses_harness, VerificationError, publish_artifacts
 
 
 def load_assurance_bundle(
@@ -203,7 +203,7 @@ def _persist_event(
     # Validation happens before this point; an interrupted publication fails the
     # canonical-head check rather than silently accepting partial evidence.
     field = {"task.implemented": "last_result", "audit.pass": "last_audit"}.get(event["type"])
-    if field and plan.get("schema_version") == 2:
+    if field and uses_harness(plan):
         record = state["nodes"][event["node"]][field]
         try:
             publish_artifacts(paths["root"], record)
@@ -292,7 +292,8 @@ def head_validation_errors(
     return errors
 
 
-def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
+def event_chain_validation_errors(paths: dict[str, Path], *, visit=None) -> list[str]:
+    """Optionally collect a page in chain order. Discard it if validation fails."""
     if not paths["events"].exists():
         return []
     records: list[tuple[int, str, str, Path, dict[str, Any]]] = []
@@ -328,6 +329,8 @@ def event_chain_validation_errors(paths: dict[str, Path]) -> list[str]:
             errors.append(f"{event_id}: hash-chain metadata disappeared after it was introduced")
         prior_id = event_id
         prior_sha256 = _file_sha256(event_path)
+        if visit is not None:
+            visit(event, prior_sha256)
     return errors
 
 

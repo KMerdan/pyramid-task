@@ -18,6 +18,10 @@ from pyramid_state import canonical_sha256
 def add_commands(sub):
     parser = sub.add_parser("models", help="Select intent models and dispatch verified role workers")
     actions = parser.add_subparsers(dest="action", required=True)
+    activity = actions.add_parser("activity", help="Read local stage attempts and accepted results")
+    activity.add_argument("--project", required=True)
+    activity.add_argument("--json", action="store_true")
+    activity.add_argument("--unbound", action="store_true", help="Only requests without a confirmed plan ID")
     for action in ("catalog", "select", "reselect", "confirm", "context", "preflight", "consent", "run",
                    "pending-checks", "collect", "budget", "diagnose", "pin"):
         cmd = actions.add_parser(action)
@@ -77,6 +81,8 @@ def add_commands(sub):
                              help="Task and minimal contexts are only for non-submittable drafts")
             cmd.add_argument("--operation", required=True, choices=OPERATIONS)
             cmd.add_argument("--policy", help="Four selected models, for initial planning only")
+            cmd.add_argument("--coverage-gate", metavar="FILE|off",
+                             help="Approved coverage_gate JSON fragment or off. Use coverage --collect for an approved hard gate.")
         if action in ("run", "preflight", "context", "budget", "pending-checks"):
             cmd.add_argument("--node")
             cmd.add_argument("--context-bytes", type=int, default=DEFAULT_CONTEXT_BYTES,
@@ -144,12 +150,17 @@ def prepare_context(args, paths):
         raise PyramidError("Drafts require a node and work, review or advise")
     if initial != bool(args.policy) or (initial and args.node):
         raise PyramidError("Only initial planning takes --policy and requires it; omit --node")
+    gate_file = getattr(args, "coverage_gate", None)
+    if gate_file is not None and not initial:
+        raise PyramidError("Only initial planning accepts --coverage-gate")
     if initial:
         policy = load_json(Path(args.policy))
         selection = route(policy, "plan")
+        from pyramid_coverage_planning import planning_decision
+        decision = planning_decision(paths["root"], gate_file)
         from pyramid_rule_scope import planning_rules
         required = {"role": selection["role"], "operation": "plan", "node": None,
-                    "plan_id": None, "revision": None, "guard": None}
+                    "plan_id": None, "revision": None, "guard": None, **decision}
         rules = planning_rules(paths)
         if rules:
             required["project_rules"] = rules
@@ -168,6 +179,13 @@ def prepare_context(args, paths):
 def run(args):
     paths = project_paths(args.project)
     try:
+        if args.action == "activity":
+            from pyramid_activity import activity_summary
+            from pyramid_storage import load_project
+            plan = state = None
+            if not args.unbound:
+                paths, plan, state = load_project(paths["root"], recover=False)
+            return activity_summary(paths, plan, state), 0
         if args.action == "pin":
             from pyramid_runtime_pin import pin_runtime
             return pin_runtime(paths["root"], args.directory), 0
@@ -224,7 +242,9 @@ def run(args):
                 if not args.input:
                     raise PyramidError("Provide --input BRIEF to assess before choosing, or specify --lean on|off")
                 brief = Path(args.input).read_text(encoding="utf-8").strip()
-                review = assess(policy, brief, paths["root"], run_worker)
+                from pyramid_model_activity import Attempts
+                with Attempts(run_worker, "assess") as worker:
+                    review = assess(policy, brief, paths["root"], worker)
                 publish_output(output, review)
                 return review, 0
             if lean != "off":

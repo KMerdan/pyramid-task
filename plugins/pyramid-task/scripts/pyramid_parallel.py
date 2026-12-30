@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import copy
-import fnmatch
 import hashlib
+import os
 import re
 from collections import defaultdict, deque
 from typing import Any
 
+from pyramid_changes import _scope_parts
 from pyramid_graph import AUDIT_BLOCKING
 
 DEFAULT_MAX_AGENTS = 1 + 2  # Coordinator plus two concurrent subagents.
@@ -43,31 +44,36 @@ def _scope_is_broad_or_external(pattern: str) -> bool:
     )
 
 
-def _static_prefix(pattern: str) -> str:
-    normalized = _normalize_pattern(pattern)
-    if _scope_is_broad_or_external(normalized):
-        return ""
+def _static_prefix(pattern: str) -> tuple[str, bool]:
+    # Both matching paths in _path_matches start with the literal part of
+    # the directory fallback. A terminal /* or /** can also match the
+    # directory itself, including when a separator is repeated.
+    _, directory = _scope_parts(pattern)
+    normalized = os.path.normcase(directory).replace("\\", "/")
     wildcard = re.search(r"[*?[]", normalized)
-    prefix = normalized[: wildcard.start()] if wildcard else normalized
-    return prefix.rstrip("/")
-
-
-def _prefix_contains(parent: str, child: str) -> bool:
-    return not parent or child == parent or child.startswith(parent + "/")
+    return (normalized[:wildcard.start()], True) if wildcard else (normalized, False)
 
 
 def _patterns_overlap(left: str, right: str) -> bool:
-    a = _normalize_pattern(left)
-    b = _normalize_pattern(right)
-    if _scope_is_broad_or_external(a) or _scope_is_broad_or_external(b):
+    if _scope_is_broad_or_external(left) or _scope_is_broad_or_external(right):
         return True
-    if fnmatch.fnmatch(a, b) or fnmatch.fnmatch(b, a):
+    if _prefixes_overlap(left, right):
         return True
-    a_prefix = _static_prefix(a)
-    b_prefix = _static_prefix(b)
-    return _prefix_contains(a_prefix, b_prefix) or _prefix_contains(
-        b_prefix, a_prefix
+    # Keep the portable spelling as a conservative second check. Replacing
+    # a POSIX backslash before matching can silently strip a literal ".\".
+    return ("\\" in left or "\\" in right) and _prefixes_overlap(
+        _normalize_pattern(left), _normalize_pattern(right)
     )
+
+
+def _prefixes_overlap(a: str, b: str) -> bool:
+    # A common match must start with both literal prefixes. A literal scope
+    # also owns its descendants. A wildcard can continue within a filename
+    # or cross a slash, so differing suffixes alone cannot prove separation.
+    (short, glob), (long, _) = sorted(
+        (_static_prefix(a), _static_prefix(b)), key=lambda item: len(item[0])
+    )
+    return short == long or long.startswith(short if glob else short + "/")
 
 
 def _task_scopes(node: dict[str, Any]) -> list[str]:

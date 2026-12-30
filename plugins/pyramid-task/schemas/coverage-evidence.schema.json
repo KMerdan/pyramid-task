@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/coverage-evidence.schema.json",
+  "title": "Measurement committed in a coverage.collected event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "observed_at", "policy_sha256", "base", "inputs_sha256", "command_exit",
+               "tests", "junit_sha256", "report_sha256", "project_total", "covered", "total", "reason"],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "count": {"type": ["integer", "null"], "minimum": 0}
+  },
+  "properties": {
+    "schema": {"const": "pyramid-coverage-v1"},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "policy_sha256": {"$ref": "#/$defs/digest"},
+    "base": {"type": ["string", "null"], "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"},
+    "inputs_sha256": {"$ref": "#/$defs/digest"},
+    "command_exit": {"type": ["integer", "null"]},
+    "tests": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["passed", "failed", "skipped"],
+      "properties": {
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0}
+      }
+    },
+    "junit_sha256": {"anyOf": [{"$ref": "#/$defs/digest"}, {"const": null}]},
+    "report_sha256": {"anyOf": [{"$ref": "#/$defs/digest"}, {"const": null}]},
+    "project_total": {"$ref": "#/$defs/count"},
+    "covered": {"$ref": "#/$defs/count"},
+    "total": {"$ref": "#/$defs/count"},
+    "reason": {"enum": ["stale", "command_failed", "incomplete", "tests_failed", "tests_skipped",
+                        "empty", "below_minimum", "no_applicable_lines", "passed"]}
+  },
+  "if": {"properties": {"reason": {"enum": ["passed", "no_applicable_lines"]}}},
+  "then": {"properties": {
+    "command_exit": {"const": 0},
+    "tests": {"type": "object", "properties": {
+      "passed": {"minimum": 1}, "failed": {"const": 0}, "skipped": {"const": 0}
+    }},
+    "junit_sha256": {"type": "string"}, "report_sha256": {"type": "string"},
+    "project_total": {"type": "integer", "minimum": 1},
+    "covered": {"type": "integer"}, "total": {"type": "integer"}
+  }}
+}

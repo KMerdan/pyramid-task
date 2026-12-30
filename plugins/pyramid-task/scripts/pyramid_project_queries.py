@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from pyramid_assurance_contracts import RUNTIME_VERSION
 from pyramid_assurance_rules import assurance_summary
+from pyramid_coverage_io import coverage_status
+from pyramid_coverage_planning import repository_coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_files import recover_reselection
 from pyramid_files import load_json
@@ -94,13 +96,16 @@ def intent_transition_route(project: str | Path, *, read_project=load_project) -
     project_format = manifest["format_version"]
     status = lifecycle_status(state)
     claims = active_claims(state)
+    policy_blockers = repository_coverage_blockers(paths["root"], plan) if status == "active" else []
+    lines = coverage_status(paths, plan, state, policy_blockers=policy_blockers)
     closure_ready = (
         status == "active"
         and not claims
-        and not completion_errors(plan, state, baseline, assurance, frontier)
+        and not policy_blockers
+        and not completion_errors(plan, state, baseline, assurance, frontier, lines)
         and not _proof_errors(paths, plan, state)
     )
-    blockers: list[str] = []
+    blockers = policy_blockers
     warnings: list[str] = []
     transition: list[str] = []
     recommended_action = "continue-current-intent"
@@ -184,8 +189,10 @@ def inspect_lifecycle(project: str | Path, *, read_project=load_project) -> dict
     paths, plan, state = read_project(project)
     manifest, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier = implementation_frontier(paths)
+    policy = repository_coverage_blockers(paths["root"], plan)
+    lines = coverage_status(paths, plan, state, policy_blockers=policy)
     errors = (
-        completion_errors(plan, state, baseline, assurance, frontier) + _proof_errors(paths, plan, state)
+        policy + completion_errors(plan, state, baseline, assurance, frontier, lines) + _proof_errors(paths, plan, state)
         if lifecycle_status(state) == "active"
         else []
     )
@@ -198,6 +205,7 @@ def inspect_lifecycle(project: str | Path, *, read_project=load_project) -> dict
         "lifecycle": copy.deepcopy(lifecycle_state(state)),
         "closure_ready": lifecycle_status(state) == "active" and not errors,
         "closure_blockers": errors,
+        **({"line_coverage": lines} if "coverage_gate" in plan or policy else {}),
         "active_claims": active_claims(state),
         "paused": [
             {

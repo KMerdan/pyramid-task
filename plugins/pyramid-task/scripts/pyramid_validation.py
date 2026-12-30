@@ -14,7 +14,8 @@ from pyramid_graph import (
     SELECTIONS, START_BLOCKING,
 )
 from pyramid_rules import proposal_errors
-from pyramid_verification import validate_contracts
+from pyramid_coverage_policy import gate_errors
+from pyramid_verification import uses_harness, validate_contracts
 
 
 def _is_string_list(value: Any) -> bool:
@@ -356,7 +357,7 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
     policy = plan.get("model_policy")
     if isinstance(policy, dict) and policy.get("lean_acceptance"):
         contract = plan.get("lean_acceptance")
-        if (plan.get("schema_version") != 2 or not isinstance(contract, dict)
+        if (not uses_harness(plan) or not isinstance(contract, dict)
                 or set(contract) != {"inputs", "goals", "gates", "evidence"}
                 or not isinstance(contract.get("inputs"), list)
                 or not all(isinstance(contract.get(k), dict) for k in ("goals", "gates", "evidence"))):
@@ -380,8 +381,12 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
     if missing:
         errors.append(f"Missing top-level fields: {', '.join(missing)}")
         return errors
-    if plan.get("schema_version") not in (1, 2):
-        errors.append("plan.schema_version must be 1 (legacy) or 2 (candidate-bound harness)")
+    if plan.get("schema_version") == 3:
+        errors.extend(gate_errors(plan.get("coverage_gate")))
+    elif "coverage_gate" in plan and plan["coverage_gate"] != "off":
+        errors.append("A hard coverage_gate requires plan schema_version 3")
+    if plan.get("schema_version") not in (1, 2, 3):
+        errors.append("plan.schema_version must be 1 (legacy), 2 (candidate-bound harness) or 3 (hard coverage)")
     if not isinstance(plan.get("plan_id"), str) or not plan["plan_id"].strip():
         errors.append("plan_id must be a non-empty string")
     if not isinstance(plan.get("title"), str) or not plan["title"].strip():

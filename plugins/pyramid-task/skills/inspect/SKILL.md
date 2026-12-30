@@ -17,6 +17,8 @@ Only for a question about project or worktree identity, or continuity after a mo
 
 For rule scope and evidence, use `inspect --project ROOT --rules NODE --json`. Omit NODE for the project ledger. Follow `../../references/project-rules.md`.
 
+Only when connecting or debugging an external read-only consumer, such as a monitor, read `../../references/observation-snapshot.md`. Do not use the snapshot for agent work.
+
 Start with the smallest runtime query. Execute the bundled CLI without preloading its Python implementation; resolve its path from this skill's directory and pass the explicit project root. Route cross-intent causality, path/commit provenance, and replay questions to `pyramid-task:history`. Load `../../references/demonstrable-increments.md` only for delivery or increment progress, `../../references/graph-contract.md` only for topology, `../../references/agent-contracts.md` only for one detailed node, `../../references/handoff-contract.md` only for paused work, `../../references/brownfield-assurance.md` only when assurance is present, and `../../references/lifecycle-contract.md` only for lifecycle questions.
 
 For new capture templates or detailed proof contracts, query `inspect --harness <node> --json`. It returns scoped contracts, pre-run candidate templates, setup blockers and reusable runs without executing tools or writing state. Consult `../../references/development-harness.md` when interpreting or changing proof. Recorded verification in the Observer is historical; audit readiness checks the current declared inputs.
@@ -53,6 +55,8 @@ Check store status, recording dates, selected window and collection limitations 
 Compare invocation counts, failure/unfinished counts, stdout bytes and duration; use `--full` only when a mode/version/output-format breakdown is needed to explain a pattern. Separate measured findings from hypotheses and suggest the smallest follow-up measurement. Counts alone cannot prove duplicated work or missing workflow steps; rare recovery/safety commands can be essential. Historical counters for removed commands do not mean those commands remain available. Duration and output bytes are not model time or tokens.
 
 Keep recommendations read-only: do not change the workflow, disable collection or remove commands from an analysis request.
+
+For model requests, retries or which request produced an accepted result in one project, follow `../../references/model-activity.md` instead.
 
 ## Workflow
 
