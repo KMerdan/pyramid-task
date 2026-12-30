@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/close-verify.schema.json",
+  "title": "Current applicability of a probe plan and its completion evidence",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "lifecycle", "ready", "nodes", "blockers", "close_verify_digest", "completion_digest", "commit_trailer"],
+  "properties": {
+    "schema": {"const": "pyramid-close-verify-v1"},
+    "lifecycle": {"enum": ["active", "completed"]},
+    "ready": {"type": "boolean"},
+    "nodes": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["status", "blockers", "dependencies", "assumptions"],
+        "properties": {
+          "status": {"enum": ["current", "stale", "blocked", "unverified", "review_scope"]},
+          "blockers": {"$ref": "#/$defs/strings"},
+          "dependencies": {"$ref": "#/$defs/strings"},
+          "assumptions": {"$ref": "#/$defs/strings"}
+        }
+      }
+    },
+    "blockers": {"$ref": "#/$defs/strings"},
+    "close_verify_digest": {"$ref": "#/$defs/digest"},
+    "completion_digest": {"$ref": "#/$defs/digest"},
+    "commit_trailer": {"type": ["string", "null"], "pattern": "^Pyramid-Close-Verify: [a-f0-9]{64}$"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"ready": {"const": true}}},
+      "then": {"properties": {"blockers": {"maxItems": 0}, "close_verify_digest": {"type": "string"}, "commit_trailer": {"type": "string"}}},
+      "else": {"properties": {"blockers": {"minItems": 1}, "commit_trailer": {"type": "null"}}}
+    }
+  ],
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+  }
+}

@@ -12,7 +12,7 @@ PREVIEWS = frozenset({"coverage", "new-intent", "assess", "impact", "rule-except
 SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}
-NO_MAINTENANCE = {"probe", "inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
+NO_MAINTENANCE = {"close-verify", "probe", "inspect", "diff", "history", "validate", "lifecycle", "compile", "clean",
                   "doctor", "visualize", "models", "checkpoint", "intents"}
 
 

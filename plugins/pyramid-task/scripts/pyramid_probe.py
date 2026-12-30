@@ -223,12 +223,35 @@ def _judge(request, receipt):
             return _status("implementation_defect", f"A required assertion failed in {case}", proof_id)
     if any(status == "wrong_module" or case.startswith("unittest.loader._FailedTest.") for case, status in rows):
         return _status("proof_gap", "A declared target was not loaded from its pinned module", proof_id)
+    if any(status == "literal_only" for case, status in rows):
+        return _status("proof_gap", "A target is empty or checks only literals", proof_id)
     if any(status == "error" for case, status in rows):
         return _status("interrupted", "A test or fixture raised an error", proof_id)
     if (result["exit_code"] != 0 or ran != len(request["targets"])
             or rows != [[target, "passed"] for target in request["targets"]]):
         return _status("proof_gap", "Require every declared target exactly once without skips", proof_id)
     return _status("passed", "All declared targets passed", proof_id)
+
+
+def execution_summary(root, plan, state, spec, proof_id):
+    """Record only host-derived data. Raw reports remain in private receipt storage."""
+    from pyramid_verification import VerificationError
+    try:
+        owner = spec["owner"].split("/")[0]
+        slot, request, _ = _request(root, plan, state, owner, *_contract_args(spec))
+        receipt = _read(root, slot)
+        status = _judge(request, receipt)
+        if status["status"] != "passed" or status["proof_id"] != proof_id:
+            raise VerificationError("proof_gap: execution changed since endorsement")
+        execution = receipt["execution"]
+        return {"criteria": spec["criteria"], "adapter": request["adapter"], "targets": request["targets"],
+                "request_sha256": receipt["request_sha256"], "raw_output_sha256": _sha(execution["raw"].encode()),
+                "exit_code": execution["exit_code"],
+                "parsed_counts": {"passed": len(request["targets"]), "failed": 0, "skipped": 0}}
+    except VerificationError:
+        raise
+    except (PyramidError, OSError, RuntimeError, ValueError) as exc:
+        raise VerificationError("proof_gap: cannot recheck this execution") from exc
 
 
 def _rule_args(record, fingerprint):

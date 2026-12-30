@@ -186,3 +186,46 @@ exceptions, assumptions and remaining trust limits. Review-only claims and
 exceptions qualify dependent nodes. The completion event anchors the manifest's
 `close_verify_digest`. A later source change can make a past conclusion
 inapplicable while leaving the original completion history intact.
+
+## Recheck a completion
+
+Use the same installation, checkout and private receipt store. Run this before
+closing a probe plan and again before relying on a previous completion.
+
+```sh
+python3 ../../scripts/pyramid.py close-verify --project "$ROOT" --json
+python3 ../../scripts/pyramid.py close-verify --project "$ROOT" --expect-digest "$DIGEST" --json
+```
+
+A successful result includes a `commit_trailer` suitable for Git commit
+metadata. Save the digest independently. The command never creates a commit,
+launches a probe or rewrites an audit. Exit 1 means at least one check failed.
+Exit 2 means the current project or its evidence could not be read reliably.
+For a completed plan, the report must agree with the completion event and the
+current review before the runtime emits a trailer.
+
+Check submits its requirement, execution ID and independent endorsement.
+The host derives `verified_against` from the approved execution and normalized
+proofs. It records criterion IDs, ordered targets, the request and raw output
+digests, exit code and counts. Retrieve the private report by proof ID.
+Never supply fingerprints in a submission. Include actual dependency lockfiles
+in the declared inputs if they affect the run. Unlisted files and changes to
+the wider machine remain outside this check.
+
+- For `stale`, review the changed inputs, evidence or assumption. Recollect
+  affected evidence with a fresh approval. Repeat Check as needed.
+- For `blocked`, resolve the listed dependencies first. A dependent claim
+  can lose applicability without its own test having failed.
+- For `review_scope`, review a changed scoping assumption and disclose the
+  limitation. An invalidating assumption still blocks close.
+- For `unverified`, finish the outstanding work and independent audit.
+
+Treat a changed digest after completion as a reason to inspect the published
+verdict before relying on it. Reopen affected work through the lifecycle
+commands. Preserve the original audit and completion history.
+
+The collector rejects plain, undecorated unittest methods containing only
+empty statements or literal assertions. Fixture hooks, custom helpers and
+mixed assertions still require semantic review. A collector revision changes
+the approved request fingerprint, so preview and approve the new run before
+using its results.

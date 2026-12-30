@@ -33,7 +33,7 @@ Omit `--evidence` only when no structured file exists. Reopening a completed pla
 
 ## Complete and freeze
 
-Close only after the intent audit passes and `closure_ready` is true:
+Close only after the intent audit passes and `closure_ready` is true. For probe plans, run [close-verify](../../references/execution-probes.md#recheck-a-completion) and resolve stale evidence before closing.
 
 ```bash
 python3 ../../scripts/pyramid.py close --project <project-root> --actor <actor> --expected-version <graph-version> --expected-context <context-id> --json

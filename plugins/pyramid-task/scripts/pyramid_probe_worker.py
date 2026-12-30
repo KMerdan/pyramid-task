@@ -1,11 +1,51 @@
 """Private Python unittest adapter, run by the host in an approved copy."""
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import os
 import sys
+import textwrap
 import unittest
 from pathlib import Path
+
+
+def literal_test(case):
+    """Recognize simple, successful assertions whose entire input is literal.
+
+    Limit this to plain TestCase methods without fixture hooks or decorators.
+    A helper, custom assertion, data dependency or dynamic case needs review.
+    """
+    cls = type(case)
+    if (cls.__bases__ != (unittest.TestCase,) or
+            any(name in vars(cls) for name in ("setUp", "tearDown", "setUpClass", "tearDownClass"))):
+        return False
+    method = vars(cls).get(case._testMethodName)
+    if not inspect.isfunction(method):
+        return False
+    try:
+        definition = ast.parse(textwrap.dedent(inspect.getsource(method))).body[0]
+    except (OSError, TypeError, IndexError, ValueError, SyntaxError, RecursionError):
+        return False
+    if not isinstance(definition, ast.FunctionDef) or definition.decorator_list:
+        return False
+    for statement in definition.body:
+        if isinstance(statement, ast.Pass) or (isinstance(statement, ast.Expr)
+                                             and isinstance(statement.value, ast.Constant)):
+            continue
+        if isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Constant):
+            continue
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+            return False
+        call = statement.value
+        if (not isinstance(call.func, ast.Attribute) or not isinstance(call.func.value, ast.Name)
+                or call.func.value.id != "self" or call.func.attr in vars(cls)
+                or call.func.attr not in {"assertTrue", "assertFalse", "assertEqual", "assertNotEqual",
+                                         "assertIs", "assertIsNot", "assertIsNone", "assertIsNotNone"}
+                or call.keywords or not all(isinstance(arg, ast.Constant) for arg in call.args)):
+            return False
+    return True
 
 
 class Results(unittest.TestResult):
@@ -18,7 +58,7 @@ class Results(unittest.TestResult):
         self.records.append([case.id(), outcome])
 
     def addSuccess(self, case):
-        self.record(case, "passed")
+        self.record(case, "literal_only" if literal_test(case) else "passed")
 
     def addFailure(self, case, error):
         self.record(case, "failed")
