@@ -34,7 +34,7 @@ from pyramid_change_io import (_record_scope_drift, _invalidate_inspections_for_
 from pyramid_changes import _path_matches
 from pyramid_results import RESERVED_RULE_FIELDS, RESERVED_TRUST_FIELDS, _validate_agent_result
 from pyramid_proof_io import _normalize_proofs
-from pyramid_probe_spec import has_probes
+from pyramid_probe_spec import has_probes, spec_lint, work_spec_errors
 from pyramid_amendment import prepare_amendment
 from pyramid_parallel import _task_scopes, _scope_is_broad_or_external
 from pyramid_assurance_rules import asset_ids_for_file
@@ -472,6 +472,12 @@ def update_task(
             raise PyramidError(f"{nid} is paused; resume it before recording an update")
         if item.get("owner") != actor:
             raise PyramidError(f"{actor} does not own {nid}")
+        if has_probes(plan) and isinstance(result, dict):
+            errors = work_spec_errors(result)
+            if status == "implemented":
+                errors.extend(spec_lint(plan))
+            if errors:
+                raise PyramidError("Invalid Execute submission: " + " ".join(errors))
         before = copy.deepcopy(item)
         scope_record = None
         if scope_check and status != "implemented":

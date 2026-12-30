@@ -353,7 +353,7 @@ def validate_candidate(plan: dict[str, Any]) -> list[str]:
     return validate_plan(plan) + proposal_errors(plan)
 
 
-def validate_plan(plan: dict[str, Any]) -> list[str]:
+def validate_plan(plan: dict[str, Any], *, stored: bool = False) -> list[str]:
     errors: list[str] = []
     policy = plan.get("model_policy")
     if isinstance(policy, dict) and policy.get("lean_acceptance"):
@@ -462,6 +462,9 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
         errors.append(f"Intent success evidence is not traced by nodes: {', '.join(uncovered)}")
     if not errors:
         errors.extend(validate_contracts(plan))
+    if not errors and not stored:
+        from pyramid_probe_spec import spec_lint
+        errors.extend(spec_lint(plan))
     if not errors and policy and "strategy" in policy:
         from pyramid_errors import PyramidError
         from pyramid_strategy import validate_scope

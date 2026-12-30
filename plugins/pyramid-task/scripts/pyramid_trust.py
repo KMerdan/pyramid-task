@@ -2,6 +2,8 @@
 
 from collections import defaultdict, deque
 
+from pyramid_probe_spec import reused_producers
+
 # Each tuple runs from weakest to strongest. Failed or self-audited claims
 # never reach the closing manifest. A waiver can only lower a component.
 LEVELS = {
@@ -36,8 +38,7 @@ def claim(node, specs, event, probes, exceptions, upstream, audit_sha256):
             strength = "review_only"
         criteria[cid] = {"independence": "human_signed" if exceptions else "independent",
                          "strength": "waived" if exceptions else strength, "freshness": "fresh"}
-    owners = {e["verification"]["reuse"].split("/")[0] for e in node["required_evidence"]
-              if "reuse" in e["verification"]}
+    owners = reused_producers(node)
     return {"probes": probes, "judgment_only": judgment, "audit_sha256": audit_sha256,
             "audit_event": event["id"], "exceptions": exceptions, "upstream": upstream,
             "trust_dependencies": sorted((upstream.keys() | owners) - {nid}), "criteria": criteria}

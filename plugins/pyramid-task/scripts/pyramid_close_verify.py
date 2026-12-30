@@ -7,7 +7,7 @@ from pyramid_errors import PyramidError
 from pyramid_files import history_read, listed, load_json
 from pyramid_graph import node_map
 from pyramid_probe_gate import assumptions, trust_manifest, upstream
-from pyramid_probe_spec import has_probes
+from pyramid_probe_spec import has_probes, reused_producers
 from pyramid_proof_io import _proof_errors
 from pyramid_state import completion_errors, lifecycle_status
 from pyramid_storage import (event_chain_validation_errors, implementation_frontier,
@@ -69,14 +69,15 @@ def _anchor(paths, state):
 
 def _freshness(paths, plan, state):
     """Only direct evidence changes require recollection. Hold dependent claims separately."""
-    selected = sorted(n["id"] for n in plan["nodes"] if n["selection"] == "primary")
+    nodes = node_map(plan)
+    selected = sorted(key for key, node in nodes.items() if node["selection"] == "primary")
     rows, deps = {}, {}
     for nid in selected:
         passed = state["nodes"][nid]["verification"] == "passed"
         blockers = _proof_errors(paths, plan, state, {nid}, _historical=True) if passed else []
         rows[nid] = {"status": ("stale" if blockers else "current") if passed else "unverified",
                      "blockers": blockers, "dependencies": [], "assumptions": []}
-        deps[nid] = set(upstream(plan, state, nid))
+        deps[nid] = set(upstream(plan, state, nid)) | reused_producers(nodes[nid])
     for item in assumptions(paths["root"], plan, state):
         if item["status"] not in ("expired", "stale", "refuted"):
             continue

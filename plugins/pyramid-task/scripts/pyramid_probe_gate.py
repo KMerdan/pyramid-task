@@ -5,7 +5,7 @@ from pyramid_errors import PyramidError
 from pyramid_files import listed, load_json, project_paths
 from pyramid_graph import node_map
 from pyramid_probe import contributors, evidence
-from pyramid_probe_spec import has_probes, placeholder
+from pyramid_probe_spec import has_probes, placeholder, spec_lint
 from pyramid_storage import implementation_frontier
 from pyramid_trust import claim, judgment_only, propagate
 from pyramid_verification import VerificationError, contracts
@@ -129,6 +129,10 @@ def dispatch_errors(paths, plan, state, node):
     probes = has_probes(plan)
     if not probes and not has_mandatory(plan, state):
         return []
+    if probes:
+        errors = spec_lint(plan)
+        if errors:
+            return errors
     kinds = AUDIT_BLOCKING if node["kind"] == "audit" else START_BLOCKING
     pending = {edge["to"] for edge in edges_from(plan, node["id"], kinds)}
     required = set()

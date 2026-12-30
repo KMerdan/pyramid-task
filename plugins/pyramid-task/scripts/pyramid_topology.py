@@ -35,9 +35,15 @@ def _edge_key(edge: dict[str, Any]) -> tuple[str, str, str]:
 def protected_intent(plan: dict[str, Any]) -> dict[str, Any]:
     """Execution-bound specs and their assumptions require owner change approval."""
     if has_probes(plan):
+        primary = {n["id"]: n for n in plan["nodes"] if n.get("selection") == "primary"}
+        # Public guarantees include the outputs and the edges through which
+        # they reach a consumer. Reordering edges does not change a guarantee.
+        links = sorted(_edge_key(e) for e in plan.get("edges", []) if isinstance(e, dict)
+                       and e.get("from") in primary and e.get("to") in primary and isinstance(e.get("type"), str))
         return {**plan["intent"], "probe_contracts": {
-            n["id"]: [n.get("acceptance_criteria"), n.get("required_evidence")]
-            for n in plan["nodes"] if n.get("selection") == "primary"},
+            key: [n.get("kind"), n.get("source_requirements"), n.get("acceptance_criteria"),
+                  n.get("required_evidence"), n.get("agent", {}).get("deliverables")]
+            for key, n in primary.items()}, "probe_links": links,
             "lean_acceptance": plan.get("lean_acceptance")}
     return {key: value for key, value in plan["intent"].items() if key != "assumptions"}
 
@@ -56,8 +62,6 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
         raise PyramidError("A replan must supply the authorized intent")
     if candidate.get("intent", {}).get("id") != old.get("intent", {}).get("id") and not allow_intent_change:
         raise PyramidError("Intent ID changed; use --allow-intent-change only after explicit approval")
-    if not allow_intent_change and protected_intent(old) != protected_intent(candidate):
-        raise PyramidError("Protected intent changed. Obtain owner approval before using --allow-intent-change.")
     merged = copy.deepcopy(candidate)
     if "coverage_gate" in old and "coverage_gate" not in merged:
         merged["coverage_gate"] = copy.deepcopy(old["coverage_gate"])
@@ -88,6 +92,8 @@ def prepare_replan(old: dict[str, Any], candidate: dict[str, Any], allow_intent_
     errors = validate_candidate(merged)
     if errors:
         raise PyramidError("Candidate replan is invalid:\n- " + "\n- ".join(errors))
+    if not allow_intent_change and protected_intent(old) != protected_intent(merged):
+        raise PyramidError("Protected intent changed. Obtain owner approval before using --allow-intent-change.")
     new_nodes = node_map(merged)
     added = sorted(set(new_nodes) - set(old_nodes))
     changed = sorted(nid for nid in set(new_nodes) & set(old_nodes) if new_nodes[nid] != old_nodes[nid])

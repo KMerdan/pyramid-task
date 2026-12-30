@@ -101,6 +101,7 @@ class Checker:
         self.models = {}
         self.results = []
         self.errors = []
+        self.certified = set()
         for group in groups.values():
             for key, (_, clauses) in group.items():
                 cnf = [[(self.names.index(x.lstrip("!")), x.startswith("!")) for x in c] for c in clauses]
@@ -128,21 +129,30 @@ class Checker:
         def common(keys):
             return set(self.rows).intersection(*(self.models[k] for k in keys))
 
+        def conjunction(keys, args):
+            return " && ".join(f"({self.refs[k]} {args})" for k in keys) or "true"
+
         witnesses = common(premises)
         # No implication is evidence when its premises cannot all hold.
         if goals and not witnesses:
             self.errors.append(f"unsatisfiable premises for {label}")
+            self.results.append({"check": label, "passed": False})
+            return
         if goals:
+            # Check a concrete satisfying input independently of the proof
+            # that no counterexample exists.
+            key = frozenset(premises)
+            if key and key not in self.certified:
+                sample = " ".join(str(v).lower() for v in min(witnesses))
+                self.lines.append(f"example : ({conjunction(premises, sample)}) = true := by decide")
+                self.certified.add(key)
             witnesses -= common(goals)
         row = min(witnesses) if witnesses else None
         args = self.args if row is None else " ".join(str(v).lower() for v in row)
 
-        def conjunction(keys):
-            return " && ".join(f"({self.refs[k]} {args})" for k in keys) or "true"
-
-        expr = conjunction(premises)
+        expr = conjunction(premises, args)
         if goals:
-            expr += f" && !({conjunction(goals)})"
+            expr += f" && !({conjunction(goals, args)})"
         binder = f"∀ {args} : Bool, " if row is None else ""
         self.lines.append(f"example : {binder}({expr}) = {str(row is not None).lower()} := by decide")
         kind = label.split()[0]
@@ -279,9 +289,11 @@ def check_plan(candidate, formulas, repair, previous=None):
                 report["repair"] = {"stage": stage, "ids": sorted(changes), "diagnostic": diagnostic,
                                     "observation": observation}
                 formulas = {**formulas, **changes}
-    from pyramid_probe_spec import atom_bindings, has_probes
+    from pyramid_probe_spec import atom_errors, has_probes
     if has_probes(candidate):
-        missing = set(_validate(groups)) - atom_bindings(candidate).keys()
-        if missing:
-            raise PyramidError(f"Lean atoms need criterion and execution target links: {sorted(missing)}")
+        goals = {key: "; ".join(" ".join(c) for c in clauses)
+                 for group in groups.values() for key, (_, clauses) in group.items()}
+        issues = atom_errors(candidate, goals)
+        if issues:
+            raise PyramidError("; ".join(issues))
     return report

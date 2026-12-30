@@ -54,10 +54,78 @@ def has_probes(plan):
         for ev in node["required_evidence"] if isinstance(ev, dict))
 
 
+def reused_producers(node):
+    """Return direct reuse links, including intermediate consumers in a chain."""
+    if node.get("selection") != "primary":
+        return set()
+    return {spec["reuse"].split("/", 1)[0] for ev in node.get("required_evidence", [])
+            if (spec := ev.get("verification", {})).get("reuse")} - {node["id"]}
+
+
 def placeholder(text):
     return (not isinstance(text, str) or not text.strip()
             or re.search(r"\b(TODO|TBD|FIXME)\b|\|\|\s*(true\b|:|exit\s+0\b)", text, re.I) is not None
             or text.strip().casefold().rstrip(".;") in {"", "true", "1=1", "1 == 1", "pass", "exit 0"})
+
+
+_CONSTANT = re.compile(
+    r"(?:assert(?:\s*\()?\s*|test\s+|return\s+)?(?:true|pass|exit\s+0|:|(?P<n>[0-9]+)\s*(?:==?|-eq)\s*(?P=n))",
+    re.I)
+_FORCED_SUCCESS = re.compile(
+    r"(?:^|\|\||;|\n)\s*(?:\(\s*)?(?:(?:/usr)?/bin/)?(?:true|:|exit\s+0)(?=[\s);]|$)"
+    r"|(?:^|\s)(?:--pass-?with-?no-?tests|--allow-no-tests|-DfailIfNoTests=false)(?=\s|$)",
+    re.I)
+
+
+def _vacuous(text):
+    return placeholder(text) or bool(_CONSTANT.fullmatch(text.strip(" \t\r\n().;")))
+
+
+def spec_lint(plan):
+    """Check an already structurally valid probe plan before admitting work."""
+    if not has_probes(plan):
+        return []
+    errors = []
+    if "lean_spec" in plan:
+        errors.append("Unknown lean_spec. Use the checked Lean planning formulas and lean_acceptance.")
+    for claim in plan["intent"]["success_evidence"]:
+        if _vacuous(claim["description"]):
+            errors.append(f"{claim['id']}: incomplete or tautological success criterion")
+    for node in plan["nodes"]:
+        if node["selection"] != "primary":
+            continue
+        if {"lean_spec", "contract", "ensures"}.intersection(node):
+            errors.append(f"{node['id']}: declare output guarantees in acceptance_criteria and required_evidence")
+        for claim in node["acceptance_criteria"] + node["required_evidence"]:
+            if _vacuous(claim["description"]):
+                errors.append(f"{claim['id']}: incomplete or tautological claim")
+        for ev in node["required_evidence"]:
+            spec = ev["verification"]
+            if "reuse" not in spec and (_vacuous(spec["procedure"]) or
+                    (spec["method"] == "command" and _FORCED_SUCCESS.search(spec["procedure"]))):
+                errors.append(f"{node['id']}/{ev['id']}: incomplete or vacuous verification procedure")
+    if "lean_acceptance" in plan:
+        errors.extend(atom_errors(plan, plan["lean_acceptance"]["goals"]))
+    return errors
+
+
+def work_spec_errors(result):
+    """Reject edits to Plan in work submissions, but allow proposals under suggested_graph_changes."""
+    reserved = {"plan", "intent", "criteria", "acceptance_criteria", "required_evidence", "verification",
+                "lean_spec", "lean_acceptance", "lean_bindings", "formulas", "contract", "ensures",
+                "upstream", "nodes", "edges", "agent", "deliverables", "source_requirements"}
+    if reserved.intersection(result):
+        return ["Execute cannot change the approved specification. Use suggested_graph_changes for Plan."]
+    files = result.get("changed_files", [])
+    if isinstance(files, list):
+        for name in files:
+            if not isinstance(name, str):
+                return ["Execute changed_files must name files"]
+            path = PurePosixPath(name.casefold().replace("\\", "/"))
+            if path.parts[:1] == (".pyramid",) or (".pyramid" in path.parts and
+                    (path.is_absolute() or ".." in path.parts)):
+                return ["Execute cannot write Pyramid metadata. Submit plan changes to Plan."]
+    return []
 
 
 def atom_bindings(plan):
@@ -71,6 +139,37 @@ def atom_bindings(plan):
             for atom, link in verification.get("lean_bindings", {}).items():
                 bindings.setdefault(atom, []).append((node["id"], ev["id"], link["criterion"], link["target"]))
     return bindings
+
+
+def atom_errors(plan, goals):
+    """Tie each atom to a criterion that actually mentions it, including after Lean repair."""
+    def names(text):
+        return set(re.findall(r"[a-z][a-z0-9_]*", text)) if isinstance(text, str) else set()
+
+    def linked_names(text):
+        # Padding a real condition with a tautological clause such as
+        # "x; y !y" cannot establish a criterion for y.
+        clauses = (set(part.split()) for part in text.split(";"))
+        return {literal.lstrip("!") for clause in clauses if not any("!" + t in clause for t in clause)
+                for literal in clause}
+
+    acceptance = plan.get("lean_acceptance", {})
+    texts = {key.split("/")[-1]: text for key, text in goals.items()}
+    texts.update(acceptance.get("gates", {}))
+    claims = {key: linked_names(text) for key, text in texts.items() if isinstance(text, str)}
+    used = {atom for text in texts.values() for atom in names(text)}
+    producers = {key: names(text) for key, text in acceptance.get("evidence", {}).items()}
+    bindings = atom_bindings(plan)
+    errors = []
+    for atom in sorted(used):
+        if not any(atom in claims.get(criterion, ()) for _, _, criterion, _ in bindings.get(atom, [])):
+            errors.append(f"Lean atom {atom} needs a criterion using it and a linked execution target")
+    for owner, atoms in producers.items():
+        for atom in sorted(atoms):
+            if not any(f"{nid}/{ev}" == owner and atom in claims.get(criterion, ())
+                       for nid, ev, criterion, _ in bindings.get(atom, [])):
+                errors.append(f"{owner}: Lean atom {atom} needs a binding on this evidence producer")
+    return errors
 
 
 def binding_errors(spec):

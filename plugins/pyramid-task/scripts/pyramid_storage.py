@@ -348,7 +348,9 @@ def load_project(project: str | Path, check: bool = True, *,
     state = load_json(paths["state"])
     if check:
         errors = (
-            validate_plan(plan)
+            # Keep previously admitted projects readable for repair. Dispatch
+            # and submission still enforce the current specification lint.
+            validate_plan(plan, stored=True)
             + validate_state(plan, state)
             + assurance_validation_errors(paths, plan)
             + handoff_validation_errors(paths, plan, state)
