@@ -33,9 +33,13 @@ def _live(plan, state):
             yield rid, row
 
 
-def _file_inputs(root, record):
+def has_mandatory(plan, state):
+    return bool(state.get("rules")) and any(row["authority"] == "mandatory" for _, row in _live(plan, state))
+
+
+def _file_inputs(root, record, candidate=()):
     """Bound both directory traversal and content hashing. Never follow redirects."""
-    scope = record["scope"]["paths"]
+    scope = [*record["scope"]["paths"], *candidate]
     explicit = record.get("probe", {}).get("inputs", [])
     todo, seen, hashes = [], set(), {}
     size = 0
@@ -81,9 +85,9 @@ def _file_inputs(root, record):
     return digest(hashes)
 
 
-def _snapshot(root, record):
+def _snapshot(root, record, candidate=()):
     try:
-        return _file_inputs(root, record)
+        return _file_inputs(root, record, candidate)
     except (OSError, ValueError, RuntimeError):
         return None
 
@@ -158,6 +162,15 @@ def _source_status(project, record):
     return "same" if source["verified"] and current["revision"] == source["revision"] else "changed"
 
 
+def _candidate_paths(node, item):
+    """A component selector has no paths of its own. Bind waivers to the task's inputs."""
+    paths = [*node["agent"]["required_context"], *node["agent"]["allowed_write_scope"],
+             *(item.get("last_result") or {}).get("changed_files", [])]
+    for evidence in node["required_evidence"]:
+        paths.extend(evidence.get("verification", {}).get("inputs", []))
+    return sorted({name for name in paths if isinstance(name, str) and name.strip()})
+
+
 def applicable_rules(project, plan, state, node_id):
     """Return (id, record, candidate SHA-256, match reasons) for one direct task."""
     project = Path(project).resolve()
@@ -178,11 +191,17 @@ def applicable_rules(project, plan, state, node_id):
             matches.add("observed-change")
         if not matches:
             continue
+        # Keep the comparison against the original watch independent from
+        # the wider per-task binding. Otherwise an unrelated documentation
+        # claim could acquire a component rule just by editing its own files.
+        if record.get("allow_exception") and any(reason.startswith(
+                ("whole-", "component:", "requirement:", "asset:")) for reason in matches):
+            snapshot = _snapshot(project, record, _candidate_paths(node, item))
         if snapshot is None:
             matches.add("inputs-unavailable")
         # A report cannot hide an earlier ruling or replay its authorization
         # against a byte-for-byte copy at a different project root.
-        fingerprint = digest([native(project / ".pyramid"), plan["plan_id"], state["created_at"],
+        fingerprint = digest([native(project), native(project / ".pyramid"), plan["plan_id"], state["created_at"],
                               state.get("lifecycle", {}).get("restored_from"), node, rid, record,
                               snapshot, item.get("last_result"), item.get("last_reopen")])
         obligations.append((rid, record, fingerprint, sorted(matches)))
@@ -232,9 +251,50 @@ def decision(project, plan, state, nid, rid, record, fingerprint, reasons):
         return dict(result, reason="Review the changed or missing policy source before acceptance.")
     if "inputs-unavailable" in reasons:
         return dict(result, reason="Check inaccessible, redirected or oversized inputs and narrow the approved scope.")
-    if not record.get("probe"):
-        return dict(result, reason="Review an executable probe in replan before accepting this obligation.")
-    return dict(result, reason=f"Check the approved probe for {rid} on {nid}.")
+    if record.get("probe"):
+        from pyramid_probe import rule_evidence
+        result.update(rule_evidence(project, plan, state, {**record, "id": rid}, nid, fingerprint))
+        if result["status"] == "passed":
+            return result
+        result["reason"] += f" Review probe --node {nid} --rule {rid}."
+    else:
+        result["reason"] = "Review an executable probe in replan before accepting this obligation."
+    if record.get("allow_exception"):
+        from pyramid_rule_exceptions import applicable
+        grant = applicable(project, plan, state, record, nid, fingerprint)
+        if grant:
+            return dict(result, status="exception", proof_id=None, exception_id=grant["id"],
+                        reason=grant["reason"], expires_at=grant["expires_at"])
+    return result
+
+
+def decisions(project, plan, state, selected):
+    if not state.get("rules"):
+        return []
+    return [decision(project, plan, state, nid, *args)
+            for nid in sorted(selected) for args in applicable_rules(project, plan, state, nid)]
+
+
+def decision_blockers(plan, state, selected, rows, *, historical):
+    required = {}
+    for row in rows:
+        if row["status"] == "advisory":
+            continue
+        if row["status"] not in ("passed", "exception"):
+            yield f"{row['node']} {row['id']} r{row['revision']} ({row['status']}): {row['reason']}"
+        else:
+            required.setdefault(row["node"], []).append(row)
+    if historical and required:
+        for nid in sorted(selected):
+            item = state["nodes"][nid]
+            if item["verification"] != "passed":
+                continue
+            reviewed = item.get("rule_decisions", [])
+            for task in targets(plan, nid):
+                for row in required.get(task, []):
+                    if row not in reviewed:
+                        yield (f"{nid} (proof_gap): audit again against {task} {row['id']} "
+                               f"r{row['revision']} with the current evidence.")
 
 
 def inspection(project, plan, state, report, node_id, *, full=False):
@@ -243,13 +303,14 @@ def inspection(project, plan, state, report, node_id, *, full=False):
     old = []
     for nid in targets(plan, node_id):
         item = state["nodes"][nid]
-        old.extend(item.get("rule_decisions", []))
+        old.extend(row for row in item.get("rule_decisions", []) if row["node"] == nid)
         for rid, record, fingerprint, reasons in applicable_rules(project, plan, state, nid):
             active.add(rid)
             outcome = decision(project, plan, state, nid, rid, record, fingerprint, reasons)
             rows.append({**outcome, "matches": reasons})
-    blockers = [f"{row['node']} {row['id']} ({row['status']}): {row['reason']}" for row in rows
-                if row["status"] not in ("advisory", "passed", "exception")]
+    blockers = list(decision_blockers(plan, state, targets(plan, node_id),
+                              [{k: v for k, v in row.items() if k != "matches"} for row in rows],
+                              historical=True))
     limit = len(rows) if full else MAX_RULES
     history_limit = len(old) if full else MAX_RULES
     visible = {row["id"] for row in rows[:limit]}
@@ -265,3 +326,43 @@ def inspection(project, plan, state, report, node_id, *, full=False):
                        (blockers[0] if blockers else "Continue with normal verification."),
     }
     return report
+
+
+def _carry(root, rid, record):
+    # Attribution and approval references are local. Only the obligation,
+    # statement and provenance needed for the worker's decision travel.
+    return {"id": rid, **{key: record[key] for key in (
+        "revision", "authority", "scope", "statement", "obligation", "counterexamples", "conflicts_with")},
+        "source_status": _source_status(root, record),
+        "source": {key: record["source"][key] for key in ("kind", "location", "revision")}}
+
+
+def planning_rules(paths):
+    """No target exists yet. Carry durable candidates with explicit scope selectors."""
+    if not paths["plan"].exists():
+        return []
+    from pyramid_storage import load_project
+    _, plan, state = load_project(paths["root"], recover=False)
+    return [_carry(paths["root"], rid, record) for rid, record in _live(plan, state)
+            if record["scope"]["level"] != "intent"]
+
+
+def stage_rules(root, plan, state, node_id, operation):
+    """Select relevant obligations. No history lookup, model call or remote read."""
+    if not state.get("rules"):
+        return []
+    if operation == "replan":
+        return [_carry(root, rid, record) for rid, record in _live(plan, state)]
+    matches = {}
+    for nid in targets(plan, node_id):
+        for rid, record, fingerprint, reasons in applicable_rules(root, plan, state, nid):
+            if rid not in matches:
+                matches[rid] = _carry(root, rid, record)
+            row = matches[rid]
+            if operation == "audit" and record["authority"] == "mandatory":
+                current = decision(root, plan, state, nid, rid, record, fingerprint, reasons)
+                row.setdefault("evidence", []).append({
+                    key: current[key] for key in ("node", "fingerprint", "status", "proof_id", "exception_id")
+                    if key in current
+                })
+    return list(matches.values())

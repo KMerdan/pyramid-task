@@ -89,7 +89,10 @@ def dispatch_errors(paths, plan, state, node):
     from pyramid_graph import AUDIT_BLOCKING, START_BLOCKING, edges_from
     from pyramid_proof_io import _proof_errors
 
-    if not has_probes(plan):
+    from pyramid_rule_scope import has_mandatory
+
+    probes = has_probes(plan)
+    if not probes and not has_mandatory(plan, state):
         return []
     kinds = AUDIT_BLOCKING if node["kind"] == "audit" else START_BLOCKING
     pending = {edge["to"] for edge in edges_from(plan, node["id"], kinds)}
@@ -100,7 +103,12 @@ def dispatch_errors(paths, plan, state, node):
         pending.update(upstream(plan, state, nid).keys() - required)
     blockers = [f"{nid} is no longer verified" for nid in sorted(required)
                 if state["nodes"][nid]["verification"] != "passed"]
-    return blockers or _proof_errors(paths, plan, state, required)
+    if blockers:
+        return blockers
+    if probes:
+        return _proof_errors(paths, plan, state, required, _historical=True)
+    from pyramid_rule_gate import errors as rule_errors
+    return rule_errors(paths["root"], plan, state, required, historical=True)
 
 
 def require_current_dependencies(paths, plan, state, node):

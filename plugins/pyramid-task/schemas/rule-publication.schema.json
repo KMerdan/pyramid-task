@@ -12,7 +12,7 @@
     "plan_id": {"type": "string", "minLength": 1},
     "rules": {"$ref": "#/$defs/sha"},
     "head": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha"}]},
-    "event_type": {"enum": ["plan.created", "plan.replanned", "plan.restored"]},
+    "event_type": {"enum": ["plan.created", "plan.replanned", "plan.restored", "rule.exception-granted", "rule.exception-revoked"]},
     "event_id": {"type": "string", "pattern": "^EVENT-[0-9]+T[0-9]+Z-[A-F0-9]{8}$"},
     "archive": {"type": "string", "minLength": 1},
     "before": {

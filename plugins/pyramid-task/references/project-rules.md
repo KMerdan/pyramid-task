@@ -2,7 +2,7 @@
 
 Use when a decision must still bind later work, or when a preview returns `rules`. A project without rules needs nothing: propose none and ask nothing extra.
 
-This version records rules and their authority. Audits, closure and task packets neither read nor enforce them yet, so a recorded rule is no evidence of compliance.
+Use existing planning, assessment and review steps to look for durable decisions in authorized sources. Link the source, decide the scope and identify a concrete counterexample. A recorded rule alone provides no evidence of compliance.
 
 ## Read
 
@@ -40,7 +40,9 @@ Add `rule_proposals` to a candidate plan during a planning call you are already 
 - `conflicts_with` names rules that disagree. Both stay in force until the owner retires or revises one.
 - Any other field, such as an approval or exception, rejects the whole plan.
 
-Routed planning models do not see current rules. When one has to change, put the relevant `inspect --rules` entries in the planning request.
+Read `project_rules` in routed contexts. Initial planning receives durable candidates with their scope selectors. Apply them where the plan overlaps. Work, Advise and Check receive applicable rules for the target and its prerequisites. Check includes automatic review. Follow a compliant plan first. Escalate an unresolved conflict with both sources and a concrete proposal. Omit unchanged rules from `rule_proposals`. Never dispatch a worker just to copy a decision.
+
+`rules_withheld` in a restricted draft means the recipient lacks obligations. Keep the work advisory. Use an authorized full context before submission. If required context overflows, inspect the minimum byte count and increase the budget within disclosure limits or narrow the task.
 
 ## What applies without the owner
 
@@ -98,3 +100,47 @@ The runtime checks that quoted words exist and that an approval matches its prev
 Run `inspect --project ROOT --rules NODE --json` to see current obligations of that node and its prerequisites. Read `matches`, the source, the evidence status and the next action. Keep historical outcomes separate. Use `--full` if a count shows omitted entries. An unreported change list gives no assurance that the source was untouched.
 
 Use exact workstream names, requirement IDs, node IDs or affected asset IDs for `scope.components`. Use narrow project-relative paths for `scope.paths`. The runtime checks planned outputs, relevant context, declared changes and watched file differences during execution. A matching selector is sufficient. A scope with no selectors covers the whole project or current intent. Keep local choices at intent scope.
+
+## Verify the mandatory revision
+
+Read `inspect --rules NODE` at resume, before audit and before closure. Each mandatory rule needs an approved executable `probe` or a current, permitted exception. Treat a missing probe as a proof gap. An already recorded obligation stays binding when the next plan omits its proposal.
+
+Use `probe-spec.schema.json` for a Python unittest probe with named targets, exact project-relative inputs and SHA-256 pins in `protected` for every test module. Pin fixtures that determine the result too. Submit the probe as part of the mandatory proposal and review its exact inputs and execution authorization with the owner. The rule's approval alone never runs code. Keep execution on the canonical coordinator checkout after integrating worker changes.
+
+```bash
+python3 ../../scripts/pyramid.py probe --project ROOT --node NODE --rule RULE-ID --json
+python3 ../../scripts/pyramid.py probe --project ROOT --node NODE --rule RULE-ID --approve SHA256 --json
+```
+
+Read the preview and use `approval_sha256` only for an authorized execution. Run trusted inputs in an appropriate environment. The disposable input copy provides no security sandbox. Verify that the test actually distinguishes the failure from success. A scope match and successful command alone cannot establish that judgment.
+
+Refresh `proof_gap` after checking missing, skipped, changed or mismatched inputs. Investigate `interrupted` before retrying. Report `implementation_defect` as a failed assertion. Repair through the normal workflow and collect fresh evidence. Review `exception` separately from `passed`. Read the guard and current probe ID again after any change. A replacement proof requires a fresh review of each affected verdict before closure.
+
+## Request a limited exception
+
+First try to satisfy the obligation. If a material conflict remains, inspect the
+affected node and ask the approving owner of the mandatory revision. A rule
+must already permit exceptions through an owner-approved `allow_exception: true`.
+Keep independent work moving. A refused request changes no task.
+
+```bash
+python3 ../../scripts/pyramid.py rule-exception --project ROOT --node NODE \
+  --rule RULE-ID --revision 1 --actor coordinator --reason 'One isolated rehearsal' \
+  --until 2030-01-01T00:00:00Z --preview --json
+```
+
+Show the exact scope, obligation, candidate and exclusive UTC expiry to the
+owner. Only on their explicit decision repeat the request, replacing
+`--preview` with `--apply --expected-preview HASH --approved-by OWNER
+--approval-reference DECISION-ID`. Use the returned `preview_sha256` and a
+separate, opaque decision reference. A worker, model, report or monitor cannot
+authorize the change. The host attests the owner's identity. The CLI checks
+the attestation against the stored owner and cannot authenticate a speaker.
+
+Keep the grant ID from `event.after.id`. To withdraw it use `--revoke ID` in
+place of `--until TIME` and repeat preview and approval. The decision covers
+only this project, intent, node, rule revision and candidate. A component,
+requirement, asset or whole-project match binds the grant to the task's declared
+inputs, write scope and reported changes even without rule path selectors.
+Reassess on any change or restore. Describe an exception as a waiver and keep the original
+rule, evidence and decision history intact.

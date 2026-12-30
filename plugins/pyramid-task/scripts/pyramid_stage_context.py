@@ -203,6 +203,11 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
     role, operation, nid = binding["role"], binding["operation"], binding["node"]
     required = {"role": role, "operation": operation, "node": nid, "plan_id": plan["plan_id"],
                 "revision": plan["revision"], "guard": binding["guard"]}
+    if "rules" in state:
+        from pyramid_rule_scope import stage_rules
+        rules = stage_rules(paths["root"], plan, state, nid, operation)
+        if rules:
+            required["project_rules"] = rules
     if operation in ("expand", "replan") and plan["model_policy"].get("strategy"):
         required["strategy"] = plan["model_policy"]["strategy"]
     if operation in ("expand", "replan") and plan["model_policy"].get("lean"):

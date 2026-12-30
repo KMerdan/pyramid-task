@@ -541,6 +541,11 @@ def close_project(
                 plan, state, baseline, assurance, actor, completed_at, dossier_id
             )
             report["change_dossier"] = str(dossier_json.relative_to(paths["root"]))
+        if state.get("rules"):
+            from pyramid_rule_gate import check as check_rules
+            decisions = check_rules(paths["root"], plan, state)
+            if decisions:
+                report["rule_decisions"] = decisions
         lifecycle = lifecycle_state(state)
         before = copy.deepcopy(lifecycle)
         lifecycle.update(

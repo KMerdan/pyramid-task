@@ -27,12 +27,7 @@ class PolicyPublicationTests(fixtures.RuleFixture):
         (self.metadata / "state.json").write_text(json.dumps(state))
         self.assertIn("Enrolled project rules", self.cli("inspect", "--rules", expected=2)["error"])
 
-    def test_publication_faults_before_and_after_head(self):
-        self.create_legacy()
-        self.document()
-        source = self.plan_with("initial.json", self.proposal())
-        digest = self.replan(source)["rules"]["rules_sha256"]
-        before = self.canonical()
+    def interrupt(self, target, *args):
         # Stop real CLI subprocesses at each file publication boundary.
         launch = """
 import os, runpy, sys
@@ -48,19 +43,61 @@ sys.argv = sys.argv[2:]
 sys.path.insert(0, str(Path(script).parent))
 runpy.run_path(script, run_name="__main__")
 """
+        command = [sys.executable, "-B", "-c", launch, target, str(fixtures.RUNTIME), *map(str, args),
+                   "--project", str(self.project), "--json"]
+        run = subprocess.run(command, cwd=self.project, env=self.env, capture_output=True, timeout=40)
+        self.assertEqual(78, run.returncode, (run.stdout, run.stderr))
+        marker = self.metadata / "rule-publication.pending.json"
+        interrupted = marker.read_bytes()
+        self.assertIn("Interrupted project rule", self.cli("inspect", "--rules", expected=2)["error"])
+        self.assertEqual(interrupted, marker.read_bytes())
+        self.assertTrue(self.cli("validate")["valid"])
+        self.assertFalse(marker.exists())
+
+    def test_reset_and_restore_recover_the_prior_archived_generation(self):
+        def committed():
+            # Archive refresh regenerates the disposable history index.
+            files = self.canonical()
+            files.pop("history/index.json", None)
+            return files
+
+        self.create_legacy()
+        self.document()
+        self.approve_replan(self.plan_with("initial.json", self.proposal()))
+        archive = self.cli("archive", "--actor", "owner", "--reason", "Switch")["archive_id"]
+        new_text = "Require separate executor identity."
+        self.document(path="design/new.md", text=new_text)
+        rule = self.proposal(action="revise", base_revision=1, statement=new_text,
+                             source={"kind": "document", "location": "design/new.md", "quote": new_text})
+        source = self.plan_with("next.json", rule, plan_id="PLAN-SECOND")
+        command = ("new-intent", "--actor", "planner", "--reason", "Switch", "--plan", source)
+        preview = self.cli(*command, "--preview")
+        switch = (*command, "--apply", "--approved-new-intent-sha256", preview["new_intent_sha256"],
+                  *self.approval(preview["rules"]["rules_sha256"]))
+        before = committed()
+        self.interrupt("state.json", *switch)
+        self.assertEqual(before, committed())
+        self.assertEqual(1, self.by_id()[fixtures.RUNNER_RULE]["revision"])
+        self.cli(*switch)
+        self.cli("archive", "--actor", "owner", "--reason", "Restore")
+        restore = ("restore", "--archive", archive, "--actor", "owner", "--reason", "Revisit")
+        before = committed()
+        self.interrupt("state.json", *restore)
+        self.assertEqual(before, committed())
+        self.assertEqual(2, self.by_id()[fixtures.RUNNER_RULE]["revision"])
+        self.cli(*restore)
+        self.assertEqual(2, self.by_id()[fixtures.RUNNER_RULE]["revision"])
+
+    def test_publication_faults_before_and_after_head(self):
+        self.create_legacy()
+        self.document()
+        source = self.plan_with("initial.json", self.proposal())
+        digest = self.replan(source)["rules"]["rules_sha256"]
+        before = self.canonical()
         for target in ("plan.json", "project.json", "event", "state.json", "head.json"):
             with self.subTest(target=target):
-                cmd = [sys.executable, "-B", "-c", launch, target, str(fixtures.RUNTIME), "replan",
-                       "--project", str(self.project), "--actor", "fixture-planner", "--apply", "--plan",
-                       str(source), "--reason", "Publish rule", *self.approval(digest), "--json"]
-                run = subprocess.run(cmd, cwd=self.project, env=self.env, capture_output=True, timeout=40)
-                self.assertEqual(78, run.returncode, (run.stdout, run.stderr))
-                marker = self.metadata / "rule-publication.pending.json"
-                interrupted = marker.read_bytes()
-                self.assertIn("Interrupted project rule", self.cli("inspect", "--rules", expected=2)["error"])
-                self.assertEqual(interrupted, marker.read_bytes())
-                self.assertTrue(self.cli("validate")["valid"])
-                self.assertFalse(marker.exists())
+                self.interrupt(target, "replan", "--actor", "fixture-planner", "--apply", "--plan", source,
+                               "--reason", "Publish rule", *self.approval(digest))
                 if target != "head.json":
                     self.assertEqual(before, self.canonical())
         self.assertEqual([1], [rule["revision"] for rule in self.rules()["rules"]])
@@ -165,3 +202,163 @@ class RuleScopeTests(fixtures.RuleFixture):
         before = self.canonical()
         self.cli("restore", "--archive", archive, "--actor", "owner", "--reason", "return", expected=2)
         self.assertEqual(before, self.canonical())
+
+
+class ManagedCheckout(fixtures.RuleFixture):
+    def test_coordinator_rules_travel_in_the_task_packet_only(self):
+        import os
+        from unittest.mock import patch
+        if not shutil.which("git"):
+            self.skipTest("Requires Git for the sparse worktree host")
+        sys.path.insert(0, str(fixtures.PLUGIN / "hosts"))
+        sys.path.insert(0, str(fixtures.PLUGIN / "scripts"))
+        import git_worktree as host
+
+        def git(*args):
+            return subprocess.run(["git", "-C", self.project, "-c", "user.name=Fixture",
+                                   "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", *args],
+                                  check=True, env=self.env, capture_output=True, text=True, timeout=20).stdout.strip()
+
+        git("init", "--quiet")
+        (self.project / ".gitignore").write_text("/.pyramid/\n/docs/tasks/\n")
+        (self.project / "code").write_text("coordinator input")
+        git("add", ".")
+        git("commit", "--quiet", "-m", "Worker input")
+        self.create_legacy()
+        self.document()
+        node = "RESEARCH-101"
+        rule = self.proposal(scope={"level": "component", "components": [node], "paths": []})
+        self.approve_replan(self.plan_with("durable.json", rule))
+        packet = self.cli("take", "--node", node, "--actor", "worker")["packet"]
+        self.assertEqual([fixtures.RUNNER_RULE], [row["id"] for row in packet["project_rules"]])
+        base = self.box / "managed"
+        base.mkdir()
+        with patch.dict(os.environ, self.env):
+            host.create(self.project, base, "worker", node, "host", git("rev-parse", "HEAD"), inputs=["code"])
+        checkout = base / "worker"
+        self.assertTrue((checkout / "code").exists())
+        self.assertFalse((checkout / ".pyramid").exists())
+        root, self.project = self.project, checkout
+        try:
+            self.assertEqual("no-project", self.cli("inspect", "--identity")["status"])
+            self.cli("inspect", "--rules", node, expected=2)
+            self.assertFalse((checkout / ".pyramid").exists())
+        finally:
+            self.project = root
+
+        self.document(text="The new matrix applies.\n")
+        updated = dict(rule, base_revision=1, action="revise", statement="The new matrix applies.",
+                       source={"kind": "document", "location": fixtures.SOURCE, "quote": "The new matrix applies."})
+        self.approve_replan(self.plan_with("revision.json", updated))
+        result = self.artifact("old.json", self.work_result(packet, node))
+        before = self.canonical()
+        rejected = self.cli("update", "--node", node, "--actor", "worker", "--status", "implemented",
+                            "--expected-guard", packet["mutation_guard"], "--result", result, expected=2)
+        self.assertIn("Stale task guard", rejected["error"])
+        self.assertEqual(before, self.canonical())
+        self.assertEqual(2, self.by_id()[fixtures.RUNNER_RULE]["revision"])
+
+
+class RuleDependencies(fixtures.RuleFixture):
+    def test_stale_authorization_does_not_start_a_dependent_task(self):
+        import hashlib
+        self.create_legacy()
+        self.document()
+        self.env["PYRAMID_PROBE_DIR"] = str(self.box / "receipts")
+        data = self.project / "task.txt"
+        data.write_text("current")
+        test = self.project / "test_contract.py"
+        test.write_text("from pathlib import Path\nimport unittest\n"
+                        "class Check(unittest.TestCase):\n"
+                        "    def test_value(self):\n"
+                        "        self.assertEqual(Path('task.txt').read_text(), 'current')\n")
+        producer, consumer = "RESEARCH-101", "CONTRACT-102"
+        rule = self.proposal(scope={"level": "component", "components": [producer], "paths": []},
+                             probe={"adapter": "python-unittest-v1", "targets": ["test_contract.Check.test_value"],
+                                    "inputs": [test.name, data.name],
+                                    "protected": {test.name: hashlib.sha256(test.read_bytes()).hexdigest()}})
+        self.approve_replan(self.plan_with("rule.json", rule))
+        packet = self.cli("take", "--node", producer, "--actor", "worker")["packet"]
+        self.cli("update", "--node", producer, "--actor", "worker", "--status", "implemented",
+                 "--result", self.artifact("result.json", self.work_result(packet, producer)))
+        probe = ("probe", "--node", producer, "--rule", rule["id"])
+        self.cli(*probe, "--approve", self.cli(*probe)["approval_sha256"])
+        guard = self.cli("inspect", "--audit-readiness", producer)["audit_guard"]
+        self.cli("audit", "--node", producer, "--actor", "checker", "--result", "pass",
+                 "--evidence", self.artifact("check.json", self.review_result(producer)), "--expected-guard", guard)
+        before = self.canonical()
+        data.write_text("changed")
+        command = ("take", "--node", consumer, "--actor", "worker")
+        self.assertIn("proof_gap", self.cli(*command, expected=2)["error"])
+        self.assertNotIn(consumer, self.cli("inspect", "--summary")["ready"])
+        self.assertNotIn(consumer, {row["task"] for row in self.cli("inspect", "--ready")["tasks"]})
+        blocked = {row["task"]: row for row in self.cli("inspect", "--blocked")["nodes"]}
+        self.assertIn("proof_gap", blocked[consumer]["blocker"])
+        self.assertEqual(before, self.canonical())
+        data.write_text("current")
+        self.assertEqual("passed", self.cli(*command)["packet"]["project_rules"][0]["evidence"][0]["status"])
+
+    def test_replaced_metadata_directory_invalidates_an_approval_at_the_same_path(self):
+        self.create_legacy()
+        self.document()
+        source = self.plan_with("proposal.json", self.proposal())
+        digest = self.replan(source)["rules"]["rules_sha256"]
+        moved = self.box / "metadata"
+        self.metadata.rename(moved)
+        shutil.copytree(moved, self.metadata)
+        self.refuse_replan(source, "does not match", *self.approval(digest), apply=True)
+
+
+class ParallelRulePublication(fixtures.RuleFixture):
+    def test_competing_writers_publish_only_one_revision(self):
+        self.create_legacy()
+        self.document()
+        self.approve_replan(self.plan_with("initial.json", self.proposal()))
+        candidates = []
+        for index in range(2):
+            wording = f"Revised executor boundary {index}."
+            path = f"design/revision-{index}.md"
+            self.document(path=path, text=wording)
+            source = self.plan_with(f"revision-{index}.json", self.proposal(
+                action="revise", base_revision=1, statement=wording,
+                source={"kind": "document", "location": path, "quote": wording}))
+            digest = self.replan(source)["rules"]["rules_sha256"]
+            candidates.append([sys.executable, "-B", str(fixtures.RUNTIME), "replan", "--apply",
+                               "--project", str(self.project), "--actor", "coordinator", "--reason", "Race",
+                               "--plan", str(source), *self.approval(digest), "--json"])
+        before = self.canonical()
+        writers = [subprocess.Popen(command, cwd=self.project, env=self.env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for command in candidates]
+        replies = [worker.communicate(timeout=40) for worker in writers]
+        self.assertEqual([0, 2], sorted(worker.returncode for worker in writers), replies)
+        winner = next(i for i, worker in enumerate(writers) if not worker.returncode)
+        published = self.by_id()[fixtures.RUNNER_RULE]
+        self.assertEqual((2, f"Revised executor boundary {winner}."), (published["revision"], published["statement"]))
+        added = set(self.canonical()) - set(before)
+        self.assertEqual(1, len([f for f in added if f.startswith("events/")]))
+        self.assertFalse((self.metadata / "rule-publication.pending.json").exists())
+        self.assertTrue(self.cli("validate")["valid"])
+
+    def test_compact_limits_never_omit_a_mandatory_rule_silently(self):
+        self.create_legacy()
+        node = "RESEARCH-101"
+        for batch, ids in enumerate((range(40), range(40, 65))):
+            proposals = []
+            for number in ids:
+                wording = f"Keep obligation {number}."
+                proposals.append(self.proposal(
+                    id=f"RULE-{number}", statement=wording,
+                    scope={"level": "component", "components": [node], "paths": []},
+                    source={"kind": "owner", "location": f"decision-{number}", "quote": wording}))
+            self.approve_replan(self.plan_with(f"batch-{batch}.json", *proposals))
+        before = self.canonical()
+        compact = self.cli("inspect", "--rules", node)["applicability"]
+        full = self.cli("inspect", "--rules", node, "--full")["applicability"]
+        self.assertEqual((64, 1, 1), (len(compact["current"]), compact["omitted"], compact["blockers_omitted"]))
+        self.assertIn("--full", compact["next_action"])
+        self.assertEqual((65, 0), (len(full["current"]), full["omitted"]))
+        self.assertEqual(before, self.canonical())
+        packet = self.cli("take", "--node", node, "--actor", "worker")["packet"]
+        self.assertEqual(1, packet["project_rules_omitted"])
+        self.assertIn("--full", packet["project_rules_next_action"])

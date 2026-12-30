@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     _cli_queries.add_initial_commands(sub)
     _cli_task.add_initial_commands(sub)
     _cli_task.add_amend_commands(sub)
+    import pyramid_rule_exceptions
+    pyramid_rule_exceptions.add_commands(sub)
     _cli_plan.add_replan_commands(sub)
     _cli_plan.add_expand_commands(sub)
     _cli_task.add_reopen_commands(sub)
@@ -105,6 +107,9 @@ def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.command == "probe":
         import pyramid_probe
         return pyramid_probe.run(args)
+    if args.command == "rule-exception":
+        import pyramid_rule_exceptions
+        return pyramid_rule_exceptions.run(args)
     if args.command == "storage":
         import pyramid_cli_storage
         return pyramid_cli_storage.run(args)

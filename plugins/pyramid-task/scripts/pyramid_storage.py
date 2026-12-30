@@ -238,6 +238,13 @@ def head_validation_errors(
     plan: dict[str, Any],
     state: dict[str, Any],
 ) -> list[str]:
+    if paths["project"].exists():
+        enrolled = load_json(paths["project"]).get("rules_sha256")
+        if enrolled is not None and (not paths["head"].is_file() or not state.get("rules")
+                                     or canonical_sha256(state["rules"]) != enrolled):
+            return ["Enrolled project rules are missing or inconsistent. Restore the committed rules from backup."]
+        if state.get("rules") and paths["meta"].is_symlink():
+            return ["Redirected project metadata cannot establish rule authority."]
     if not paths["head"].exists():
         if state.get("context_id") is not None:
             return ["context-bound state is missing .pyramid/head.json"]
@@ -265,10 +272,6 @@ def head_validation_errors(
     if head.get("schema") != "pyramid-head-v1":
         errors.append("head.schema must be pyramid-head-v1")
         return errors
-    if paths["project"].exists():
-        enrolled = load_json(paths["project"]).get("rules_sha256")
-        if enrolled is not None and (not state.get("rules") or canonical_sha256(state["rules"]) != enrolled):
-            errors.append("Enrolled project rules are missing or inconsistent. Restore the committed rules from backup.")
     expected_context = context_identity(plan, state)
     if state.get("context_id") != canonical_context_id(plan, state):
         errors.append("state.context_id does not match canonical plan and state content")

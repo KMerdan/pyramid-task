@@ -11,6 +11,7 @@
     "profile"
   ],
   "properties": {
+    "rules_withheld": {"const": true},
     "schema": {
       "const": "pyramid-draft-context-v1"
     },

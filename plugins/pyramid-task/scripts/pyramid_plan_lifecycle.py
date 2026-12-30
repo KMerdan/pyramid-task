@@ -538,6 +538,7 @@ def restore_project(
                 lifecycle.update(completion)
             lifecycle["restored_from"] = manifest["archive_id"]
             for item in restored_state["nodes"].values():
+                item.pop("rule_exceptions", None)
                 item["owner"] = None
                 item["lease_expires_at"] = None
                 if item["execution"] in {"working", "paused"}:

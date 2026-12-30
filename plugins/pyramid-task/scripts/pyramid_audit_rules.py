@@ -11,7 +11,7 @@ from pyramid_graph import node_map
 from pyramid_probe_spec import has_probes
 from pyramid_verification import VerificationError
 from pyramid_proof_io import _audit_proof_dependencies, _normalize_proofs
-from pyramid_results import _audit_prerequisite_errors, _validate_audit_result
+from pyramid_results import RESERVED_RULE_FIELDS, _audit_prerequisite_errors, _validate_audit_result
 
 
 def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=None):
@@ -22,6 +22,11 @@ def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=N
     try:
         if "upstream_verdicts" in evidence:
             raise PyramidError("Only the runtime may record upstream verdicts")
+        if not RESERVED_RULE_FIELDS.isdisjoint(evidence):
+            raise PyramidError("Only the runtime may record project rule decisions")
+        if verdict == "pass" and state.get("rules"):
+            from pyramid_rule_gate import check as check_rules
+            check_rules(paths["root"], plan, state, nid, receipt=receipt)
         if verdict == "pass" and (has_probes(plan) or "evidence_bundle" in evidence):
             from pyramid_probe_gate import check
             check(paths["root"], plan, state, nid, evidence, actor=actor, receipt=receipt)
@@ -31,6 +36,11 @@ def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=N
             for requirement, current in probe_evidence(paths["root"], plan, state, nid).items():
                 if current["status"] == "implementation_defect":
                     raise PyramidError(f"{requirement}: implementation_defect requires repair. {current['reason']}")
+        if pending and state.get("rules"):
+            from pyramid_rule_scope import decisions, targets
+            for current in decisions(paths["root"], plan, state, targets(plan, nid)):
+                if current["status"] == "implementation_defect":
+                    raise PyramidError(f"{current['id']}: implementation_defect requires repair. {current['reason']}")
         return record, pending
     except VerificationError as exc:
         raise PyramidError(str(exc)) from exc

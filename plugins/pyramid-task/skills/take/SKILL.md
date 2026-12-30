@@ -7,7 +7,7 @@ description: Claim one ready implementation or research task in Pyramid Task V3 
 
 When material progress would be costly to reconstruct, save the unsent delta and selected temporary evidence at a natural break using `../../references/working-checkpoints.md`. Keep the lease and task guard. Skip duplicate saves.
 
-Choose `--context-profile minimal` for synthetic drafts or `task` for intermediate patches. Check `../../references/model-disclosure.md`. Preserve current constraints. Obtain the full routed work result before submitting.
+Choose `--context-profile minimal` for synthetic drafts or `task` for intermediate patches. Check `../../references/model-disclosure.md`. Preserve current constraints. Treat `rules_withheld` as incomplete. Check scoped obligations in the full packet before changing work. Obtain the full routed work result before submitting.
 
 For tests touching user state, verify isolation for the launcher and children before running. Use `../../references/review-efficiency.md` for data scope and recovery after interruption.
 

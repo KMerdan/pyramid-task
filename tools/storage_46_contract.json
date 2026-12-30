@@ -20,6 +20,7 @@
     "amend": "preview|amend",
     "replan": "preview|topology",
     "expand": "preview|topology",
+    "rule-exception": "preview|owner-decision",
     "reopen": "rework",
     "close": "report",
     "archive": "snapshot",

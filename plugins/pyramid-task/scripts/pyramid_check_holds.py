@@ -292,8 +292,11 @@ class Check:
             self.hold.unlink(missing_ok=True)
 
 
-def audit_binding(plan, state, nid, baseline, assurance, frontier):
+def audit_binding(plan, state, nid, baseline, assurance, frontier, *, project=None):
     guard = audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)
+    if project is not None and state.get("rules"):
+        from pyramid_rule_gate import guard as bind_rules
+        guard = bind_rules(project, plan, state, nid, guard)
     return run_binding(plan, "audit", node_map(plan)[nid], guard, state=state)
 
 
@@ -331,7 +334,7 @@ def pending_holds(paths, plan, state, pending):
     frontier, older, ledger = implementation_frontier(paths), older_stops(paths), Ledger(paths, plan, state)
     result = []
     for nid in sorted(pending):
-        binding = audit_binding(plan, state, nid, baseline, assurance, frontier)
+        binding = audit_binding(plan, state, nid, baseline, assurance, frontier, project=paths["root"])
         stop = locate(paths, binding, frontier=frontier, older=older, ledger=ledger).stop()
         if stop:
             result.append({"node": nid, "categories": stop.categories, "hold_sha256": stop.token})

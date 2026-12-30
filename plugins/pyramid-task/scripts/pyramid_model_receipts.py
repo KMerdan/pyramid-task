@@ -152,7 +152,7 @@ def current_worker_notes(paths, plan, nid, guard, state, *, proven=None):
 
 
 def record_run(paths, binding, output, observation, *, stage_context_sha256=None, notes=None, recovery=None, lean=None,
-               retry_approval=None, audited=None):
+               retry_approval=None, audited=None, project_rules=None):
     check_observation(binding, observation)
     if binding["operation"] == "plan":
         # The caller holds the project lock. Keep retries on the original choices
@@ -167,6 +167,8 @@ def record_run(paths, binding, output, observation, *, stage_context_sha256=None
               "output_sha256": digest, "observation": observation}
     if retry_approval is not None:
         record["retry_approval"] = retry_approval
+    if project_rules:
+        record["project_rules_sha256"] = canonical_sha256(project_rules)
     if stage_context_sha256 is not None:
         record["stage_context_sha256"] = stage_context_sha256
     if lean is not None:
@@ -231,6 +233,11 @@ def verified_run(paths, plan, operation, output, node=None, guard=None):
     if not receipt_path(paths, binding, digest).is_file():
         raise PyramidError(f"Missing verified {binding['role']} output. Run models run --operation {operation} with the current packet.")
     record = load_receipt(paths, binding, digest)
+    if operation == "plan" and paths["plan"].exists():
+        from pyramid_rule_scope import planning_rules
+        current = planning_rules(paths)
+        if record.get("project_rules_sha256") != (canonical_sha256(current) if current else None):
+            raise PyramidError("The planner reviewed different project rules. Request a new plan.")
     if operation in ("plan", "replan", "expand") and plan["model_policy"].get("lean"):
         report = record.get("lean")
         if not isinstance(report, dict) or not report.get("checks") or not report.get("contracts"):

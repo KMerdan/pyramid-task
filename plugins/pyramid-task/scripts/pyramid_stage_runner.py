@@ -236,8 +236,8 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 return {"status": "superseded"}
             _, baseline, assurance = load_assurance_bundle(paths, plan)
             frontier = implementation_frontier(paths)
-            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan,
-                           state=state, frontier=frontier)
+            current = audit_binding(plan, state, nid, baseline, assurance, frontier, project=paths["root"])
+            check = locate(paths, current, plan=plan, state=state, frontier=frontier)
             stop = check.stop()
 
             refused = {}

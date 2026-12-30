@@ -10,6 +10,7 @@
     "observation"
   ],
   "properties": {
+    "project_rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "retry_approval": {
       "type": "object", "additionalProperties": false, "required": ["hold_sha256", "reference_sha256"],
       "properties": {

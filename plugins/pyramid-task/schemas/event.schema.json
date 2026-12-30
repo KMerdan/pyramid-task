@@ -82,6 +82,11 @@
                 "rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}}
           }
         },
+        "rule_decisions": {"type": "array", "minItems": 1, "items": {"$ref": "rule-view.schema.json#/$defs/decision"}},
+        "rule_exception": {
+          "$ref": "rule-exception.schema.json#/$defs/decision",
+          "required": ["action", "approval_reference", "preview_sha256"]
+        },
         "for_recovery": {
           "type": "boolean",
           "description": "For task.resumed, explicit recovery ownership was requested. It does not clear health, blockers, or verification. Absent in older events."

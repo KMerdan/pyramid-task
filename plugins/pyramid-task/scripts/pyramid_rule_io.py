@@ -6,6 +6,8 @@ import stat
 import subprocess
 
 from pyramid_errors import PyramidError
+from pyramid_files import load_json
+from pyramid_identity import named
 from pyramid_local import native
 from pyramid_rules import documents_needed, preview, records, settle, view
 from pyramid_state import context_identity
@@ -47,14 +49,28 @@ def _requested(root, plan):
     return _documents(root, documents_needed(plan.get("rule_proposals", [])), commits=True)
 
 
+def _approval_project(root):
+    """Use the same project key as inspect --identity, independent of the per-user inventory."""
+    meta = root / ".pyramid"
+    if meta.is_symlink():
+        raise PyramidError("A redirected project cannot authorize a rule")
+    if not (meta / "project.json").is_file():
+        # First intent. Taking the lock creates the metadata directory.
+        return native(root)
+    ledger = meta / "history/head.json"
+    entries = load_json(ledger)["entries"] if ledger.is_file() else []
+    origin = entries[0]["sha256"] if entries else None
+    return named("project", [native(root), native(meta), origin])["id"]
+
+
 def preview_rules(root, plan, container):
-    return preview(plan, container, _requested(root, plan), project=native(root)) if plan.get("rule_proposals") else None
+    return preview(plan, container, _requested(root, plan), project=_approval_project(root)) if plan.get("rule_proposals") else None
 
 
 def settle_rules(root, plan, container, *, actor, at, approval=None):
     """Return the next records and what was recorded, or refuse before any write."""
     return settle(plan, container, _requested(root, plan), actor=actor, at=at, approval=approval,
-                  project=native(root) if plan.get("rule_proposals") else None)
+                  project=_approval_project(root) if plan.get("rule_proposals") else None)
 
 
 def inspect_rules(project, full=False, node_id=None):

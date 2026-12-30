@@ -13,12 +13,12 @@ from pyramid_history import HistoryError
 from pyramid_history import history_health
 from pyramid_history import query_history
 from pyramid_parallel import DEFAULT_MAX_AGENTS, build_parallel_frontier
-from pyramid_projection import task_packet
 from pyramid_projection import task_summary
 from pyramid_results import _audit_prerequisite_errors
 from pyramid_state import _covered_assurance_tasks
 from pyramid_model_policy import route as model_route
 from pyramid_state import audit_mutation_guard
+import pyramid_rule_gate
 from pyramid_state import completion_errors
 from pyramid_state import context_identity
 from pyramid_state import lifecycle_state
@@ -240,13 +240,43 @@ def inspect_project(
             result["baseline"] = copy.deepcopy(baseline)
             result["assurance"] = copy.deepcopy(assurance)
         return result
+    from pyramid_probe_spec import has_probes
+    from pyramid_rule_scope import has_mandatory
+    recheck = has_probes(plan) or has_mandatory(plan, state)
+    holds = {}
+
+    def live_availability(node):
+        # The compiled graph is a snapshot. A changed input, withdrawn probe
+        # or expired waiver can block a dependency without a new graph version.
+        value = availability(plan, state, node)
+        if recheck and value in {"ready", "needs-rework"}:
+            from pyramid_probe_gate import dispatch_errors
+            key = node["id"]
+            if key not in holds:
+                holds[key] = dispatch_errors(paths, plan, state, node)
+            if holds[key]:
+                return "blocked"
+        return value
+
+    def brief(node):
+        key = node["id"]
+        row = task_summary(plan, state, key, baseline, assurance, frontier)
+        if recheck:
+            row["availability"] = live_availability(node)
+            if holds.get(key):
+                row["blocker"] = " ".join(holds[key])
+        if state.get("rules"):
+            guards = row["mutation_guards"]
+            guards["audit"] = pyramid_rule_gate.guard(paths["root"], plan, state, key, guards["audit"])
+        return row
+
     def parallel_batch():
         if max_agents < 1:
             raise PyramidError("max-agents must be positive")
         candidates = [
             node["id"]
             for node in plan["nodes"]
-            if availability(plan, state, node) in {"ready", "needs-rework"}
+            if live_availability(node) in {"ready", "needs-rework"}
         ]
         task_guards = {
             task: task_mutation_guard(plan, state, task, baseline, assurance)
@@ -309,6 +339,8 @@ def inspect_project(
                 )
             ),
         }
+        result["audit_guard"] = pyramid_rule_gate.guard(paths["root"], plan, state, audit_readiness,
+                                                        result["audit_guard"])
         if "model_policy" in plan:
             result["model_route"] = model_route(plan["model_policy"], "audit", node)
         if readiness_summary:
@@ -325,12 +357,17 @@ def inspect_project(
                     "harness": harness_for(audit_readiness)}
         return result
     if nid:
-        return task_packet(plan, state, nid, baseline, assurance, frontier)
+        packet = pyramid_rule_gate.packet(paths["root"], plan, state, nid, baseline, assurance, frontier)
+        if recheck:
+            packet["availability"] = live_availability(node_map(plan)[nid])
+            if holds.get(nid):
+                packet["blocker"] = " ".join(holds[nid])
+        return packet
     if ready:
         tasks = [
-            task_summary(plan, state, node["id"], baseline, assurance, frontier)
+            brief(node)
             for node in plan["nodes"]
-            if availability(plan, state, node) in {"ready", "needs-rework"}
+            if live_availability(node) in {"ready", "needs-rework"}
         ]
         tasks.sort(key=lambda item: (item["wave"], item["level"], item["task"]))
         return {
@@ -342,7 +379,7 @@ def inspect_project(
         }
     if paused:
         nodes = [
-            task_summary(plan, state, node["id"], baseline, assurance, frontier)
+            brief(node)
             for node in plan["nodes"]
             if state["nodes"][node["id"]].get("execution") == "paused"
         ]
@@ -355,9 +392,9 @@ def inspect_project(
         }
     if blocked:
         nodes = [
-            task_summary(plan, state, node["id"], baseline, assurance, frontier)
+            brief(node)
             for node in plan["nodes"]
-            if availability(plan, state, node) in {"blocked", "locked"}
+            if live_availability(node) in {"blocked", "locked"}
         ]
         return {
             "schema": "pyramid-query-v1",
@@ -368,7 +405,7 @@ def inspect_project(
         }
     if pending_audits:
         nodes = [
-            task_summary(plan, state, node["id"], baseline, assurance, frontier)
+            brief(node)
             for node in plan["nodes"]
             if node["kind"] == "audit"
             and state["nodes"][node["id"]]["verification"] != "passed"
@@ -410,6 +447,13 @@ def inspect_project(
     closure_blockers = completion_errors(plan, state, baseline, assurance, frontier) if active else []
     if active and not closure_blockers:
         closure_blockers = ports.proof_errors(paths, plan, state, _scan=scan)
+    if active and recheck:
+        from collections import Counter
+        nodes = node_map(plan)
+        for item in snapshot["nodes"]:
+            item["availability"] = live_availability(nodes[item["id"]])
+        snapshot["summary"]["availability"] = dict(Counter(item["availability"] for item in snapshot["nodes"]))
+        snapshot["summary"]["closure_ready"] = not closure_blockers
     overview = {
         "schema": "pyramid-summary-v1",
         "plan_id": plan["plan_id"],
