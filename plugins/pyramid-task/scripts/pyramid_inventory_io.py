@@ -13,22 +13,27 @@ import pyramid_identity_io as source
 import pyramid_inventory as inventory
 from pyramid_errors import PyramidError
 from pyramid_files import _file_sha256, fcntl, load_json, project_paths
-from pyramid_local import durable, fingerprint, native, read_local
+from pyramid_local import durable, fingerprint, read_local
 from pyramid_storage import event_chain_validation_errors
 
 WARNING = "Pyramid: inventory coverage degraded. The project commit succeeded."
 
 
-def directory(root):
+def directory(root=None, *, create=True):
     override = os.environ.get("PYRAMID_INVENTORY_DIR")
     state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
     folder = Path(override or Path(state) / "pyramid-task/inventory-v1").expanduser()
-    if not folder.is_absolute() or folder.is_symlink() or folder.is_relative_to(root):
+    if not folder.is_absolute() or folder.is_symlink() or (root and folder.is_relative_to(root)):
         raise PyramidError("Require an absolute private inventory directory")
     folder = folder.resolve()
-    if folder.is_relative_to(root) or ".pyramid" in folder.parts:
+    if (root and folder.is_relative_to(root)) or ".pyramid" in folder.parts:
         raise PyramidError("Keep the inventory outside the project")
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return private_folder(folder)
+
+
+def private_folder(folder):
     info = folder.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
             or stat.S_IMODE(info.st_mode) != 0o700):
@@ -64,14 +69,20 @@ def locked_source(root):
         os.close(fd)
 
 
-def previous(path):
+def checked_file(path):
     try:
         info = path.lstat()
     except FileNotFoundError:
-        return None, False
+        return False
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 8 << 20
             or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
         raise PyramidError("Unsafe inventory file")
+    return True
+
+
+def previous(path):
+    if not checked_file(path):
+        return None, False
     try:
         value = read_local(path)
         if (value.get("schema") != inventory.SCHEMA
@@ -97,6 +108,10 @@ def continuity(prior, seen, evidence, paths, plan):
         raise PyramidError("Unconfirmed inventory continuity")
 
 
+def key(observation):
+    return fingerprint([observation["root"], observation["identities"]["project"]["metadata"]])
+
+
 def refresh(project, *, event_id=None):
     """Reconcile one named source. Return 'repaired' for damaged local coverage."""
     paths = project_paths(project)
@@ -117,7 +132,7 @@ def refresh(project, *, event_id=None):
             raise PyramidError("Unverified inventory source")
         # Native directories survive moves and intent switches. The shard key is
         # just a lookup hint. Continuity still requires the shared identity rules.
-        path = directory(root) / (fingerprint([native(root), native(meta)]) + ".json")
+        path = directory(root) / (key(seen) + ".json")
         prior, damaged = previous(path)
         plan = load_json(paths["plan"])
         if prior:
