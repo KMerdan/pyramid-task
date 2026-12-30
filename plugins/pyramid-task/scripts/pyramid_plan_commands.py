@@ -574,7 +574,7 @@ def close_project(
                 report["rule_decisions"] = decisions
         # Scanning rules and producer evidence can take time. External files
         # can change despite the metadata lock. Retain the exact measurement.
-        if "line_coverage" in report and coverage_status(paths, plan, state) != lines:
+        if coverage_status(paths, plan, state) != lines:
             raise PyramidError("Line coverage changed during close. Review and collect fresh evidence.")
         lifecycle = lifecycle_state(state)
         before = copy.deepcopy(lifecycle)
