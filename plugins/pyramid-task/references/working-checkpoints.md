@@ -43,3 +43,17 @@ python3 scripts/pyramid.py inspect --project ROOT --continuation NODE --full --j
 The local root defaults to `~/.local/state/pyramid-task/checkpoints-v1`. Use the same absolute, owner-private `PYRAMID_CHECKPOINT_DIR` outside project roots on subsequent runs. Each worktree and intent has a separate directory. Immutable objects share identical bytes within that directory. A task head is replaced after the objects are written. Older generations and unreferenced objects may remain. Keep the private directory for as long as recovery is needed. It is outside project backups, Git and model context.
 
 Only the last published snapshot, the verified files selected for retention and available project records can be recovered. A checkpoint cannot capture unsaved thoughts, unknown in-flight results or live process state. The local digest checks detect accidental drift and rely on the same trusted filesystem as the other project records.
+
+Each continuation row separates the validated formal handoff from local checkpoint
+availability in `recovery`. Read the observation time and reason for each. A paused
+actor can differ from the current holder and from resource consumers. A null count
+means resource status could not be verified. Recheck claims and drift on resume.
+
+A checkpoint slot includes the original path, plan, manifest creation time and
+native checkout, metadata and lock identities. Moving the checkout can make a
+draft unavailable while its formal handoff remains valid. Returning the same
+checkout to the same path can make it visible again. A new checkout at that path
+cannot inherit the draft. An absent head refers only to the current slot.
+Pre-upgrade path-only files stay private and are reported as unverified. Recover
+their content separately after checking provenance, then save a fresh draft
+under an active lease. Never attach a draft from a copy or assume ownership.

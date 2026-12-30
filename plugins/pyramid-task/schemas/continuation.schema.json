@@ -11,6 +11,26 @@
     "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}}
   },
   "$defs": {
+    "availability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "reason", "observed_at"],
+      "properties": {
+        "status": {"enum": ["verified", "available", "absent", "unverified", "unavailable", "unknown"]},
+        "reason": {"type": "string", "minLength": 1},
+        "observed_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "recovery": {
+      "type": "object", "additionalProperties": false,
+      "required": ["paused_by", "resource_consumers", "handoff", "checkpoint", "next_action"],
+      "properties": {
+        "paused_by": {"type": ["string", "null"]},
+        "resource_consumers": {"type": ["integer", "null"], "minimum": 0},
+        "handoff": {"$ref": "#/$defs/availability"},
+        "checkpoint": {"$ref": "#/$defs/availability"},
+        "next_action": {"enum": ["locate-source", "review-resume-guards", "inspect-task"]}
+      }
+    },
     "node": {
       "type": "object", "additionalProperties": false,
       "required": ["node", "execution", "verification", "health", "owner", "lease_expires_at", "lease_active", "handoff_id", "checkpoint_id"],
@@ -19,6 +39,7 @@
         "health": {"type": "string"}, "owner": {"type": ["string", "null"]},
         "lease_expires_at": {"type": ["string", "null"]}, "lease_active": {"type": "boolean"},
         "handoff_id": {"type": ["string", "null"]}, "checkpoint_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "recovery": {"$ref": "#/$defs/recovery"},
         "guard": {"type": "string"}, "blocker": {},
         "formal": {"type": "object", "required": ["id", "sha256", "recommended_first_action", "accepted_stale_drift"]},
         "memory": {"type": "object", "required": ["knowledge", "omitted", "note_sets"]},

@@ -24,14 +24,29 @@ def regular(path):
     return path
 
 
-def workspace(paths, plan, create=False):
+def workspace(paths, plan, create=False, *, legacy=False):
     home = Path.home() / ".local/state/pyramid-task/checkpoints-v1"
     base = Path(os.environ.get("PYRAMID_CHECKPOINT_DIR", home)).expanduser()
     require(base.is_absolute() and not base.is_symlink(), "Choose an absolute private checkpoint directory")
     base = base.resolve()
     require(not base.is_relative_to(paths["root"]), "Keep checkpoints outside the project")
     manifest = json.loads(paths["project"].read_bytes())
-    identity = canonical_sha256([str(paths["root"]), plan["plan_id"], manifest["created_at"]])
+    # A copy can have the very same manifest and path as a retired checkout.
+    # Keep the path in the key so a move does not transfer a draft either.
+    facts = [str(paths["root"]), plan["plan_id"], manifest["created_at"]]
+    if not legacy:
+        for key in ("root", "meta", "lock"):
+            try:
+                info = paths[key].lstat()
+            except FileNotFoundError:
+                if key != "lock":
+                    raise
+                facts.append(None)
+            else:
+                facts.append([info.st_dev, info.st_ino])
+                if key == "lock":
+                    facts.append(info.st_ctime_ns)
+    identity = canonical_sha256(facts)
     folder = base / identity
     for directory in (base, folder):
         if create:
@@ -143,3 +158,26 @@ def publish(folder, node, digest):
     sync_dir(folder)
     _store(folder, [digest.encode("ascii")], head=head_path(folder, node))
     sync_dir(folder)
+
+
+def availability(paths, plan, node, *, moved=False):
+    """Return availability and reason only. Never export draft text or a locator."""
+    try:
+        folder = workspace(paths, plan)
+        digest = latest(folder, node)
+        if digest:
+            record = read(folder, digest)
+            if (record["schema"] == "pyramid-checkpoint-v1" and record["node"] == node
+                    and record["workspace"] == folder.name and record["draft"]):
+                for ref in record["draft"].values():
+                    verified(folder, ref)
+                if latest(folder, node) == digest:
+                    return "available", "current-workspace"
+            return "unverified", "invalid-checkpoint"
+        if latest(workspace(paths, plan, legacy=True), node):
+            return "unverified", "legacy-path-binding"
+        if moved:
+            return "unavailable", "workspace-moved"
+        return "absent", "no-local-head"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+        return "unverified", "checkpoint-unreadable"
