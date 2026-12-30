@@ -255,7 +255,8 @@ def _observation_paths(files):
 
 
 def _observation_valid(row, fields):
-    return (not _shape(row, ("revision", "version", *fields))
+    optional = ("attributions",) if "observed" in fields else ()
+    return (not _shape(row, ("revision", "version", *fields), optional)
             and _count(row["revision"], 1) and _count(row["version"], 1))
 
 
@@ -281,6 +282,10 @@ def task_record_errors(node, item):
                     continue
                 if (not _observation_valid(row, ("started", "paths", "observed"))
                         or not _count(row["started"], 1) or row["started"] >= row["version"]):
+                    raise ValueError
+                assigned = row.get("attributions", [])
+                if (not isinstance(assigned, list) or len(assigned) > MAX_ENTRIES
+                        or len(set(assigned)) != len(assigned) or not all(map(SHA.fullmatch, assigned))):
                     raise ValueError
                 paths = row["paths"]
                 if (not isinstance(paths, list) or not 1 <= len(paths) <= MAX_ENTRIES

@@ -103,7 +103,7 @@ Use exact workstream names, requirement IDs, node IDs or affected asset IDs for 
 
 Compact views show at most 64 entries per section. Check `rules_omitted` and `conflicts_omitted` on the project view and the omitted counts under `applicability` on the task view. Repeat the same query with `--full` to include all entries.
 
-In a shared checkout the runtime compares the watched files at claim and submission. Another task can account for an edit only when its submitted result names an approved write path and the runtime observed the same before and after content during both claims. Its own obligation remains in force. Missing observations, later changes and unmatched paths keep the check on the affected task. When a rule changes scope, the runtime compares previously observed paths with the current selectors, including deleted files. Earlier aggregate digests without paths cannot establish separate responsibility.
+In a shared checkout the runtime compares the watched files at claim and submission. Another task can account for an edit only when its submitted result names an approved write path and the runtime observed the same before and after content during both claims. The writer keeps its obligation. The runtime binds attribution to the overlapping claim, rule revision, path and observed change. A later repair preserves that attribution and gives no credit for a different edit. Missing observations, later changes and unmatched paths keep the check on the affected task. When a rule changes scope, the runtime compares previously observed paths with the current selectors, including deleted files. Earlier aggregate digests without paths cannot establish separate responsibility.
 
 ## Verify the mandatory revision
 
