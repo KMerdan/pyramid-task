@@ -52,12 +52,14 @@ def redact(value, root, namespace="input"):
     return walk(value)
 
 
-def draft_context(binding, packet, profile, root, budget, *, preview=False):
+def draft_context(binding, packet, profile, root, budget, *, preview=False, rules_withheld=False):
     op = binding["operation"]
     if profile not in ("minimal", "task") or not binding.get("node") or op not in ("work", "advise", "review"):
         raise PyramidError("Draft context requires node work, advice or an optional review")
     context = {"schema": "pyramid-draft-context-v1", "profile": profile,
                "role": binding["role"], "operation": op}
+    if rules_withheld:
+        context["rules_withheld"] = True
     if profile == "task":
         context["task"] = redact(fields(packet, DRAFT_FIELDS), root, "task")
     serialized = encode_context(context)

@@ -17,6 +17,8 @@ Read `../../references/handoff-contract.md`. Load `../../references/agent-contra
 
 If the packet has `harness`, follow `../../references/development-harness.md` for collection/reuse. Re-establish candidate and fixture/process identity from the handoff, then query `inspect --harness <node>` before new checks. Do not assume a browser/server session or screenshot remains current after a pause.
 
+Recheck `project_rules` in the resumed packet against changed files and active exceptions. Follow `../../references/project-rules.md` for any new or unresolved obligation.
+
 ## Workflow
 
 1. Inspect the compact paused frontier when the task is not explicit. Reuse its graph version and context ID for the resume guard:

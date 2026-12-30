@@ -6,6 +6,34 @@
   "additionalProperties": false,
   "required": ["schema", "role", "operation", "node", "plan_id", "revision", "guard", "background"],
   "properties": {
+    "project_rules": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "revision", "authority", "scope", "source", "source_status", "statement", "obligation", "counterexamples", "conflicts_with"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^RULE-"},
+          "revision": {"type": "integer", "minimum": 1},
+          "authority": {"enum": ["established", "mandatory"]},
+          "scope": {"type": "object", "required": ["level", "components", "paths"]},
+          "source": {"type": "object", "required": ["kind", "location", "revision"]},
+          "source_status": {"enum": ["same", "changed", "missing", "unchecked"]},
+          "statement": {"type": "string", "minLength": 1},
+          "obligation": {"type": ["string", "null"]},
+          "counterexamples": {"type": "array", "items": {"type": "string"}},
+          "conflicts_with": {"type": "array", "items": {"type": "string"}},
+          "evidence": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["node", "fingerprint", "status", "proof_id"],
+            "properties": {
+              "node": {"type": "string"}, "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "status": {"enum": ["passed", "proof_gap", "implementation_defect", "interrupted", "exception"]},
+              "proof_id": {"type": ["string", "null"]}, "exception_id": {"type": "string"}
+            }
+          }}
+        }
+      }
+    },
     "strategy": {
       "type": "object",
       "additionalProperties": false,

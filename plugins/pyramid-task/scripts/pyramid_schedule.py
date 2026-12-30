@@ -8,7 +8,7 @@ from pyramid_files import history_access_error, project_paths, project_lock, rec
 from pyramid_resource_contract import require
 import pyramid_resources as local
 
-PREVIEWS = frozenset({"new-intent", "assess", "impact", "amend", "expand", "replan"})
+PREVIEWS = frozenset({"new-intent", "assess", "impact", "rule-exception", "amend", "expand", "replan"})
 SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}

@@ -23,6 +23,8 @@ For a schema-2 plan, read `../../references/development-harness.md` and use `ins
 
 For a declared `verification.probe`, follow `../../references/execution-probes.md`. Review the approved run and assertions independently. Bind each endorsement to its current proof ID.
 
+For `project_rules`, follow `../../references/project-rules.md`. Confirm the rule revision, probe targets, counterexample and evidence on the integrated candidate. Separate a failed assertion from a proof gap. Identify any owner exception and its expiry in the review.
+
 ## Workflow
 
 1. Use `inspect --status <target> --json` for readiness under `focus` and proof options under `evidence`, or `--audit-readiness <target>` for readiness alone. Use `--full` for omissions, routing or full acceptance criteria. Check each RUN against the required scope and independence. Use `audited_runs` to identify matches from the producer’s passing audit. Read blockers, refresh IDs and `audit_guard` from readiness. Determine whether the target is an implementation, internal joint gate, demonstrable-increment gate, outcome, or intent; load related nodes only when that claim requires them.

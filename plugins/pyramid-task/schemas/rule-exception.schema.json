@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/rule-exception.schema.json",
+  "title": "Owner decision on a single mandatory obligation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "context", "decision", "preview_sha256"],
+  "properties": {
+    "schema": {"const": "pyramid-rule-exception-v1"},
+    "status": {"enum": ["preview", "granted", "revoked"]},
+    "context": {"type": "object", "required": ["id", "plan_id", "plan_revision", "graph_version"]},
+    "decision": {"$ref": "#/$defs/decision"},
+    "preview_sha256": {"$ref": "#/$defs/digest"},
+    "event": {"$ref": "event.schema.json"}
+  },
+  "if": {"properties": {"status": {"const": "preview"}}},
+  "then": {"not": {"required": ["event"]}},
+  "else": {"required": ["event"]},
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "decision": {
+      "type": "object",
+      "required": ["rule", "revision", "node", "reason", "actor", "approved_by", "plan_id", "project_sha256"],
+      "properties": {
+        "rule": {"$ref": "state.schema.json#/$defs/ruleId"},
+        "revision": {"type": "integer", "minimum": 1},
+        "node": {"type": "string", "minLength": 1},
+        "plan_id": {"type": "string", "minLength": 1},
+        "project_sha256": {"$ref": "#/$defs/digest"},
+        "candidate_sha256": {"$ref": "#/$defs/digest"},
+        "actor": {"$ref": "state.schema.json#/$defs/ruleText"},
+        "approved_by": {"$ref": "state.schema.json#/$defs/ruleText"},
+        "reason": {"$ref": "state.schema.json#/$defs/ruleText"},
+        "action": {"enum": ["grant", "revoke"]},
+        "revokes": {"$ref": "#/$defs/digest"},
+        "scope": {"$ref": "state.schema.json#/$defs/ruleScope"},
+        "obligation": {"$ref": "state.schema.json#/$defs/ruleText"},
+        "expires_at": {"type": "string", "format": "date-time", "pattern": "Z$"},
+        "preview_sha256": {"$ref": "#/$defs/digest"},
+        "approval_reference": {"type": "string", "minLength": 1, "maxLength": 255},
+        "granted_at": {"type": "string", "format": "date-time"},
+        "id": {"$ref": "#/$defs/digest"}
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {"required": ["action", "expires_at", "candidate_sha256", "scope", "obligation"], "properties": {"action": {"const": "grant"}, "revokes": false, "id": false, "granted_at": false}},
+        {"required": ["action", "revokes"], "properties": {"action": {"const": "revoke"}, "expires_at": false, "candidate_sha256": false, "id": false, "granted_at": false, "scope": false, "obligation": false}},
+        {"required": ["granted_at", "id", "expires_at", "approval_reference", "preview_sha256", "candidate_sha256"], "properties": {"action": false, "revokes": false, "scope": false, "obligation": false}}
+      ]
+    },
+    "stored": {
+      "$ref": "#/$defs/decision",
+      "required": ["id"]
+    }
+  }
+}

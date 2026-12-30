@@ -25,7 +25,7 @@ Read `../../references/new-intent-contract.md`. Load `../../references/lifecycle
 python3 ../../scripts/pyramid.py new-intent --project <project-root> --plan <candidate-plan.json> --actor <actor> --reason <reason> --mode auto --preview --json
 ```
 
-   When the preview returns `rules`, follow `../../references/project-rules.md` before applying. Approving the intent does not approve its rules.
+   Reuse `project_rules` in the plan within their scopes. Skip unchanged proposals and repeat confirmations. When the preview returns `rules`, follow `../../references/project-rules.md` before applying. Approving the intent does not approve its rules.
 4. If the preview is blocked, preserve the current plan and explain the reported action. Never silently replace active work or active claims.
    For an existing greenfield project whose next intent changes an existing system, use explicit `--mode brownfield` in preview and apply. Confirm the reported mode transition and incomplete baseline/assurance initialization. `auto` inherits the current mode; brownfield cannot downgrade to greenfield.
 5. If approval is required, explain the current format and lifecycle, exact transition, preserved evidence, baseline behavior, blockers, and transition hash. Ask the user to approve that preview.

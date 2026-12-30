@@ -14,6 +14,7 @@ from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
 from pyramid_probe_spec import has_probes
+from pyramid_rule_scope import has_mandatory
 from pyramid_results import _validate_audit_result, continuation_errors
 from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
 from pyramid_state import canonical_sha256, context_identity, require_active
@@ -48,16 +49,21 @@ def active_binding(project, operation, nid, budget, recovery=None, *, profile="f
             raise PyramidError(f"Unknown node: {nid}")
         if operation == "work" and state["nodes"][nid]["execution"] != "working":
             raise PyramidError(f"Claim or resume {nid} before dispatching work")
-        if operation == "work" and has_probes(plan):
+        if operation == "work" and (has_probes(plan) or has_mandatory(plan, state)):
             from pyramid_probe_gate import require_current_dependencies
             require_current_dependencies(paths, plan, state, node)
         packet = task_packet(plan, state, nid, baseline, assurance, frontier)
         guard = packet["mutation_guards"]["audit" if operation == "audit" else "task"]
+        if operation == "audit" and state.get("rules"):
+            from pyramid_rule_gate import guard as bind_rules
+            guard = bind_rules(paths["root"], plan, state, nid, guard)
     binding = run_binding(plan, operation, node, guard, state=state)
     if profile != "full":
         if recovery:
             raise PyramidError("Drafts cannot retrieve historical records")
-        return binding, draft_context(binding, packet, profile, paths["root"], budget, preview=preview)
+        from pyramid_rule_scope import stage_rules
+        return binding, draft_context(binding, packet, profile, paths["root"], budget, preview=preview,
+                                      rules_withheld=bool(stage_rules(paths["root"], plan, state, nid, operation)))
     return binding, stage_context(paths, plan, state, binding, packet, budget, baseline, assurance, frontier, recovery,
                                   compare_notes=compare_notes, preview=preview)
 
@@ -128,6 +134,9 @@ def worker_prompt(operation, selection, memory, instructions, *, wrapped=False):
               + instructions)
     contracts = {"plan": "plan", "replan": "plan", "expand": "expansion-proposal",
                  "audit": "audit-result", "work": "agent-result"}
+    if memory.get("project_rules"):
+        prompt += ("\nApply project_rules within their scopes. Attempt a compliant solution first. "
+                   "Report material conflicts with both sources. Never grant an exception or replace a missing proof.")
     if operation == "audit" and memory.get("task", {}).get("execution_probes"):
         prompt += ("\nFor a pass, include one evidence_bundle item per execution_probes requirement. "
                    "Use the exact proof_id, reviewer 'check' and explain adequacy. Reject inadequate probes "
@@ -369,6 +378,10 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
         if operation == "expand":
             report["base_sha256"] = canonical_sha256(current)
     with project_lock(paths):
+        if initial:
+            from pyramid_rule_scope import planning_rules
+            if planning_rules(paths) != base_memory.get("project_rules", []):
+                raise PyramidError("Project rules changed during planning. Request a new plan.")
         peers = [] if initial else check_snapshot(project, binding, base_memory, budget)
         if peers and operation == "work":
             # Never issue a submittable work receipt for a worker that missed a finding.
@@ -376,7 +389,8 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
                         "prompt_sha256": prompt_sha, "proposal": raw}
             notes = None
         receipt = record_run(paths, binding, artifact, observed, stage_context_sha256=canonical_sha256(memory), notes=notes,
-                             recovery=recovery, lean=report, retry_approval=retry_approval, audited=audited)
+                             recovery=recovery, lean=report, retry_approval=retry_approval, audited=audited,
+                             project_rules=memory.get("project_rules"))
         publish_output(output, artifact)
         if nid and operation in ("review", "advise") and not draft and not focus:
             write_json(helper_path(paths, output), {"schema": "pyramid-helper-output-v1",

@@ -277,6 +277,12 @@ def validate_state(plan: dict[str, Any], state: dict[str, Any]) -> list[str]:
         if not isinstance(item, dict):
             errors.append(f"state for {nid} must be an object")
             continue
+        if "rule_inputs" in item or "rule_changes" in item or "rule_decisions" in item:
+            from pyramid_rules import task_record_errors
+            errors.extend(task_record_errors(nid, item))
+        if "rule_exceptions" in item:
+            from pyramid_rules import exception_errors
+            errors.extend(exception_errors(plan, state, nid, item["rule_exceptions"]))
         if item.get("execution") not in EXECUTION_STATES:
             errors.append(f"{nid}: invalid execution state")
         if item.get("verification") not in VERIFICATION_STATES:

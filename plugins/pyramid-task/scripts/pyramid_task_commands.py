@@ -12,7 +12,8 @@ from typing import Any, Callable
 from pyramid_errors import PyramidError
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
-from pyramid_rule_scope import claim_inputs, observe_changes
+from pyramid_rule_scope import claim_inputs, has_mandatory, observe_changes
+import pyramid_rule_gate as rules
 from pyramid_check_holds import audit_binding, locate
 from pyramid_model_receipts import verified_run
 from pyramid_stage_runner import checks_after_commit
@@ -24,13 +25,12 @@ from pyramid_state import (require_active, check_expected_guard, check_expected_
     audit_mutation_guard, canonical_sha256, context_identity, lifecycle_status, lifecycle_state,
     invalidate_dependent_claims as invalidate_claim_values)
 from pyramid_graph import node_map, availability, EXECUTABLE_KINDS, start_blockers
-from pyramid_projection import task_packet
 from pyramid_handoff import _validate_handoff_draft, _handoff_record_errors, _handoff_path, _handoff_markdown
 from pyramid_handoff_io import _handoff_fingerprint, _handoff_drift
 from pyramid_change_io import (_record_scope_drift, _invalidate_inspections_for_actual_change,
     _invalidate_assurance_for_change)
 from pyramid_changes import _path_matches
-from pyramid_results import _validate_agent_result
+from pyramid_results import RESERVED_RULE_FIELDS, _validate_agent_result
 from pyramid_proof_io import _normalize_proofs
 from pyramid_probe_spec import has_probes
 from pyramid_amendment import prepare_amendment
@@ -88,7 +88,7 @@ def take_task(
             if not ready:
                 raise PyramidError("No ready executable task is available")
             nid = ready[0]["id"]
-            if has_probes(plan):
+            if has_probes(plan) or has_mandatory(plan, state):
                 from pyramid_probe_gate import dispatch_errors
                 # Fall through to the precise first blocker if none are current.
                 nid = next((candidate["id"] for candidate in ready
@@ -110,7 +110,7 @@ def take_task(
         current_availability = "ready" if expired else availability(plan, state, node)
         if current_availability not in {"ready", "needs-rework"}:
             raise PyramidError(f"{nid} is {current_availability}, not ready or awaiting rework")
-        if has_probes(plan):
+        if has_probes(plan) or has_mandatory(plan, state):
             from pyramid_probe_gate import require_current_dependencies
             require_current_dependencies(paths, plan, state, node)
         if scope_check:
@@ -145,7 +145,7 @@ def take_task(
     return {
         "status": "taken",
         "event": event,
-        "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
+        "packet": rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier),
     }
 
 
@@ -284,7 +284,7 @@ def pause_task(
     return {
         "status": "paused",
         "event": event,
-        "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
+        "packet": rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier),
         "handoff": {
             "id": handoff_id,
             "json": str(handoff_json),
@@ -348,7 +348,7 @@ def resume_task(
         blocked_by = start_blockers(plan, state, nodes[nid])
         if blocked_by:
             raise PyramidError(f"{nid} cannot resume because dependencies are not verified: {', '.join(blocked_by)}")
-        if has_probes(plan):
+        if has_probes(plan) or has_mandatory(plan, state):
             from pyramid_probe_gate import require_current_dependencies
             require_current_dependencies(paths, plan, state, nodes[nid])
         drift = _handoff_drift(paths, state, handoff)
@@ -404,7 +404,7 @@ def resume_task(
     paths, plan, state = ports.read_project(project)
     _, baseline, assurance = load_assurance_bundle(paths, plan)
     frontier = implementation_frontier(paths)
-    packet = task_packet(plan, state, nid, baseline, assurance, frontier)
+    packet = rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier)
     packet["handoff"] = {
         "id": active_handoff_id,
         "path": str(_handoff_path(paths, active_handoff_id)),
@@ -446,6 +446,8 @@ def update_task(
         raise PyramidError(f"Unsupported update status: {status}")
     paths = project_paths(project)
     result = load_json(Path(result_path).expanduser().resolve()) if result_path else None
+    if isinstance(result, dict) and not RESERVED_RULE_FIELDS.isdisjoint(result):
+        raise PyramidError("Only the runtime may record project rule decisions")
     with project_lock(paths):
         paths, plan, state = ports.read_project(project)
         require_active(state, "update work")
@@ -487,6 +489,7 @@ def update_task(
             if errors:
                 raise PyramidError("Invalid agent result:\n- " + "\n- ".join(errors))
             scope_record = submission_scope.review(paths, plan, nodes[nid], result, scope_check)
+            item.pop("rule_exceptions", None)
             item["execution"] = "implemented"
             item["verification"] = "pending"
             item["health"] = "clear"
@@ -560,7 +563,7 @@ def update_task(
     response = {
         "status": status,
         "event": event,
-        "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
+        "packet": rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier),
         "scope_drift": scope_drift,
         "assurance_invalidated": assurance_invalidated,
         "stale_inspections": stale_inspections,
@@ -596,9 +599,8 @@ def audit_node(
         frontier = implementation_frontier(paths)
         if expected_guard is not None:
             check_expected_guard(
-                audit_mutation_guard(
-                    plan, state, nid, baseline, assurance, frontier
-                ),
+                rules.guard(paths["root"], plan, state, nid,
+                            audit_mutation_guard(plan, state, nid, baseline, assurance, frontier)),
                 expected_guard,
                 "audit",
             )
@@ -606,8 +608,8 @@ def audit_node(
             check_expected_version(plan, state, expected_version)
         model_run = {}
         if "model_policy" in plan:
-            check = locate(paths, audit_binding(plan, state, nid, baseline, assurance, frontier), plan=plan, state=state,
-                           frontier=frontier, older=())
+            binding = audit_binding(plan, state, nid, baseline, assurance, frontier, project=paths["root"])
+            check = locate(paths, binding, plan=plan, state=state, frontier=frontier, older=())
             model_run = verified_run(paths, plan, "audit", evidence, nodes[nid], check.binding["guard"])
             receipt = next(check.receipts(model_run["model_run"]), None)
             if not receipt:
@@ -630,6 +632,20 @@ def audit_node(
             else:
                 model_run["standard_acceptance"] = scope["standard"][nid]
         before = copy.deepcopy(item)
+        if state.get("rules") and result_value == "pass":
+            decisions = rules.check(paths["root"], plan, state, nid, receipt=model_run.get("model_run"))
+            if decisions:
+                item["rule_decisions"] = decisions
+                model_run["rule_decisions"] = decisions
+            else:
+                item.pop("rule_decisions", None)
+        elif state.get("rules"):
+            # Keep failed execution IDs in the event even if the next attempt
+            # replaces the current receipt. Never publish them as an approval.
+            from pyramid_rule_scope import decisions as observed, targets
+            outcomes = observed(paths["root"], plan, state, targets(plan, nid))
+            if outcomes:
+                model_run["rule_decisions"] = outcomes
         invalidated: list[str] = []
         stale_inspections: list[str] = []
         item["verification"] = "passed" if result_value == "pass" else "failed"
@@ -640,6 +656,7 @@ def audit_node(
             item["blocker"] = pending
         if result_value == "fail":
             if not pending and nodes[nid]["kind"] in EXECUTABLE_KINDS:
+                item.pop("rule_exceptions", None)
                 item["execution"] = "needs-rework"
                 item["owner"] = None
                 item["lease_expires_at"] = None
@@ -681,11 +698,11 @@ def audit_node(
     response = {
         "status": "pending" if pending else result_value,
         "event": event,
-        "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
+        "packet": rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier),
         "invalidated": invalidated,
         "stale_inspections": stale_inspections,
     }
-    if model_run and result_value == "pass":
+    if "model_run" in model_run and result_value == "pass":
         response["stage_checks"] = checks_after_commit(project, event)
     if result_value == "pass" and nid == plan["intent"]["id"]:
         response["next_action"] = "close"
@@ -834,6 +851,7 @@ def reopen_node(
             raise PyramidError(f"{nid} has active working or paused context; resolve it before reopening")
         lifecycle = lifecycle_state(state)
         before = {"node": copy.deepcopy(item), "lifecycle": copy.deepcopy(lifecycle)}
+        item.pop("rule_exceptions", None)
         reactivated = status == "completed"
         if reactivated:
             lifecycle.update(
@@ -904,6 +922,6 @@ def reopen_node(
         "invalidated": invalidated,
         "stale_inspections": stale_inspections,
         "plan_reactivated": reactivated,
-        "packet": task_packet(plan, state, nid, baseline, assurance, frontier),
+        "packet": rules.packet(paths["root"], plan, state, nid, baseline, assurance, frontier),
         **compiled,
     }

@@ -15,14 +15,20 @@ def _normalize_proofs(paths, plan, state, nid, payload):
         raise PyramidError(f"Invalid harness proof: {exc}") from exc
 
 
-def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
-    if plan.get("schema_version") != 2:
+def _proof_errors(paths, plan, state, targets=None, *, _scan=None, _historical=False):
+    if plan.get("schema_version") != 2 and not state.get("rules"):
         return []
     selected = set(targets) if targets is not None else {
         node["id"] for node in plan["nodes"] if node["selection"] == "primary"
     }
-    errors = [f"{nid}: {blocker}" for nid in sorted(selected)
-              for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"]]
+    errors = []
+    if state.get("rules"):
+        from pyramid_rule_gate import errors as rule_errors
+        errors.extend(rule_errors(paths["root"], plan, state, selected, historical=_historical or targets is None))
+    if plan.get("schema_version") != 2:
+        return errors
+    errors.extend(f"{nid}: {blocker}" for nid in sorted(selected)
+                  for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"])
     if targets is None:
         from pyramid_probe_spec import has_probes
         if has_probes(plan):
@@ -32,7 +38,7 @@ def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
 
 
 def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):
-    if plan.get("schema_version") != 2:
+    if plan.get("schema_version") != 2 and not state.get("rules"):
         return []
     nodes = node_map(plan)
     seen, pending = {node["id"]}, [node["id"]]
@@ -46,4 +52,4 @@ def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):
                 pending.append(target)
     return _proof_errors(paths, plan, state, {
         target for target in seen - {node["id"]} if state["nodes"][target]["verification"] == "passed"
-    }, _scan=_scan)
+    }, _scan=_scan, _historical=True)

@@ -98,6 +98,7 @@ def intent_transition_route(project: str | Path, *, read_project=load_project) -
         status == "active"
         and not claims
         and not completion_errors(plan, state, baseline, assurance, frontier)
+        and not _proof_errors(paths, plan, state)
     )
     blockers: list[str] = []
     warnings: list[str] = []

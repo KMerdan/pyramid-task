@@ -91,12 +91,18 @@
           "last_handoff": {"type": ["object", "null"]},
           "blocker": {"type": ["string", "null"]},
           "updated_at": {"type": "string"},
+          "rule_decisions": {"type": "array", "minItems": 1, "items": {"$ref": "rule-view.schema.json#/$defs/decision"}},
           "rule_inputs": {
             "type": "object", "propertyNames": {"$ref": "#/$defs/ruleId"},
             "additionalProperties": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
           },
           "rule_changes": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
           "last_result": {"type": ["object", "null"]},
+          "rule_exceptions": {
+            "type": "object", "minProperties": 1,
+            "propertyNames": {"$ref": "#/$defs/ruleId"},
+            "additionalProperties": {"$ref": "rule-exception.schema.json#/$defs/stored"}
+          },
           "last_audit": {"type": ["object", "null"]},
           "last_reopen": {"type": ["object", "null"]}
         }

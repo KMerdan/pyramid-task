@@ -247,6 +247,69 @@ def record_errors(state):
     return errors
 
 
+def task_record_errors(node, item):
+    """Validate remembered input digests and historical decisions, never grant authority from them."""
+    try:
+        for rid, value in item.get("rule_inputs", {}).items():
+            if not RULE_ID.fullmatch(rid) or (value is not None and not SHA.fullmatch(value)):
+                raise ValueError
+        changes = item.get("rule_changes", [])
+        if (not isinstance(changes, list) or len(set(changes)) != len(changes)
+                or not all(map(RULE_ID.fullmatch, changes))):
+            raise ValueError
+        if "rule_decisions" in item:
+            rows = item["rule_decisions"]
+            if not isinstance(rows, list) or not rows:
+                raise ValueError
+            fields = ("node", "id", "revision", "fingerprint", "proof_id", "status", "reason")
+            for row in rows:
+                extra = ("exception_id", "expires_at") if row.get("status") == "exception" else ()
+                if (_shape(row, (*fields, *extra)) or not _count(row["revision"], 1)
+                        or not _text(row["node"]) or not _text(row["reason"])
+                        or not RULE_ID.fullmatch(row["id"]) or not SHA.fullmatch(row["fingerprint"])
+                        or row["status"] not in ("advisory", "passed", "exception")):
+                    raise ValueError
+                if row["status"] == "passed":
+                    if not re.fullmatch(r"PROBE-[0-9a-f]{64}", row["proof_id"]):
+                        raise ValueError
+                elif row["proof_id"] is not None:
+                    raise ValueError
+                if extra and (not SHA.fullmatch(row["exception_id"]) or not _text(row["expires_at"])):
+                    raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return [f"{node}: invalid rule inputs, changes or decisions"]
+    return []
+
+
+def exception_errors(plan, state, node, grants):
+    """Validate surviving authorities even when the rule has since been retired."""
+    from datetime import datetime
+    if not isinstance(grants, dict) or not grants:
+        return [f"{node}: invalid rule exceptions"]
+    fields = ("rule", "revision", "id", "node", "candidate_sha256", "project_sha256", "plan_id",
+              "actor", "reason", "approved_by", "approval_reference", "preview_sha256", "granted_at", "expires_at")
+    for rid, grant in grants.items():
+        try:
+            if _shape(grant, fields) or not _count(grant["revision"], 1):
+                raise ValueError
+            record = records(state["rules"])[rid][grant["revision"] - 1]
+            auth = record.get("authorization") or {}
+            start, until = (datetime.fromisoformat(grant[k].replace("Z", "+00:00"))
+                            for k in ("granted_at", "expires_at"))
+            if not (record.get("allow_exception") is True and record["status"] == "active"
+                    and auth.get("kind") == "owner" and grant["approved_by"] == auth["approved_by"]
+                    and grant["actor"].strip().casefold() != grant["approved_by"].strip().casefold()
+                    and grant["node"] == node and grant["rule"] == rid and grant["plan_id"] == plan["plan_id"]
+                    and all(_text(grant[k]) for k in ("actor", "approval_reference", "reason"))
+                    and start.tzinfo and until.tzinfo and start < until
+                    and all(SHA.fullmatch(grant[k]) for k in ("candidate_sha256", "project_sha256", "preview_sha256"))
+                    and grant["id"] == digest({k: v for k, v in grant.items() if k != "id"})):
+                raise ValueError
+        except (AttributeError, TypeError, IndexError, KeyError, ValueError, OverflowError):
+            return [f"{node}: invalid exception for {rid}"]
+    return []
+
+
 # Sources -------------------------------------------------------------------
 
 def _sha256(value):
@@ -535,7 +598,7 @@ def _review(plan, container, documents, project=None):
                 raise PyramidError(f"{change['id']} names unknown rule {name}" if name not in latest
                                    else f"{change['id']} names retired rule {name}")
     pending = [change for change in changes if change["needs_approval"]]
-    material = {"project": project, "plan_id": plan["plan_id"], "changes": [
+    material = {"project": project, "plan_id": plan["plan_id"], "revision": plan["revision"], "changes": [
         {**{key: change[key] for key in ("id", "action", "from_revision", "to_revision")},
          # The commit only helps a reader find the text. Its digest is what counts.
          "record": {**change["record"], "source": {**change["record"]["source"], "commit": None}},

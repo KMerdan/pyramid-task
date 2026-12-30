@@ -11,6 +11,10 @@ from pyramid_assurance_contracts import CHANGE_CLASSES
 from pyramid_changes import _classified_changes, _generated_assets_for_path, _path_matches
 
 
+# These fields belong to host decisions and can never be submitted as work or audit data.
+RESERVED_RULE_FIELDS = frozenset({"rule_exception", "rule_exceptions", "rule_decisions"})
+
+
 def continuation_errors(record):
     if "continuation_notes" not in record:
         return []

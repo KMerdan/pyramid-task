@@ -147,8 +147,13 @@ def prepare_context(args, paths):
     if initial:
         policy = load_json(Path(args.policy))
         selection = route(policy, "plan")
-        memory = pack_context({"role": selection["role"], "operation": "plan", "node": None,
-                               "plan_id": None, "revision": None, "guard": None}, [], args.context_bytes, preview=preview)
+        from pyramid_rule_scope import planning_rules
+        required = {"role": selection["role"], "operation": "plan", "node": None,
+                    "plan_id": None, "revision": None, "guard": None}
+        rules = planning_rules(paths)
+        if rules:
+            required["project_rules"] = rules
+        memory = pack_context(required, [], args.context_bytes, preview=preview)
     else:
         if not paths["plan"].is_file():
             raise PyramidError("A published Pyramid plan is required for this stage")

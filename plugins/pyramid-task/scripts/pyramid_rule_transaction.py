@@ -120,7 +120,8 @@ def recover_locked(paths):
 
 def enroll(paths, state, event, writer):
     """Bind the ledger to a second head-checked file, independent of state."""
-    if event["type"] not in ("plan.created", "plan.restored", "plan.replanned"):
+    if event["type"] not in ("plan.created", "plan.restored", "plan.replanned",
+                            "rule.exception-granted", "rule.exception-revoked"):
         return
     marker = journal(paths)
     if present(marker):
