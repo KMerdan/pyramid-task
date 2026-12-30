@@ -131,10 +131,10 @@ class UnfinishedModelChange(unittest.TestCase):
                     marker.unlink()
                     read = getattr(module, name)
 
-                    def starts(*args):
+                    def starts(*args, **kwargs):
                         if not marker.exists():
                             marker.write_bytes(saved)
-                        return read(*args)
+                        return read(*args, **kwargs)
 
                     with (patch.object(module, name, side_effect=starts),
                           patch.object(identity_io, "ATTEMPTS", attempts),
