@@ -27,6 +27,14 @@ class ProbePlanTests(AdmissionFixture):
                 self.assertEqual("accepted", trial(case, False))
         self.assertEqual(6, run.call_count)
 
+    def test_active_replan_cannot_relabel_the_same_actor(self):
+        self.claim()
+        self.node["acceptance_criteria"][0]["description"] = "Check only the happy path."
+        with self.assertRaisesRegex(core.PyramidError, "Execute cannot"):
+            core.replan_project(self.root, self.case.write("update.json", self.plan), " Worker ",
+                                "Revise the plan", True, allow_intent_change=True)
+        self.assertEqual(core.load_project(self.root)[2]["nodes"][NID]["owner"], "worker")
+
     def test_older_probe_plan_can_be_repaired_before_dispatch(self):
         self.spec["procedure"] = "pytest ; exit 0"
         with patch("pyramid_probe_spec.spec_lint", return_value=[]):

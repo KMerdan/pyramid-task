@@ -111,6 +111,8 @@ def spec_lint(plan):
 
 def work_spec_errors(result):
     """Reject edits to Plan in work submissions, but allow proposals under suggested_graph_changes."""
+    if {"verified_against", "upstream_verdicts", "evidence_bundle"}.intersection(result):
+        return ["Execute cannot submit Check evidence or runtime fingerprints."]
     reserved = {"plan", "intent", "criteria", "acceptance_criteria", "required_evidence", "verification",
                 "lean_spec", "lean_acceptance", "lean_bindings", "formulas", "contract", "ensures",
                 "upstream", "nodes", "edges", "agent", "deliverables", "source_requirements"}

@@ -628,14 +628,16 @@ def audit_node(
                 raise PyramidError(f"{nid} has changed since this Check was sent, for example by a rework, another "
                                    "verdict or a restore. Run models run --operation audit with the current packet.")
             model_run["model_run"] = receipt
-        evidence, pending, lines = examine(paths, plan, state, nid, evidence, result_value,
-                                    actor=actor, receipt=model_run.get("model_run"))
+        submitted = evidence
+        evidence, pending, lines = examine(paths, plan, state, nid, submitted, result_value,
+                                           actor=actor, receipt=model_run.get("model_run"))
         item = state["nodes"][nid]
         if result_value == "pass" and has_probes(plan):
             from pyramid_probe_gate import upstream
             from pyramid_close_verify import verified_against
             from pyramid_verification import VerificationError
-            evidence["upstream_verdicts"] = upstream(plan, state, nid)
+            accepted = evidence
+            evidence = dict(accepted, upstream_verdicts=upstream(plan, state, nid))
             try:
                 evidence["verified_against"] = verified_against(paths["root"], plan, state, nid, evidence)
             except VerificationError as exc:
@@ -662,6 +664,13 @@ def audit_node(
             outcomes = observed(paths["root"], plan, state, targets(plan, nid))
             if outcomes:
                 model_run["rule_decisions"] = outcomes
+        if result_value == "pass" and has_probes(plan):
+            # The project lock does not freeze working files or private receipts.
+            # Recheck the original submission after Lean and all rule decisions.
+            current = examine(paths, plan, state, nid, submitted, result_value,
+                              actor=actor, receipt=model_run.get("model_run"))
+            if current != (accepted, pending, lines):
+                raise PyramidError("proof_gap: the reviewed evidence changed during audit")
         invalidated: list[str] = []
         stale_inspections: list[str] = []
         item["verification"] = "passed" if result_value == "pass" else "failed"
