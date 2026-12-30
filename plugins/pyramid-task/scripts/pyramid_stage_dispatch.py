@@ -15,7 +15,7 @@ from pyramid_files import load_json, nested_too_deeply, parse_json, project_lock
 from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
-from pyramid_probe_spec import has_probes
+from pyramid_probe_spec import has_probes, work_spec_errors
 from pyramid_rule_scope import has_mandatory
 from pyramid_results import _validate_audit_result, continuation_errors
 from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
@@ -394,6 +394,10 @@ def dispatch_stage(paths, operation, nid, budget, selection, memory, instruction
             if planning_rules(paths) != base_memory.get("project_rules", []):
                 raise PyramidError("Project rules changed during planning. Request a new plan.")
         peers = [] if initial else check_snapshot(project, binding, base_memory, budget)
+        if operation == "work" and not draft and not peers:
+            errors = work_spec_errors(artifact)
+            if errors and has_probes(load_json(paths["plan"])):
+                raise PyramidError("Invalid Execute submission: " + " ".join(errors))
         if peers and operation == "work":
             # Never issue a submittable work receipt for a worker that missed a finding.
             artifact = {"schema": "pyramid-draft-v1", "profile": "parallel-work",

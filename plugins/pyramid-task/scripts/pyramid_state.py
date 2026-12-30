@@ -16,6 +16,7 @@ from pyramid_graph import (AUDIT_BLOCKING, EXECUTABLE_KINDS, EXECUTION_STATES, H
     PLAN_LIFECYCLE_STATES, VERIFICATION_STATES, edges_from, edges_to, node_map)
 from pyramid_assurance_rules import assurance_blockers
 from pyramid_rules import record_errors
+from pyramid_probe_spec import has_probes, reused_producers
 from pyramid_verification import validate_proof_bindings
 
 SCHEMA_VERSION = 1
@@ -435,6 +436,10 @@ def beyond_guard(plan: dict[str, Any], node: dict[str, Any]) -> list[str]:
 
 def dependent_claims(plan: dict[str, Any], origin: str) -> list[str]:
     adjacency: dict[str, set[str]] = defaultdict(set)
+    if has_probes(plan):
+        for node in plan["nodes"]:
+            for producer in reused_producers(node):
+                adjacency[producer].add(node["id"])
     for edge in plan["edges"]:
         source, target, edge_type = edge["from"], edge["to"], edge["type"]
         if edge_type == "contributes-to":

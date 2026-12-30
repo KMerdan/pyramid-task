@@ -35,6 +35,7 @@ from pyramid_projection import task_packet
 from pyramid_rule_transaction import publication
 from pyramid_rule_io import preview_rules, settle_rules
 from pyramid_rules import approval_of, event_payload
+from pyramid_probe_spec import has_probes
 from pyramid_state import state_contract
 from pyramid_state import canonical_sha256
 from pyramid_state import check_expected_version
@@ -147,6 +148,14 @@ def create_project(
     }
 
 
+def _require_plan_actor(current, candidate, state, actor):
+    if ((has_probes(current) or has_probes(candidate))
+            and any(item.get("owner") == actor for item in state["nodes"].values())
+            and protected_intent(current) != protected_intent(candidate)):
+        raise PyramidError("Execute cannot change the approved specification while holding a task. "
+                           "Return the proposed change to Plan.")
+
+
 def expand_project(
     project: str | Path,
     proposal_path: str | Path,
@@ -188,6 +197,7 @@ def expand_project(
         check_expected_version(current, state, expected_version)
         require_active(state, "expand a task")
         candidate, diff = prepare_expansion(current, state, proposal)
+        _require_plan_actor(current, candidate, state, actor)
         target = proposal["target"]
         before = {
             "revision": current["revision"],
@@ -318,7 +328,9 @@ def _replan_impact(current, merged, state, diff, actor, reason):
         old = {r["id"]: r for r in before["success_evidence"]}
         new = {r["id"]: r for r in after["success_evidence"]}
         revised = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
-        global_change = bool(set(fields) - {"success_evidence"})
+        # Node contracts and links already have scoped invalidation through
+        # _semantic_node, claim_relations and the dependent closure.
+        global_change = bool(set(fields) - {"success_evidence", "probe_contracts", "probe_links"})
         changed_contracts.update(
             nid for nid, node in merged_nodes.items() if node["selection"] == "primary" and
             (global_change or node["kind"] == "intent" or revised.intersection(node["source_requirements"]))
@@ -383,6 +395,7 @@ def replan_project(
         model_run = verified_run(paths, current, "replan", candidate, guard=context_identity(current, state)["id"])
         merged, diff = prepare_replan(current, candidate, allow_intent_change)
         check_coverage_decision(paths["root"], merged)
+        _require_plan_actor(current, merged, state, actor)
         before = {"revision": current["revision"], "graph_version": state["graph_version"]}
         merged_nodes = node_map(merged)
         proof_bindings = replan_proof_bindings(paths["root"], current, merged, state)
@@ -535,7 +548,6 @@ def close_project(
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
         completed_at = ports.clock()
         report = _completion_report(plan, state, actor, completed_at)
-        from pyramid_probe_spec import has_probes
         if has_probes(plan):
             report["trust_manifest"] = current_manifest(paths, plan, state, lines)
         if isinstance(plan.get("coverage_gate"), dict):

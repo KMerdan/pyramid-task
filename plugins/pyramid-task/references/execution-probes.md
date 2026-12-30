@@ -37,18 +37,33 @@ project root after reviewing the assertions.
 python3 -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path("test_operation.py").read_bytes()).hexdigest())'
 ```
 
-On a plan with probes, the runtime rejects placeholder criteria and obvious
-success-forcing procedures. For Lean formulas, map each Boolean atom to a
-covered criterion and a declared test on its producer. For example, add
-`"lean_bindings": {"valid": {"criterion": "AC-101-01", "target": "test_operation.Check.test_supported"}}`
-to `verification`. Review the translation and its missing cases independently.
-Binding establishes traceability. The runtime cannot decide whether the test
-actually measures the intended condition.
+The runtime runs `spec_lint` on new probe plans and before dispatch. Complete
+each success criterion, primary acceptance criterion and evidence description.
+Remove placeholders, constant assertions, success-forcing shell fallbacks
+and flags that accept an empty test selection. A stored plan that fails a
+new check remains readable for repair through replan. The lint recognizes
+specific patterns. Review other commands and their failure behavior.
 
-Keep plan changes in the normal replan process. Changes to primary criteria,
-verification contracts, pinned sources, Lean acceptance or assumptions require
-explicit owner approval before using `--allow-intent-change`. Submit suggested
-corrections to Plan. Never remove a probe to excuse a missing observation.
+For Lean formulas, map each Boolean atom to a covered criterion that uses
+it and a declared test on its producer. For example, add
+`"lean_bindings": {"valid": {"criterion": "AC-101-01", "target": "test_operation.Check.test_supported"}}`
+to `verification`. Bind each producer's Boolean guarantees on that producer.
+After formula repair the runtime checks the links again. Lean also checks
+a satisfying assignment for each nonempty premise set before an implication
+can pass. Review the translation and its missing cases independently. Binding
+establishes traceability. It cannot establish semantic adequacy.
+
+Keep guarantees in primary criteria, evidence requirements and deliverables.
+Use the supported Lean planning formulas and `lean_acceptance`. During Execute,
+send corrections to Plan in `suggested_graph_changes`. Work submissions cannot
+rewrite these contracts or write project metadata. An actor holding a task
+cannot approve its own specification change. Actor names are local declarations.
+
+Obtain explicit owner approval before using `--allow-intent-change` to revise
+primary guarantees, dependencies, source requirement links, pinned sources,
+Lean acceptance or assumptions. An approved local change invalidates affected
+claims, including consumers of reused evidence and their dependents. Independent
+branches retain their verdicts. Never remove a probe to excuse a missing observation.
 
 ## Preview, approve and check
 
