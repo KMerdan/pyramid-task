@@ -23,6 +23,7 @@
     "expand": "preview|topology",
     "rule-exception": "preview|owner-decision",
     "reopen": "rework",
+    "close-verify": "read",
     "close": "report",
     "archive": "snapshot",
     "reset": "switch",

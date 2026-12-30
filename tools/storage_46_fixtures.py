@@ -32,6 +32,7 @@ def inventory(*, stock=False):
     expected = dict(CONTRACT["actions"])
     if stock:
         expected.pop("probe", None)
+        expected.pop("close-verify", None)
         expected.pop("coverage", None)
         expected.pop("checkpoint", None)
         expected.pop("intents", None)

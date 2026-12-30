@@ -24,6 +24,7 @@ class StorageWorkloads(unittest.TestCase):
                 return json.loads(result.stdout)
             before = fx.digest(case.root)
             cli("validate")
+            self.assertIn("execution probes", cli("close-verify", code=2)["error"])
             plan = {**core.load_json(case.example), "plan_id": "PLAN-002"}
             cli("new-intent", "--plan", case.write_json("next.json", plan), "--actor", "test",
                 "--reason", "dry", "--preview")
