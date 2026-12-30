@@ -9,6 +9,8 @@ Preserve project and shared consumers across a switch. Review old resource holds
 
 Follow `../../references/model-routing.md` for model selection and verification assessment. Present scope and tradeoffs and wait for confirmation before drafting the successor. Reuse the confirmed policy through create, preview and apply. Preserve the active intent’s selections.
 
+Confirm the successor's own coverage decision through `../../references/code-coverage.md` before generating or previewing a plan. Preserve the current intent’s policy.
+
 Use the runtime's hash-bound transition instead of choosing `create`, `archive`, and `reset` by inference. The runtime preserves the prior intent chronicle and captures the new intent's source starting point automatically.
 
 ## Context routing

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/coverage-status.schema.json",
+  "title": "Current line measurement and the last applicable audit or closure",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "applicability", "scope", "minimum", "current", "historical"],
+  "$defs": {
+    "ref": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "count": {"type": ["integer", "null"], "minimum": 0}
+  },
+  "properties": {
+    "schema": {"const": "pyramid-coverage-status-v1"},
+    "graph_version": {"type": "integer", "minimum": 1},
+    "resource_summary": {"type": "object"},
+    "resource_action": {"const": "resources reconcile"},
+    "resource_status": {"const": "protected"},
+    "applicability": {"enum": ["required", "off", "unspecified"]},
+    "scope": {"enum": ["project", "changed", null]},
+    "minimum": {"type": ["integer", "null"], "minimum": 1, "maximum": 100},
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["valid", "reason", "evidence_ref", "covered", "total"],
+      "properties": {
+        "valid": {"type": ["boolean", "null"]},
+        "reason": {"enum": ["off", "unspecified", "policy_mismatch", "missing", "invalid", "stale",
+                            "baseline_unavailable", "command_failed", "tests_failed", "tests_skipped",
+                            "incomplete", "empty", "below_minimum", "no_applicable_lines", "passed"]},
+        "evidence_ref": {"$ref": "#/$defs/ref"},
+        "covered": {"$ref": "#/$defs/count"},
+        "total": {"$ref": "#/$defs/count"}
+      },
+      "if": {"properties": {"valid": {"const": true}}},
+      "then": {"properties": {
+        "reason": {"enum": ["passed", "no_applicable_lines"]},
+        "evidence_ref": {"type": "string"}, "covered": {"type": "integer"}, "total": {"type": "integer"}
+      }}
+    },
+    "historical": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["writer", "verdict", "evidence_ref"],
+      "properties": {
+        "writer": {"enum": ["pyramid-coverage-v1", null]},
+        "verdict": {"enum": ["pass", "fail", null]},
+        "evidence_ref": {"$ref": "#/$defs/ref"}
+      },
+      "if": {"properties": {"writer": {"const": null}}},
+      "then": {"properties": {"verdict": {"const": null}, "evidence_ref": {"const": null}}},
+      "else": {
+        "properties": {"verdict": {"type": "string"}},
+        "if": {"properties": {"verdict": {"const": "pass"}}},
+        "then": {"properties": {"evidence_ref": {"type": "string"}}}
+      }
+    }
+  },
+  "if": {"properties": {"applicability": {"const": "required"}}},
+  "then": {"properties": {"current": {"properties": {"valid": {"type": "boolean"}}}}},
+  "else": {"properties": {
+    "scope": {"const": null}, "minimum": {"const": null},
+    "current": {"properties": {"valid": {"const": null}, "reason": {"enum": ["off", "unspecified"]}}}
+  }}
+}

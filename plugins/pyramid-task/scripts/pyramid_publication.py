@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 from pyramid_errors import PyramidError
+from pyramid_coverage_io import coverage_status
 from pyramid_files import project_paths, project_lock, load_json, utc_now, write_projection_text, write_projection_json
 from pyramid_storage import load_project, load_assurance_bundle, implementation_frontier
 from pyramid_state import lifecycle_status, context_identity
@@ -15,7 +16,7 @@ from pyramid_graph import node_map, availability
 from pyramid_history import rebuild_history_index, history_summary, HistoryError
 from pyramid_projection import (graph_snapshot, prepare_graph_nodes, task_summary,
     node_doc_path, render_node_markdown, render_intent_markdown, batch_documents, render_project_readme)
-from pyramid_verification import render_guide
+from pyramid_verification import uses_harness, render_guide
 
 
 def _compile_project_locked(project: str | Path, *, allow_archived: bool = False, read_project=load_project, clock=utc_now, text_writer=write_projection_text) -> dict[str, Any]:
@@ -31,7 +32,8 @@ def _compile_project_locked(project: str | Path, *, allow_archived: bool = False
     prepared = prepare_graph_nodes(plan, state, baseline, assurance, frontier)
     snapshot = graph_snapshot(
         plan, state, baseline, assurance, manifest, frontier,
-        generated_at=clock(), prepared=prepared
+        generated_at=clock(), prepared=prepared,
+        line_coverage=coverage_status(paths, plan, state) if isinstance(plan.get("coverage_gate"), dict) else None,
     )
     snapshot["history"] = history_summary(paths["meta"], plan["plan_id"])
     by_id = node_map(plan)
@@ -55,7 +57,7 @@ def _compile_project_locked(project: str | Path, *, allow_archived: bool = False
     )
 
     paths["docs"].mkdir(parents=True, exist_ok=True)
-    if plan.get("schema_version") == 2:
+    if uses_harness(plan):
         text_writer(paths["docs"] / "DEVELOPMENT_HARNESS.md", render_guide(plan))
     for node in plan["nodes"]:
         path = node_doc_path(paths, node)

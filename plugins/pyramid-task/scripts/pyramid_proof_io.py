@@ -4,7 +4,7 @@ No command/facade imports; underlying artifact/input validation retains its orde
 """
 from __future__ import annotations
 from pyramid_errors import PyramidError
-from pyramid_verification import normalize_proofs, proof_readiness, VerificationError
+from pyramid_verification import uses_harness, normalize_proofs, proof_readiness, VerificationError
 from pyramid_graph import node_map, edges_from, edges_to, AUDIT_BLOCKING
 
 
@@ -16,7 +16,7 @@ def _normalize_proofs(paths, plan, state, nid, payload):
 
 
 def _proof_errors(paths, plan, state, targets=None, *, _scan=None, _historical=False):
-    if plan.get("schema_version") != 2 and not state.get("rules"):
+    if not uses_harness(plan) and not state.get("rules"):
         return []
     selected = set(targets) if targets is not None else {
         node["id"] for node in plan["nodes"] if node["selection"] == "primary"
@@ -25,7 +25,7 @@ def _proof_errors(paths, plan, state, targets=None, *, _scan=None, _historical=F
     if state.get("rules"):
         from pyramid_rule_gate import errors as rule_errors
         errors.extend(rule_errors(paths["root"], plan, state, selected, historical=_historical or targets is None))
-    if plan.get("schema_version") != 2:
+    if not uses_harness(plan):
         return errors
     errors.extend(f"{nid}: {blocker}" for nid in sorted(selected)
                   for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"])
@@ -38,7 +38,7 @@ def _proof_errors(paths, plan, state, targets=None, *, _scan=None, _historical=F
 
 
 def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):
-    if plan.get("schema_version") != 2 and not state.get("rules"):
+    if not uses_harness(plan) and not state.get("rules"):
         return []
     nodes = node_map(plan)
     seen, pending = {node["id"]}, [node["id"]]

@@ -1,11 +1,11 @@
 ---
 name: pyramid-task-planner
-description: Compatibility router for old Pyramid Task Planner installations. Use when a legacy `$pyramid-task-planner` invocation asks to decompose a feature, idea, architecture proposal, or new intent; delegate all planning and lifecycle mutations to the installed Pyramid Task V3 plugin instead of writing `docs/tasks` directly.
+description: Compatibility router for old Pyramid Task Planner installations. Use when a legacy `$pyramid-task-planner` invocation asks to decompose a feature, idea, architecture proposal, or new intent; delegate all planning and lifecycle mutations to the installed Pyramid Task V3 plugin or standalone skill instead of writing `docs/tasks` directly.
 ---
 
 # Pyramid Task V3 Compatibility Router
 
-Do not create task Markdown files directly. Locate the installed `pyramid-task` plugin and let its runtime own `.pyramid` canonical state and generated projections.
+Do not create task Markdown files directly. Locate the installed `pyramid-task` plugin, or the `pyramid-task-standalone` skill when the plugin is absent, and let its runtime own `.pyramid` canonical state and generated projections. With the standalone skill, read its workflow for each `pyramid-task:<name>` below.
 
 Route requests as follows:
 
@@ -16,4 +16,4 @@ Route requests as follows:
 
 Treat `.pyramid/project.json` as the V3 project-format marker. `plan.json` and `state.json` are compatible canonical contracts and do not identify the installed runtime version.
 
-If the V3 plugin is unavailable, stop and ask the user to install or enable `pyramid-task`; do not recreate its state protocol from memory.
+If neither is available, stop and ask the user to install or enable `pyramid-task` or `pyramid-task-standalone`; do not recreate its state protocol from memory.

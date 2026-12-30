@@ -6,10 +6,12 @@ import re
 from pathlib import Path
 
 from validate_skill_guidance import validate as validate_guidance
+from validate_skill_guidance import validate_standalone
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "pyramid-task"
+STANDALONE = ROOT / "compat" / "pyramid-task-standalone"
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 FRONTMATTER_NAME = re.compile(r"^name:\s*['\"]?([a-z0-9-]+)['\"]?\s*$", re.MULTILINE)
 IGNORED_TREES = {".git", ".venv", "venv"}
@@ -81,7 +83,7 @@ def main() -> int:
     schemas = sorted((PLUGIN / "schemas").glob("*.json"))
     if not schemas:
         errors.append("plugin must publish JSON schemas")
-    for schema in schemas:
+    for schema in [*schemas, STANDALONE / "schemas/install.schema.json"]:
         try:
             read_json(schema)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -96,6 +98,7 @@ def main() -> int:
     errors.extend(f"forbidden generated path: {path.relative_to(ROOT)}" for path in forbidden)
 
     errors.extend(validate_guidance(PLUGIN)["errors"])
+    errors.extend(validate_standalone(STANDALONE, {path.name for path in skill_dirs}))
 
     if errors:
         print("Repository validation failed:")

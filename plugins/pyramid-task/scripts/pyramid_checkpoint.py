@@ -200,6 +200,9 @@ def add_recovery_status(result, paths, plan, state):
         if row["handoff_id"] and row["recovery"]["checkpoint"]["status"] != "available":
             row["checkpoint_id"] = None
     return result
+def continuation_nodes(folder, state):
+    return [continuation_row(folder, n, item, listing=True) for n, item in sorted(state["nodes"].items())
+            if item["execution"] in ("paused", "working")]
 
 
 def inspect_continuation(project, nid, full=False, checkpoint_id=None):
@@ -214,8 +217,7 @@ def inspect_continuation(project, nid, full=False, checkpoint_id=None):
         result = {"schema": "pyramid-continuation-v1", "authority": "reference_only",
                   "context": context_identity(plan, state), "nodes": []}
         if nid == "*":
-            result["nodes"] = [continuation_row(folder, n, item, listing=True) for n, item in sorted(state["nodes"].items())
-                               if item["execution"] in ("paused", "working")]
+            result["nodes"] = continuation_nodes(folder, state)
             return add_recovery_status(result, paths, plan, state)
         item = state["nodes"].get(nid)
         store.require(item, "Unknown continuation task")

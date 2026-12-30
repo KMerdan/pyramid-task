@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task-standalone/install.schema.json",
+  "title": "Pyramid Task Standalone Skill Install Manifest",
+  "description": "install.json, written into each built or installed copy of the standalone skill.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "skill", "runtime_version", "project_format", "content_sha256", "source", "files"],
+  "properties": {
+    "schema": {"const": "pyramid-standalone-skill-v1"},
+    "skill": {"const": "pyramid-task-standalone"},
+    "runtime_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?(?![\\s\\S])"
+    },
+    "project_format": {"type": "integer", "minimum": 1},
+    "content_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "Digest of the bundled runtime, computed as models pin computes it."
+    },
+    "source": {
+      "description": "Git origin of the checkout the files came from, or null for an exported tree.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["commit", "uncommitted_changes"],
+          "properties": {
+            "commit": {"type": ["string", "null"], "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])"},
+            "uncommitted_changes": {"type": "boolean"}
+          }
+        }
+      ]
+    },
+    "files": {
+      "description": "Every installed file except install.json, by path relative to the skill directory.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^(?!/)(?!(?:[^\\n]*/)?\\.\\.(?:/|(?![\\s\\S])))[^\\n]+(?![\\s\\S])"},
+      "additionalProperties": {"$ref": "#/$defs/sha256"}
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"}
+  }
+}

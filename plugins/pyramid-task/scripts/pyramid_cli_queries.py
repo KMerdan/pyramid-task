@@ -35,6 +35,10 @@ def add_initial_commands(sub):
     group.add_argument("--usage", action="store_true", help="Report local cross-project CLI usage (no project required)")
     group.add_argument("--status", nargs="?", const=True, default=False, metavar="NODE",
                        help="Show current intent or compact primary-node readiness and proof options (--full for details)")
+    group.add_argument("--snapshot", action="store_true",
+                       help="Read a bounded, versioned observation without launching work")
+    inspect.add_argument("--after", metavar="CURSOR", help="With --snapshot, read events after this cursor")
+    inspect.add_argument("--event-limit", type=int, help="With --after, return 1-50 events (default 20)")
     group.add_argument("--summary", action="store_true")
     group.add_argument("--ready", action="store_true")
     group.add_argument("--blocked", action="store_true")
@@ -151,6 +155,8 @@ def run_queries(args):
                 "compiled": compile_project(args.project),
             }, 0
     if args.command == "inspect":
+            if not args.snapshot and (args.after is not None or args.event_limit is not None):
+                raise PyramidError("--after and --event-limit require --snapshot")
             if args.checkpoint_id and args.continuation in (None, "*"):
                 raise PyramidError("--checkpoint-id requires --continuation NODE")
             if not args.identity and (args.prior is not None or args.candidate or args.expected_identity is not None):
@@ -178,6 +184,9 @@ def run_queries(args):
                 raise PyramidError("--source-dependencies requires --proof-analysis")
             if args.analysis_provider != "python" and not args.source_dependencies:
                 raise PyramidError("--analysis-provider requires --source-dependencies")
+            if args.snapshot:
+                from pyramid_snapshot_io import inspect_snapshot
+                return inspect_snapshot(args.project, args.after, args.event_limit, args.max_agents)
             if args.knowledge is not None:
                 from pyramid_knowledge import knowledge
                 _, plan, state = load_project(args.project)

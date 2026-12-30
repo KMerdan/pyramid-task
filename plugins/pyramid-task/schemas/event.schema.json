@@ -36,6 +36,22 @@
             }
           }
         },
+        "coverage_evidence": {
+          "type": "object",
+          "required": ["schema", "policy_sha256", "base", "inputs_sha256", "command_exit", "tests", "reason"],
+          "properties": {"schema": {"const": "pyramid-coverage-v1"}}
+        },
+        "line_coverage": {
+          "type": "object", "additionalProperties": false,
+          "required": ["writer", "verdict", "evidence_ref"],
+          "properties": {
+            "writer": {"const": "pyramid-coverage-v1"},
+            "verdict": {"enum": ["pass", "fail"]},
+            "evidence_ref": {"type": ["string", "null"], "pattern": "^sha256:[a-f0-9]{64}$"}
+          },
+          "if": {"properties": {"verdict": {"const": "pass"}}},
+          "then": {"properties": {"evidence_ref": {"type": "string"}}}
+        },
         "standard_acceptance": {"type":"string", "minLength":1},
         "lean_acceptance": {
           "type": "array", "minItems": 1,

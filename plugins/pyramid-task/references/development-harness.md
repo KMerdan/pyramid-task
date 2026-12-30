@@ -26,9 +26,9 @@ proof eligibility.
 5. Add only missing capability: for example an existing test fixture, a read-only debug probe, a stable local launch command, or one capture procedure. Represent real setup work using existing implementation/contract/integration nodes, or a bounded deliverable of an existing task. If shared or prerequisite setup needs a separate task, make the acceptance gate depend on it. Product work that does not need that capability can proceed in parallel. Setup must be runnable before collecting acceptance proof, not merely described in Markdown.
 6. Keep write scope and generated/evidence outputs explicit. Prefer a project-relative evidence staging directory outside `.pyramid/`, generated `docs/tasks/`, and source inputs. Do not classify source, tests, fixtures or configuration as evidence outputs to suppress invalidation. Probe setup must use safe fixtures and avoid exposing credentials or production data.
 
-## Canonical contract: plan schema 2
+## Proof contracts in plan schemas 2 and 3
 
-New plans use `schema_version: 2`; project format remains V3 and state schema remains 1. Every primary acceptance criterion must be covered by a `required_evidence[].verification` entry. Prefer one procedure covering several criteria when it is sufficient:
+Use `schema_version: 2` for ordinary proof contracts or `schema_version: 3` with a [hard coverage gate](code-coverage.md). Both use project format V3. Model routing determines the state schema. Every primary acceptance criterion must be covered by a `required_evidence[].verification` entry. Prefer one procedure covering several criteria when it is sufficient:
 
 ```json
 {
@@ -125,7 +125,7 @@ source fingerprint, grant host permission or certify an older observation.
 
 | Transition | Required behavior |
 | --- | --- |
-| Create / new intent | Design schema-2 proof with the current outcomes; no speculative future harness |
+| Create / new intent | Design bound proof for the current outcomes in schema 2 or 3 |
 | Take / implement | Establish missing capability before acceptance; implement independent work concurrently where safe |
 | Update / audit | Check source identity, actual observations and artifacts; reuse valid proof rather than duplicating tests |
 | Replan / expand | Preserve stable IDs and useful capabilities; change only affected contracts; update generated guide through compilation |
@@ -146,7 +146,7 @@ inputs and artifacts. It does not rewrite observations or migrate on read. Query
 4.0 cannot use that binding. Recovery needs matching runtime and canonical snapshot,
 with later history preserved, not a blind runtime downgrade.
 
-Existing schema-1 plans stay readable/executable in legacy-unbound mode. Adopting bound proof is an explicit complete candidate replan to schema 2; fill the contracts, preview affected claims, and use the usual guarded apply. Do not auto-migrate all projects on plugin install or silently claim old reports were candidate-bound. Downgrading an active schema-2 plan is rejected. Older runtimes reject schema 2 instead of ignoring its proof contract. Snapshot/Observer verification is recorded historical state; `--harness`, `--audit-readiness` and closure verify against the current working tree, which the graph event watcher does not monitor.
+Existing schema-1 plans stay readable/executable in legacy-unbound mode. To adopt bound proof, replan with a complete schema-2 or schema-3 candidate. Fill the contracts, preview affected claims and use the usual guarded apply. Do not auto-migrate all projects on plugin install or silently claim old reports were candidate-bound. Downgrading an active schema-2 or schema-3 plan is rejected. Writers that do not support the plan schema reject the plan. Snapshot/Observer verification is recorded historical state; `--harness`, `--audit-readiness` and closure verify against the current working tree, which the graph event watcher does not monitor.
 
 Use deterministic assertions for measurable behavior and model inspection for visual/semantic claims. Use a separate reviewer for consequential joint claims when useful. Reserve human decisions for material acceptance ambiguity, required authority, irreversible/high-impact actions or unresolved consequential risk—not routine screenshots and test logs. Stop a repair loop when the same failure repeats without new evidence; diagnose or replan instead of retrying indefinitely or escalating every ordinary defect to the user.
 

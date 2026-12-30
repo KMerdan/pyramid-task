@@ -497,6 +497,7 @@
         "schema": {
           "const": "pyramid-audit-readiness-summary-v1"
         },
+        "line_coverage": {"type": "object", "required": ["schema", "applicability", "scope", "minimum", "current", "historical"], "properties": {"schema": {"const": "pyramid-coverage-status-v1"}}},
         "model_route": {
           "type": "object",
           "additionalProperties": false,

@@ -8,7 +8,7 @@ from pyramid_files import history_access_error, project_paths, project_lock, rec
 from pyramid_resource_contract import require
 import pyramid_resources as local
 
-PREVIEWS = frozenset({"new-intent", "assess", "impact", "rule-exception", "amend", "expand", "replan"})
+PREVIEWS = frozenset({"coverage", "new-intent", "assess", "impact", "rule-exception", "amend", "expand", "replan"})
 SWITCH = frozenset({"new-intent", "reset", "restore"})
 MUTATIONS = PREVIEWS | SWITCH | {"create", "take", "pause", "resume", "update", "audit",
                                 "reopen", "close", "archive"}
@@ -66,10 +66,11 @@ def _reads_history(args):
 
 
 def _reads_without_recovery(args):
-    # Only an explicit mutation may recover a pending write for an evidence command.
+    # Observers and evidence previews leave pending publications for explicit recovery.
     return (_reads_history(args)
+            or (args.command == "models" and getattr(args, "action", None) == "activity")
             or (args.command == "probe" and getattr(args, "approve", None) is None)
-            or (args.command == "rule-exception" and not args.apply))
+            or (args.command in ("coverage", "rule-exception") and not args.apply))
 
 
 def dispatch(args, invoke):
@@ -148,14 +149,20 @@ def dispatch_project(args, invoke, root):
             local.durable(root / local.PRIVATE / "review.json", local.binding(paths))
         except (OSError, ValueError, KeyError, PyramidError):
             data["storage_status"] = "review-pending"
-    if not code and registered:
+    # A failed measurement is a committed observation. A rejected invocation
+    # raises before this point and never refreshes resource ownership.
+    recorded = args.command == "coverage" and code == 1 and data.get("schema") == "pyramid-coverage-status-v1"
+    if registered and (not code or recorded):
         try:
             require(before is not None, "No previous binding")
             refresh(args, paths, before, data)
         except (OSError, ValueError, KeyError, TypeError, PyramidError):
             data["resource_status"] = "protected"
             data["resource_action"] = "resources reconcile"
-    if not code:
+    if not code or recorded:
         from pyramid_inventory_io import after_commit
         after_commit(root, data)
+    if args.command == "coverage":
+        # Only the scheduler needs the committed event. Keep the status response bounded.
+        data.pop("event", None)
     return data, code

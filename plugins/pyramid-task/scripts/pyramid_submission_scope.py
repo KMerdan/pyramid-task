@@ -12,6 +12,7 @@ from pyramid_changes import _path_matches
 from pyramid_errors import PyramidError
 from pyramid_files import _file_sha256
 from pyramid_local import check_local, durable, fingerprint, instance, read_local
+from pyramid_verification import uses_harness
 from pyramid_parallel import _task_scopes
 from pyramid_projection import batch_documents, node_doc_path
 
@@ -90,7 +91,7 @@ def _baseline(paths, plan, nid):
 def _snapshot(paths, plan):
     docs = paths["docs"]
     generated = {docs/"README.md", docs/"INTENT.md"}
-    if plan.get("schema_version") == 2:
+    if uses_harness(plan):
         generated.add(docs/"DEVELOPMENT_HARNESS.md")
     generated.update(node_doc_path(paths, node) for node in plan["nodes"])
     generated.update(path for path, _ in batch_documents(paths, plan))

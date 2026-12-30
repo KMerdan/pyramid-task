@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from validate_skill_guidance import anchors, frontmatter, references, scalar, ui_metadata, validate
+from validate_skill_guidance import anchors, frontmatter, references, scalar, ui_metadata, validate, validate_standalone
 from eval_skill_guidance import CASES, ROOT, grade, read_events, valid_response
 
 
@@ -58,6 +58,31 @@ class MetadataTests(unittest.TestCase):
         self.assertTrue(result["passed"], result["errors"])
         self.assertEqual(len(result["skills"]), 17)
 
+    def test_standalone_routes_detect_missing_unknown_and_duplicate_skills(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "pyramid-task-standalone"
+            (directory / "agents").mkdir(parents=True)
+            (directory / "agents/openai.yaml").write_text(
+                'interface:\n  display_name: "Standalone"\n'
+                '  short_description: "Use one standalone fixture workflow"\n'
+                '  default_prompt: "Use $pyramid-task-standalone"\n', encoding="utf-8",
+            )
+            document = directory / "SKILL.md"
+            header = "---\nname: pyramid-task-standalone\ndescription: Fixture workflow\n---\n"
+            take = "| Claim | `.runtime/skills/take/SKILL.md` |\n"
+            document.write_text(header + take + "| Audit | `.runtime/skills/audit/SKILL.md` |\n",
+                                encoding="utf-8")
+            self.assertEqual([], validate_standalone(directory, {"take", "audit"}))
+            document.write_text(header + take * 2 + "| Other | `.runtime/skills/fake/SKILL.md` |\n",
+                                encoding="utf-8")
+            self.assertEqual([
+                "pyramid-task-standalone: missing routes: audit",
+                "pyramid-task-standalone: unknown routes: fake",
+                "pyramid-task-standalone: duplicate routes: take",
+            ], validate_standalone(directory, {"take", "audit"}))
+            document.write_text(document.read_text().replace("name: pyramid-task-standalone", "name: wrong"),
+                                encoding="utf-8")
+            self.assertIn("invalid skill name", validate_standalone(directory, {"take", "audit"})[0])
 
 class TraceTests(unittest.TestCase):
     def setUp(self):

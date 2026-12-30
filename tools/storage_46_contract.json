@@ -1,6 +1,7 @@
 {
   "base": "675096608cd731d7effd7a5c6ea477396341abab",
   "actions": {
+    "coverage": "read|collect",
     "create": "initialize",
     "new-intent": "preview|switch",
     "assess": "preview|baseline",
@@ -34,6 +35,7 @@
                 "undismiss": "read|private-inventory", "forget": "read|private-inventory"},
     "visualize": "render|live",
     "models": {
+      "activity": "read",
       "catalog": "read",
       "select": "worker-output", "reselect": "preview|route",
       "confirm": "output",
@@ -72,6 +74,7 @@
       "validate",
       "doctor",
       "inspect --usage",
+      "coverage --collect -- failed measurement recorded",
       "models pending-checks -- retryable"
     ],
     "negative": 1,
