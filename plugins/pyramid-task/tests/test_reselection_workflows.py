@@ -548,6 +548,24 @@ pyramid.run(pyramid.build_parser().parse_args(sys.argv[2:]))
         again = self.cli("models", "preflight", *args, "--consent-file", consent)
         self.assertEqual("scope-changed", again["disclosure"]["consent"])
 
+    def test_evidence_previews_do_not_recover_an_interrupted_model_change(self):
+        args = self.args(preview=self.cli(*self.args()))
+        result = subprocess.run([sys.executable, "-B", "-c", CRASH, str(routing.PLUGIN / "scripts"),
+                                 "state", *args, "--project", str(self.t.root)], capture_output=True,
+                                text=True, timeout=15, env=dict(os.environ, PYRAMID_USAGE="off"))
+        self.assertEqual(73, result.returncode, result.stderr)
+        before = self.ledger()
+        for command in (("probe", "--node", NODE, "--rule", "RULE-01"),
+                        ("rule-exception", "--preview", "--node", NODE, "--rule", "RULE-01",
+                         "--revision", "1", "--actor", "owner", "--reason", "test", "--revoke", "old")):
+            with self.subTest(command=command[0]):
+                with self.assertRaisesRegex(PyramidError, "validate"):
+                    self.cli(*command)
+                self.assertEqual(before, self.ledger())
+                self.assertTrue(self.paths["reselection"].exists())
+        self.assertTrue(self.cli("validate")["valid"])
+        self.assertFalse(self.paths["reselection"].exists())
+
     def test_interrupted_publication_recovers_on_reopen(self):
         args = self.args(preview=self.cli(*self.args()))
         original = self.ledger()
