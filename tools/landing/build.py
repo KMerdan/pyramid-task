@@ -1,5 +1,7 @@
 """Render the GitHub Pages entry point from the static template and plugin manifests."""
 import argparse
+import hashlib
+import html
 import json
 from pathlib import Path
 import re
@@ -23,6 +25,29 @@ def mesh(top, bottom, narrow, wide):
     return "".join(paths)
 
 
+def localize(template):
+    """Render Japanese without JS. The same plain text is used when switching languages."""
+    copy = {lang: json.loads((HERE / f"{lang}.json").read_text(encoding="utf-8"))
+            for lang in ("ja", "zh", "en")}
+    ja = copy["ja"]
+    for lang, entries in copy.items():
+        if entries.keys() != ja.keys():
+            raise ValueError(f"{lang} translation keys differ: {sorted(entries.keys() ^ ja.keys())}")
+        if not all(isinstance(value, str) and value.strip() for value in entries.values()):
+            raise ValueError(f"Empty or invalid translation in {lang}")
+
+    def attribute(match):
+        name = "aria-label" if match[1] == "label" else "alt"
+        return f'{match[0]} {name}="{html.escape(ja[match[2]])}"'
+
+    template = re.sub(r' data-(label|alt)="([\w.-]+)"', attribute, template)
+    template = re.sub(r' data-t="([\w.-]+)"[^>]*>',
+                      lambda m: m[0] + html.escape(ja[m[1]], quote=False), template)
+    template = template.replace("{{description}}", html.escape(ja["task.intro"]))
+    bundle = json.dumps(copy, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    return template.replace("{{translations}}", bundle)
+
+
 def render():
     versions = {json.loads((PLUGIN / f".{host}-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
                 for host in ("claude", "codex")}
@@ -34,8 +59,11 @@ def render():
     for name, shape in (("cap", (34, 123, 0, 76)), ("middle", (184, 267, 76, 147)),
                         ("base", (328, 412, 147, 219))):
         template = template.replace("{{" + name + "_mesh}}", mesh(*shape))
-    template = template.replace("{{version}}", version).replace("{{minor}}", version.rsplit(".", 1)[0])
-    return template.replace("{{replay}}", replay)
+    assets = hashlib.sha256()
+    for name in ("page.css", "products.css", "pyramid.js", "page.js"):
+        assets.update((OUTPUT.parent / "landing" / name).read_bytes())
+    template = template.replace("{{assets}}", assets.hexdigest()[:12]).replace("{{version}}", version)
+    return localize(template).replace("{{replay}}", replay)
 
 
 if __name__ == "__main__":
