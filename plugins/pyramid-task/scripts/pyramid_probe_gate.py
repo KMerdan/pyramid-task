@@ -53,7 +53,7 @@ def _reviewers(root, plan, nid, reviewers, actor, receipt):
     _independent(plan, _workers(root, plan, nid), reviewers, actor, receipt)
 
 
-def rule_review(root, plan, decisions, *, actor, receipt):
+def rule_review(root, plan, nid, decisions, *, actor, receipt):
     """Only an actual endorsement of a mandatory execution needs this check."""
     owners = {row["node"] for row in decisions if row["status"] == "passed" and row.get("proof_id")}
     if not owners:
@@ -66,7 +66,8 @@ def rule_review(root, plan, decisions, *, actor, receipt):
         if not isinstance(actor, str) or not actor.strip():
             raise VerificationError("proof_gap: identify an independent reviewer")
         reviewers = {actor}
-    _independent(plan, _implementations(root, plan, *owners), reviewers, actor, receipt)
+    # An aggregate may also depend on tasks outside the rule's own scope.
+    _independent(plan, _implementations(root, plan, nid, *owners), reviewers, actor, receipt)
 
 
 def check(root, plan, state, nid, audit=None, *, actor=None, receipt=None):

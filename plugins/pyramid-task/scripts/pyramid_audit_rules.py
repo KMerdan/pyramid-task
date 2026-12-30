@@ -28,7 +28,7 @@ def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=N
             from pyramid_probe_gate import rule_review
             from pyramid_rule_gate import check as check_rules
             rows = check_rules(paths["root"], plan, state, nid, receipt=receipt)
-            rule_review(paths["root"], plan, rows, actor=actor, receipt=receipt)
+            rule_review(paths["root"], plan, nid, rows, actor=actor, receipt=receipt)
         if verdict == "pass" and (has_probes(plan) or "evidence_bundle" in evidence):
             from pyramid_probe_gate import check
             check(paths["root"], plan, state, nid, evidence, actor=actor, receipt=receipt)
