@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 import re
 
 from pyramid_errors import PyramidError
+from pyramid_probe_spec import probe_errors
 from pyramid_verification import _relative, digest
 
 SCHEMA = "pyramid-rules-v1"
@@ -37,7 +38,8 @@ LABELS = {
 
 COMMON = ("id", "action", "base_revision", "source", "decision", "reason")
 ASKED = ("statement", "scope", "authority")
-OPTIONAL = ("obligation", "counterexamples", "conflicts_with", "policy", "replaced_by")
+EXECUTION = ("probe", "allow_exception")
+OPTIONAL = ("obligation", "counterexamples", "conflicts_with", "policy", "replaced_by", *EXECUTION)
 CONTENT = ("status", "statement", "source", "decision", "scope", "authority", "obligation",
            "counterexamples", "conflicts_with", "policy", "replaced_by", "reason")
 RECORD = ("revision", *CONTENT, "authorization", "requested", "unresolved", "recorded")
@@ -111,6 +113,9 @@ def _content_errors(item):
     need(item["authority"] in AUTHORITIES, "authority must be one of " + ", ".join(AUTHORITIES))
     need(item["authority"] != "mandatory" or item["obligation"],
          "a mandatory rule needs an obligation: what evidence demonstrates compliance")
+    need(type(item.get("allow_exception", False)) is bool, "allow_exception must be a Boolean")
+    if "probe" in item:
+        errors.extend(probe_errors(item["probe"]))
     problems = _shape(scope, ("level",), ("components", "paths"))
     errors += ["scope " + problem for problem in problems]
     if not problems:
@@ -147,6 +152,8 @@ def _request_errors(item):
         errors.append("a rule cannot conflict with or replace itself")
     if filled["replaced_by"] and not retire:
         errors.append("replaced_by belongs to retire")
+    if set(EXECUTION).intersection(item) and (item["authority"] != "mandatory" or filled["policy"]):
+        errors.append("Only a mandatory obligation can specify a probe or allow exceptions")
     if filled["policy"] and filled["source"]["kind"] != "document":
         errors.append("policy needs a document source")
     if filled["policy"] and filled["authority"] == "observed":
@@ -173,7 +180,7 @@ def proposal_errors(plan):
 
 
 def _record_errors(item, revision):
-    errors = _shape(item, RECORD)
+    errors = _shape(item, RECORD, EXECUTION)
     if errors:
         return errors
     source, grant, recorded, asked = item["source"], item["authorization"], item["recorded"], item["requested"]
@@ -199,6 +206,9 @@ def _record_errors(item, revision):
          and isinstance(grant["rules_sha256"], str) and SHA.fullmatch(grant["rules_sha256"])
          or kind == "policy" and not _shape(grant, ("kind", "rule", "revision"))
          and _ids([grant["rule"]]) and _count(grant["revision"], 1), "authorization is invalid")
+    if set(EXECUTION).intersection(item):
+        need(kind == "owner" and item["authority"] == "mandatory",
+             "A probe or exception permission needs explicit owner authorization")
     # The invariants the whole contract rests on. A record cannot claim more.
     need(grant or item["scope"]["level"] == "intent", "a scope beyond one intent needs an authorization")
     need(grant or item["authority"] == "observed"
@@ -412,12 +422,14 @@ def _wanted(request, current, source):
                    "scope": {"level": scope["level"], "components": list(scope.get("components", [])),
                              "paths": list(scope.get("paths", []))}}
     content.update(source=source, decision=dict(request["decision"]), reason=request["reason"])
-    return {key: content[key] for key in CONTENT}
+    extra = current if request["action"] == "retire" else request
+    return {**{key: content[key] for key in CONTENT},
+            **{key: copy.deepcopy(extra[key]) for key in EXECUTION if key in extra}}
 
 
 def _unchanged(current, wanted):
     same = ("status", "statement", "scope", "authority", "obligation", "counterexamples", "conflicts_with")
-    return (all(current[key] == wanted[key] for key in same)
+    return (all(current.get(key) == wanted.get(key) for key in (*same, *EXECUTION))
             and not (wanted["policy"] and current["source"]["revision"] != wanted["source"]["revision"]))
 
 
@@ -457,13 +469,17 @@ def _decide(plan, request, chain, latest, documents):
     wanted = _wanted(request, current, _resolve(plan, request["source"], documents))
     controlled = current is not None and current["authority"] != "observed"
     change = {"id": rid, "action": request["action"], "from_revision": base, "to_revision": base + 1,
-              "current": copy.deepcopy({name: current[name] for name in CONTENT}) if current else None,
+              "current": copy.deepcopy({name: current[name] for name in (*CONTENT, *EXECUTION) if name in current}) if current else None,
               "record": wanted}
     if request["action"] == "retire":
         granted = None if controlled else {**wanted, "authorization": None, "requested": None, "unresolved": []}
         return {**change, "needs_approval": controlled, "without_approval": _summary(granted)}, granted, key
     if standing and _unchanged(current, wanted):
         return standing
+    # A policy passage describes an obligation. It cannot authorize executing a
+    # program or delegating an exception. Both require this exact owner preview.
+    if set(EXECUTION).intersection(wanted):
+        return {**change, "needs_approval": True, "without_approval": None}, None, key
     authority, scope, basis, why = _supported(rid, wanted, latest, documents, plan["plan_id"])
     authority = min(authority, wanted["authority"], key=AUTHORITIES.index)
     granted = {**wanted, "authority": authority, "scope": scope,
@@ -498,7 +514,7 @@ def _refers(change):
     return [record["replaced_by"]] if record["replaced_by"] else []
 
 
-def _review(plan, container, documents):
+def _review(plan, container, documents, project=None):
     chains = records(container)
     latest = {rid: chain[-1] for rid, chain in chains.items()}
     changes, grants, unchanged = [], [], []
@@ -519,7 +535,7 @@ def _review(plan, container, documents):
                 raise PyramidError(f"{change['id']} names unknown rule {name}" if name not in latest
                                    else f"{change['id']} names retired rule {name}")
     pending = [change for change in changes if change["needs_approval"]]
-    material = {"plan_id": plan["plan_id"], "changes": [
+    material = {"project": project, "plan_id": plan["plan_id"], "changes": [
         {**{key: change[key] for key in ("id", "action", "from_revision", "to_revision")},
          # The commit only helps a reader find the text. Its digest is what counts.
          "record": {**change["record"], "source": {**change["record"]["source"], "commit": None}},
@@ -531,8 +547,8 @@ def _review(plan, container, documents):
     return report, grants
 
 
-def preview(plan, container, documents):
-    return _review(plan, container, documents)[0]
+def preview(plan, container, documents, *, project=None):
+    return _review(plan, container, documents, project)[0]
 
 
 def _check_approval(plan, actor, approval, expected):
@@ -563,9 +579,9 @@ def event_payload(report, approval=None, moved=()):
                       **({"approval": approval} if approval else {})}}
 
 
-def settle(plan, container, documents, *, actor, at, approval=None):
+def settle(plan, container, documents, *, actor, at, approval=None, project=None):
     """Apply the requests in this plan. Raise before the caller writes anything."""
-    report, grants = _review(plan, container, documents)
+    report, grants = _review(plan, container, documents, project)
     if approval is not None:
         _check_approval(plan, actor, approval, report["rules_sha256"])
     chains, recorded = copy.deepcopy(records(container)), []
@@ -577,6 +593,8 @@ def settle(plan, container, documents, *, actor, at, approval=None):
                        "unresolved": _questions(wanted, wanted["authority"], wanted["scope"])}
         elif outcome is None:
             current = change["current"]
+            if not current:
+                raise PyramidError(f"{rid} needs the owner's approval of its probe and exception policy")
             raise PyramidError(
                 f"{rid} is {current['authority']} by {current['source']['location']}. The {change['action']} from "
                 f"{change['record']['source']['location']} needs the owner's approval of its preview")
@@ -587,7 +605,7 @@ def settle(plan, container, documents, *, actor, at, approval=None):
         record = {"revision": change["to_revision"], **content, "recorded": {
             "at": at, "actor": actor, "plan_id": plan["plan_id"], "plan_revision": plan["revision"],
             "proposal_sha256": key}}
-        chains.setdefault(rid, []).append({name: record[name] for name in RECORD})
+        chains.setdefault(rid, []).append({name: record[name] for name in (*RECORD, *EXECUTION) if name in record})
         recorded.append({"id": rid, "revision": record["revision"], "action": change["action"],
                          **{name: record[name] for name in ("authority", "scope", "unresolved")}})
     container = {"schema": SCHEMA, "records": chains} if chains else None

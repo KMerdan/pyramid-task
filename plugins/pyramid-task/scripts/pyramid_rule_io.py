@@ -6,6 +6,7 @@ import stat
 import subprocess
 
 from pyramid_errors import PyramidError
+from pyramid_local import native
 from pyramid_rules import documents_needed, preview, records, settle, view
 from pyramid_state import context_identity
 from pyramid_storage import load_project
@@ -47,12 +48,13 @@ def _requested(root, plan):
 
 
 def preview_rules(root, plan, container):
-    return preview(plan, container, _requested(root, plan)) if plan.get("rule_proposals") else None
+    return preview(plan, container, _requested(root, plan), project=native(root)) if plan.get("rule_proposals") else None
 
 
 def settle_rules(root, plan, container, *, actor, at, approval=None):
     """Return the next records and what was recorded, or refuse before any write."""
-    return settle(plan, container, _requested(root, plan), actor=actor, at=at, approval=approval)
+    return settle(plan, container, _requested(root, plan), actor=actor, at=at, approval=approval,
+                  project=native(root) if plan.get("rule_proposals") else None)
 
 
 def inspect_rules(project, full=False):

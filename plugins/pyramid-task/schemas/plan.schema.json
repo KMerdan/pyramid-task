@@ -281,6 +281,8 @@
         },
         "authority": {"enum": ["observed", "established", "mandatory"]},
         "obligation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleText"}], "description": "What evidence demonstrates compliance"},
+        "probe": {"$ref": "probe-spec.schema.json"},
+        "allow_exception": {"type": "boolean"},
         "counterexamples": {"$ref": "#/$defs/ruleTexts"},
         "conflicts_with": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
         "policy": {"type": "boolean", "description": "Ask the owner to pin this document as a source of authority"},
@@ -288,8 +290,10 @@
         "reason": {"$ref": "#/$defs/ruleText"}
       },
       "allOf": [
+        {"if": {"anyOf": [{"required": ["probe"]}, {"required": ["allow_exception"]}]},
+         "then": {"properties": {"authority": {"const": "mandatory"}, "policy": {"const": false}}}},
         {"if": {"properties": {"action": {"const": "retire"}}},
-         "then": {"properties": {"statement": false, "scope": false, "authority": false, "obligation": false,
+         "then": {"properties": {"statement": false, "scope": false, "authority": false, "obligation": false, "probe": false, "allow_exception": false,
                                  "counterexamples": false, "conflicts_with": false, "policy": false}},
          "else": {"required": ["statement", "scope", "authority"], "properties": {"replaced_by": {"type": "null"}}}},
         {"if": {"properties": {"action": {"const": "record"}}},

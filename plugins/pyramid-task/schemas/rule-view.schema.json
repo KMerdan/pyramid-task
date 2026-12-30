@@ -121,6 +121,8 @@
         "scope": {"$ref": "#/$defs/ruleScope"},
         "authority": {"$ref": "#/$defs/ruleAuthority"},
         "obligation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleText"}]},
+        "probe": {"$ref": "probe-spec.schema.json"},
+        "allow_exception": {"type": "boolean"},
         "counterexamples": {"$ref": "#/$defs/ruleTexts"},
         "conflicts_with": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
         "policy": {"type": "boolean"},
@@ -158,6 +160,9 @@
         }
       },
       "allOf": [
+        {"if": {"anyOf": [{"required": ["probe"]}, {"required": ["allow_exception"]}]},
+         "then": {"properties": {"authority": {"const": "mandatory"},
+                                 "authorization": {"type": "object", "properties": {"kind": {"const": "owner"}}}}}},
         {"if": {"properties": {"authorization": {"type": "null"}}},
          "then": {
            "properties": {"scope": {"properties": {"level": {"const": "intent"}}}},
@@ -204,6 +209,8 @@
         "scope": {"$ref": "#/$defs/ruleScope"},
         "authority": {"$ref": "#/$defs/ruleAuthority"},
         "obligation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ruleText"}]},
+        "probe": {"$ref": "probe-spec.schema.json"},
+        "allow_exception": {"type": "boolean"},
         "counterexamples": {"$ref": "#/$defs/ruleTexts"},
         "conflicts_with": {"type": "array", "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/ruleId"}},
         "policy": {"type": "boolean"},
@@ -245,6 +252,9 @@
         "history": {"type": "array", "items": {"$ref": "#/$defs/ruleRevision"}}
       },
       "allOf": [
+        {"if": {"anyOf": [{"required": ["probe"]}, {"required": ["allow_exception"]}]},
+         "then": {"properties": {"authority": {"const": "mandatory"},
+                                 "authorization": {"type": "object", "properties": {"kind": {"const": "owner"}}}}}},
         {"if": {"properties": {"authorization": {"type": "null"}}},
          "then": {
            "properties": {"scope": {"properties": {"level": {"const": "intent"}}}},
