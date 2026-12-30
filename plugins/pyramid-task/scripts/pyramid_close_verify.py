@@ -42,12 +42,8 @@ def closure_checks(paths, plan, state, baseline, assurance):
 
 
 def current_manifest(paths, plan, state, lines):
-    manifest = trust_manifest(paths["root"], plan, state)
-    if isinstance(plan.get("coverage_gate"), dict):
-        del manifest["close_verify_digest"]
-        manifest["line_coverage_ref"] = lines["current"]["evidence_ref"]
-        manifest["close_verify_digest"] = digest(manifest)
-    return manifest
+    ref = lines["current"]["evidence_ref"] if isinstance(plan.get("coverage_gate"), dict) else None
+    return trust_manifest(paths["root"], plan, state, line_coverage_ref=ref)
 
 
 def _anchor(paths, state):

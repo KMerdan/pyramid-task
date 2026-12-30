@@ -69,7 +69,7 @@ class ContinuedValidity(unittest.TestCase):
 
         before = self.snapshot()
         with patch.object(commands, "_completion_report", side_effect=drift):
-            with self.assertRaisesRegex(core.PyramidError, "changed|stale"):
+            with self.assertRaisesRegex(core.PyramidError, "(?i)changed|stale"):
                 core.close_project(self.root, "owner")
         f.source.write_text(SOURCE)
         self.assertEqual(before, self.snapshot())

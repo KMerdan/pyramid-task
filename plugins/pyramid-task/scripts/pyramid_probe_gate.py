@@ -255,7 +255,7 @@ def _blocking_rows(rows):
             if item["effect"] == "invalidating" and item["status"] != "probe_reviewed"]
 
 
-def trust_manifest(root, plan, state):
+def trust_manifest(root, plan, state, *, line_coverage_ref=None):
     """Only publish a manifest whose exact assumption observations support closure."""
     from pyramid_verification import digest
 
@@ -284,6 +284,8 @@ def trust_manifest(root, plan, state):
                    "Faithfulness of criteria, target selection, mocks and test assertions to user intent.",
                    "OS user, runtime and interpreter, external services and undeclared inputs.",
                    "Assumption validation scope and reviewer identity beyond recorded observations."]}
+    if line_coverage_ref is not None:
+        summary["line_coverage_ref"] = line_coverage_ref
     errors = _blocking_rows(summary["assumptions"])
     if errors:
         raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
