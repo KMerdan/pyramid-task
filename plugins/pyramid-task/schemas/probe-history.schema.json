@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/probe-history.schema.json",
+  "title": "Historical execution review without approval or current verdict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "binding", "request", "historical", "exit_code"],
+  "properties": {
+    "schema": {"const": "pyramid-probe-history-v1"},
+    "binding": {"$ref": "probe-archive.schema.json#/$defs/binding"},
+    "request": {"$ref": "probe.schema.json#/properties/request"},
+    "historical": {
+      "allOf": [
+        {"$ref": "probe.schema.json#/properties/current"},
+        {"type": "object", "properties": {"proof_id": {"type": "string"}}}
+      ]
+    },
+    "exit_code": {"type": ["integer", "null"]}
+  }
+}

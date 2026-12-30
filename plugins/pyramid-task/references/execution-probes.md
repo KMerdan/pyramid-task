@@ -123,6 +123,32 @@ POSIX ownership and mode checks. The store holds local receipts outside the
 project's ordinary archival and deletion flow. Removing receipts requires new
 collection before further acceptance.
 
+### Review a past execution
+
+Use the original producer and requirement or rule with the exact proof ID.
+
+```sh
+python3 ../../scripts/pyramid.py probe --project "$ROOT" --node RESEARCH-101 --requirement EVREQ-101-01 --proof-id "$PROOF_ID" --json
+```
+
+The read-only response verifies the original request digest, execution ID,
+target results and binding in the original checkout. Read `historical` for the
+outcome at execution time. The request records input hashes, implementation
+events and the interpreter and collector fingerprints. The binding identifies
+the original contract or the rule revision and candidate fingerprint.
+
+The private store keeps each completed attempt under `proofs/PROBE-….json`,
+including failures. The original raw receipt stays there. If saving it fails,
+the current attempt remains interrupted. Keep these files for as long as you
+need to review prior decisions. Removing them loses that history. Older runs
+that predate this archive have no reconstructed record.
+
+Historical reads never offer execution approval, change the latest result or
+substitute for a missing current receipt. Use the ordinary preview to assess
+the current candidate. Do not combine `--proof-id` with `--approve`.
+
+### Recheck the candidate
+
 Preview and inspect never launch tests. Revalidate with `inspect --audit-readiness NODE --json`.
 Changing a listed file, interpreter, collector, implementation, binding or the
 project identity invalidates the affected receipt. A fresh execution needs its

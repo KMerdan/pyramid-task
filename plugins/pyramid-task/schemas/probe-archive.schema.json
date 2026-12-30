@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/probe-archive.schema.json",
+  "title": "Private historical execution and original binding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "generation", "binding", "request", "receipt"],
+  "properties": {
+    "schema": {"const": "pyramid-probe-archive-v1"},
+    "generation": {
+      "description": "Creation timestamp, restore reference and model selection generation from the original request.",
+      "type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["string", "null"]}
+    },
+    "binding": {"$ref": "#/$defs/binding"},
+    "request": {"$ref": "probe.schema.json#/properties/request"},
+    "receipt": {
+      "allOf": [
+        {"$ref": "probe-receipt.schema.json"},
+        {"type": "object", "required": ["proof_id", "execution"]}
+      ]
+    }
+  },
+  "$defs": {
+    "binding": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["revision", "fingerprint"],
+          "properties": {
+            "revision": {"type": "integer", "minimum": 1},
+            "fingerprint": {"$ref": "probe.schema.json#/$defs/digest"}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["contract_sha256"],
+          "properties": {"contract_sha256": {"$ref": "probe.schema.json#/$defs/digest"}}
+        }
+      ]
+    }
+  }
+}

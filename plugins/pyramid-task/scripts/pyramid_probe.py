@@ -28,6 +28,7 @@ from pyramid_verification import contracts, digest
 WORKER = Path(__file__).with_name("pyramid_probe_worker.py")
 MAX_INPUTS = 32 * 1024 * 1024
 MAX_OUTPUT = 128 * 1024
+MAX_ARCHIVE = 4 * 1024 * 1024
 TIMEOUT = 60
 OPTIONS = ("-I", "-B", "-S")
 
@@ -56,42 +57,53 @@ def _snapshot(root, spec):
     return contents
 
 
-def _store(root, slot, *, create=False):
+def _store(root, slot, *, create=False, archive=False):
     xdg = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
     base = Path(os.environ.get("PYRAMID_PROBE_DIR", Path(xdg) / "pyramid-task/probes-v1"))
     if not base.is_absolute() or base.is_symlink() or base.resolve().is_relative_to(root):
         raise PyramidError("Use a private absolute probe directory outside the project")
-    if create:
-        base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if base.exists():
-        mode = base.lstat()
+    folders = (base, base / "proofs") if archive else (base,)
+    for folder in folders:
+        if create:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            mode = folder.lstat()
+        except FileNotFoundError:
+            continue
         if (not stat.S_ISDIR(mode.st_mode) or not hasattr(os, "getuid")
                 or mode.st_uid != os.getuid() or mode.st_mode & 0o077):
             raise PyramidError("Probe receipts need a private owner-only directory")
-    return base / (slot + ".json")
+    return folders[-1] / (slot + ".json")
 
 
-def _read(root, slot):
-    path = _store(root, slot)
+def _read(root, slot, *, archive=False):
+    path = _store(root, slot, archive=archive)
     try:
         mode = path.lstat()
     except FileNotFoundError:
         return None
     if (not stat.S_ISREG(mode.st_mode) or mode.st_nlink != 1 or mode.st_uid != os.getuid()
-            or mode.st_mode & 0o077 or mode.st_size > MAX_OUTPUT * 4):
+            or mode.st_mode & 0o077 or mode.st_size > (MAX_ARCHIVE if archive else MAX_OUTPUT * 4)):
         raise PyramidError("Unsafe or oversized probe receipt")
     return json.loads(path.read_bytes())
 
 
-def _publish(root, slot, record):
-    path = _store(root, slot, create=True)
+def _publish(root, slot, record, *, archive=False):
+    path = _store(root, slot, create=True, archive=archive)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         pending = Path(stream.name)
         try:
-            stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True).encode())
+            data = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
+            if len(data) > (MAX_ARCHIVE if archive else MAX_OUTPUT * 4):
+                raise PyramidError("Probe receipt is too large")
+            stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-            os.replace(pending, path)
+            if archive:
+                # A completed proof ID never changes, including on a repeated execution.
+                os.link(pending, path)
+            else:
+                os.replace(pending, path)
         finally:
             pending.unlink(missing_ok=True)
 
@@ -109,14 +121,21 @@ def contributors(plan, *roots):
     return sorted(key for key in seen if nodes[key]["kind"] in EXECUTABLE_KINDS)
 
 
-def _request(root, plan, state, nid, subject, spec, fingerprint):
-    contents = _snapshot(root, spec)
+def _generation(state):
+    return [state.get("created_at"), state.get("lifecycle", {}).get("restored_from"), state.get("selection_generation")]
+
+
+def _identity(root, generation):
     meta = root / ".pyramid"
     if meta.is_symlink():
         raise PyramidError("Require canonical project metadata for probes")
     location = meta.stat()
-    identity = digest([str(root), location.st_dev, location.st_ino, state.get("created_at"),
-                       state.get("lifecycle", {}).get("restored_from"), state.get("selection_generation")])
+    return digest([str(root), location.st_dev, location.st_ino, *generation])
+
+
+def _request(root, plan, state, nid, subject, spec, fingerprint):
+    contents = _snapshot(root, spec)
+    identity = _identity(root, _generation(state))
     frontier = implementation_frontier(project_paths(root))
     workers = contributors(plan, nid)
     implementation = (frontier.get(nid) if workers == [nid] else
@@ -256,7 +275,9 @@ def _prepare(root, nid, requirement, rule):
         args = _contract_args(spec)
         nid = spec["owner"].split("/")[0]
     slot, request, contents = _request(root, plan, state, nid, *args)
-    return slot, request, contents, state["context_id"]
+    binding = (dict(revision=args[2][0], fingerprint=args[2][1]) if rule
+               else dict(contract_sha256=args[2]))
+    return slot, request, contents, state["context_id"], binding, _generation(state)
 
 
 def collect(project, node_id, *, requirement=None, rule=None, approve=None):
@@ -266,7 +287,7 @@ def collect(project, node_id, *, requirement=None, rule=None, approve=None):
         if not (root / ".pyramid/plan.json").is_file():
             raise PyramidError("No current plan to probe")
         with history_read(root) if approve is None else project_lock(project_paths(root)):
-            slot, request, contents, context = _prepare(root, node_id, requirement, rule)
+            slot, request, contents, context, binding, generation = _prepare(root, node_id, requirement, rule)
             old = _read(root, slot)
             approval = digest([request, context, old])
             data = {"schema": "pyramid-probe-v1", "request": request, "approval_sha256": approval}
@@ -282,6 +303,11 @@ def collect(project, node_id, *, requirement=None, rule=None, approve=None):
                 raise PyramidError("Probe inputs, authorization or current attempt changed during execution")
             receipt = {**pending, "execution": execution}
             receipt["proof_id"] = "PROBE-" + digest(receipt)
+            # Keep the exact request with its original binding before the current
+            # slot can be accepted. Neither lookup nor audit reads this archive.
+            archive = dict(schema="pyramid-probe-archive-v1", generation=generation,
+                           binding=binding, request=request, receipt=receipt)
+            _publish(root, receipt["proof_id"], archive, archive=True)
             _publish(root, slot, receipt)
             return {**data, "status": "collected", "current": _judge(request, receipt),
                     "exit_code": execution["exit_code"]}
@@ -289,6 +315,38 @@ def collect(project, node_id, *, requirement=None, rule=None, approve=None):
         if isinstance(exc, PyramidError):
             raise
         raise PyramidError(f"Execution evidence unavailable ({type(exc).__name__}). Check the inputs and private store.") from exc
+
+
+def historical(project, node, rule, requirement, proof_id):
+    """Check one private execution in its original checkout without renewing it."""
+    error = "No verified historical probe for this project, owner, target and proof ID"
+    if not re.fullmatch("PROBE-[a-f0-9]{64}", proof_id) or bool(rule) == bool(requirement):
+        raise PyramidError(error)
+    root = Path(project).expanduser().resolve()
+    try:
+        with history_read(root):
+            load_project(root, recover=False)
+            record = _read(root, proof_id, archive=True)
+            if not isinstance(record, dict) or record.get("schema") != "pyramid-probe-archive-v1":
+                raise PyramidError(error)
+            request, binding, receipt = record["request"], record["binding"], record["receipt"]
+            generation = record["generation"]
+            if (not isinstance(generation, list) or len(generation) != 3
+                    or any(v is not None and not isinstance(v, str) for v in generation)
+                    or set(binding) != ({"revision", "fingerprint"} if rule else {"contract_sha256"})):
+                raise PyramidError(error)
+            fingerprint = [binding["revision"], binding["fingerprint"]] if rule else binding["contract_sha256"]
+            if (request["node"] != node or request.get("rule") != rule or request.get("requirement") != requirement
+                    or request["project"] != _identity(root, generation)
+                    or request["binding_sha256"] != digest(fingerprint)):
+                raise PyramidError(error)
+            outcome = _judge(request, receipt)
+            if outcome["proof_id"] != proof_id:
+                raise PyramidError(error)
+            return dict(schema="pyramid-probe-history-v1", historical=outcome, request=request,
+                        binding=binding, exit_code=receipt["execution"]["exit_code"])
+    except (OSError, KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
+        raise PyramidError(error) from exc
 
 
 def add_commands(sub):
@@ -299,10 +357,14 @@ def add_commands(sub):
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--rule")
     target.add_argument("--requirement")
-    parser.add_argument("--approve", metavar="SHA256", help="Approve this exact preview for local execution")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--approve", metavar="SHA256", help="Approve this exact preview for local execution")
+    action.add_argument("--proof-id", help="Inspect one historical execution at its original owner and target")
     add_json(parser)
 
 
 def run(args):
+    if getattr(args, "proof_id", None) is not None:
+        return historical(args.project, args.node, args.rule, args.requirement, args.proof_id), 0
     data = collect(args.project, args.node, requirement=args.requirement, rule=args.rule, approve=args.approve)
     return data, int(args.approve is not None and data["current"]["status"] != "passed")

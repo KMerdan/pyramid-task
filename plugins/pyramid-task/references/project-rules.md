@@ -118,6 +118,18 @@ python3 ../../scripts/pyramid.py probe --project ROOT --node NODE --rule RULE-ID
 
 Read the preview and use `approval_sha256` only for an authorized execution. Run trusted inputs in an appropriate environment. The disposable input copy provides no security sandbox. Verify that the test actually distinguishes the failure from success. A scope match and successful command alone cannot establish that judgment.
 
+For a passing audit relying on a mandatory probe, use a reviewer independent
+of the contributing implementations. This also applies to aggregate audits.
+Routed work requires a Check session distinct from the Execute sessions.
+For local work the CLI compares the declaring actor with the implementers.
+Actor names alone cannot establish a person's identity.
+
+To verify the original revision and execution after a rule change, take the
+proof ID from a recorded decision or `inspect --rules NODE --full` and run
+`probe --project ROOT --node NODE --rule RULE-ID --proof-id PROBE-ID --json`.
+Use the rule's original task as the node. This [historical check](execution-probes.md#review-a-past-execution)
+keeps the current evidence unchanged.
+
 Refresh `proof_gap` after checking missing, skipped, changed or mismatched inputs. Investigate `interrupted` before retrying. Report `implementation_defect` as a failed assertion. Repair through the normal workflow and collect fresh evidence. Review `exception` separately from `passed`. Read the guard and current probe ID again after any change. A replacement proof requires a fresh review of each affected verdict before closure.
 
 ## Request a limited exception
