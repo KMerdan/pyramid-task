@@ -46,6 +46,13 @@ def current_manifest(paths, plan, state, lines):
     return trust_manifest(paths["root"], plan, state, line_coverage_ref=ref)
 
 
+def confirm_manifest(paths, plan, state, baseline, assurance, lines, manifest):
+    """Repeat after report construction, including policy changes on an ungated plan."""
+    errors, latest = closure_checks(paths, plan, state, baseline, assurance)
+    if errors or lines != latest or current_manifest(paths, plan, state, latest) != manifest:
+        raise PyramidError("Evidence changed during closure. " + " ".join(errors))
+
+
 def _anchor(paths, state):
     """Check the report against its completion event and the hash chain up to the current head."""
     name = state["lifecycle"]["completion_report"]
@@ -117,7 +124,9 @@ def close_verify(project, expected=None):
         current = None
         if not errors:
             try:
-                current = current_manifest(paths, plan, state, lines)["close_verify_digest"]
+                manifest = current_manifest(paths, plan, state, lines)
+                confirm_manifest(paths, plan, state, baseline, assurance, lines, manifest)
+                current = manifest["close_verify_digest"]
             except PyramidError as exc:
                 errors.append(str(exc))
         if current and anchor and current != anchor:

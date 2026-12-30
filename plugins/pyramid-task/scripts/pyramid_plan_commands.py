@@ -150,7 +150,8 @@ def create_project(
 
 def _require_plan_actor(current, candidate, state, actor):
     if ((has_probes(current) or has_probes(candidate))
-            and any(item.get("owner") == actor for item in state["nodes"].values())
+            and any(item.get("owner") and item["owner"].strip().casefold() == actor.strip().casefold()
+                    for item in state["nodes"].values())
             and protected_intent(current) != protected_intent(candidate)):
         raise PyramidError("Execute cannot change the approved specification while holding a task. "
                            "Return the proposed change to Plan.")
@@ -542,7 +543,7 @@ def close_project(
                 **compiled,
             }
         manifest, baseline, assurance = load_assurance_bundle(paths, plan)
-        from pyramid_close_verify import closure_checks, current_manifest
+        from pyramid_close_verify import closure_checks, confirm_manifest, current_manifest
         errors, lines = closure_checks(paths, plan, state, baseline, assurance)
         if errors:
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
@@ -573,10 +574,7 @@ def close_project(
             if decisions:
                 report["rule_decisions"] = decisions
         if "trust_manifest" in report:
-            # Files and private receipts can drift independently of the project lock.
-            errors, _ = closure_checks(paths, plan, state, baseline, assurance)
-            if errors or report["trust_manifest"] != current_manifest(paths, plan, state, lines):
-                raise PyramidError("Plan cannot close. Evidence changed during closure. " + " ".join(errors))
+            confirm_manifest(paths, plan, state, baseline, assurance, lines, report["trust_manifest"])
         if coverage_status(paths, plan, state) != lines:
             raise PyramidError("Line coverage changed during close. Review and collect fresh evidence.")
         lifecycle = lifecycle_state(state)

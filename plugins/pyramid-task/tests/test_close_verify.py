@@ -8,7 +8,6 @@ import subprocess
 import sys
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 import test_execution_probes as fixtures
 from test_execution_probes import EID, NID, PLUGIN, SOURCE, TARGET, core, sha, validate
@@ -55,6 +54,38 @@ class ContinuedValidity(unittest.TestCase):
         self.assertEqual({"passed": 1, "failed": 0, "skipped": 0}, data["parsed_counts"])
         self.assertEqual([TARGET], data["targets"])
         self.assertNotIn("raw", data)
+
+    def test_audit_cannot_commit_a_probe_that_changed_during_checks(self):
+        import pyramid_close_verify as verify
+        f = self.flow
+        f.create()
+        review = f.review(f.execute())
+        fingerprint = verify.verified_against
+
+        def change(*args):
+            candidate = fingerprint(*args)
+            f.source.write_text(SOURCE + "# changed after examination")
+            return candidate
+
+        before = self.snapshot()
+        with patch.object(verify, "verified_against", side_effect=change):
+            with self.assertRaisesRegex(core.PyramidError, "(?i)stale|changed"):
+                f.submit(review)
+        f.source.write_text(SOURCE)
+        self.assertEqual(before, self.snapshot())
+        f.submit(review)
+
+    def test_execute_cannot_publish_a_review_or_fingerprint(self):
+        f = self.flow
+        original = f.case.result
+
+        def forge(*args):
+            return dict(original(*args), verified_against={}, upstream_verdicts={}, evidence_bundle=[])
+
+        with patch.object(f.case, "result", side_effect=forge):
+            with self.assertRaisesRegex(core.PyramidError, "Execute cannot submit Check evidence"):
+                f.create()
+        self.assertIsNone(core.load_project(self.root)[2]["nodes"][NID].get("last_result"))
 
     def test_close_rechecks_final_snapshot_after_report_construction(self):
         f = self.flow
@@ -133,8 +164,27 @@ class ContinuedValidity(unittest.TestCase):
         lines = collect(self.root, "collector", None)
         self.assertTrue(lines["current"]["valid"])
         f.complete()
+        import pyramid_close_verify as verify
+        freshness = verify._freshness
+        runner = self.root / "lines.py"
+        approved = runner.read_bytes()
+
+        def change(*args):
+            rows = freshness(*args)
+            runner.write_text("# replaced during inspection")
+            return rows
+
         expected = self.inspect()["close_verify_digest"]
-        report = Path(core.close_project(self.root, "owner")["report"])
+        for lifecycle in ("active", "completed"):
+            with patch.object(verify, "_freshness", side_effect=change):
+                edited = verify.close_verify(self.root)
+            self.assertEqual(lifecycle, edited["lifecycle"])
+            self.assertFalse(edited["ready"])
+            self.assertIsNone(edited["commit_trailer"])
+            self.assertIsNone(edited["close_verify_digest"])
+            runner.write_bytes(approved)
+            if lifecycle == "active":
+                report = Path(core.close_project(self.root, "owner")["report"])
         manifest = json.loads(report.read_text())["trust_manifest"]
         self.assertEqual(lines["current"]["evidence_ref"], manifest["line_coverage_ref"])
         self.assertEqual(expected, self.inspect()["completion_digest"])
