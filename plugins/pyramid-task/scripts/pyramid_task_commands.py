@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from pyramid_errors import PyramidError
-from pyramid_coverage_io import decision
+from pyramid_coverage_io import coverage_status, decision
+from pyramid_coverage_planning import repository_coverage_blockers
 import pyramid_submission_scope as submission_scope
 from pyramid_audit_rules import examine
 from pyramid_rule_scope import claim_inputs, has_mandatory, observe_changes
@@ -675,6 +676,11 @@ def audit_node(
                 actor,
                 f"Audit failure for {nid} invalidated prior inspection evidence.",
             )
+        if result_value == "pass":
+            # Lean and rule checks can outlive the measured inputs or repository policy.
+            policy = repository_coverage_blockers(paths["root"], plan)
+            if policy or (lines and coverage_status(paths, plan, state, policy_blockers=policy) != lines):
+                raise PyramidError("Line coverage changed during audit. Review the policy and collect fresh evidence.")
         item["last_audit"] = evidence
         item["updated_at"] = ports.clock()
         event = ports.commit(

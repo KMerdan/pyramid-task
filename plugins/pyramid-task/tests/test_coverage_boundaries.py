@@ -6,7 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import test_coverage_evidence as fixture
-from pyramid_core import load_project
+from pyramid_core import PyramidError, audit_node, close_project, load_project
+import pyramid_plan_commands as closing
+import pyramid_task_commands as commands
 from pyramid_coverage_io import coverage_status
 from pyramid_files import write_json
 
@@ -40,6 +42,49 @@ class CoverageBoundaryTests(Helpers, unittest.TestCase):
         self.assertIn("changed during coverage collection", refused["error"])
         self.assertEqual("task.taken", self.latest()["type"])
         self.assertEqual("missing", self.cli("coverage")["current"]["reason"])
+
+    def test_audit_cannot_publish_an_obsolete_measurement_after_examination(self):
+        self.prepare()
+        self.joint()
+        self.collect()
+        approved = self.latest()
+        examine = commands.examine
+        data = dict(schema="audit-result-v1", target=GATE, result="pass",
+                    affected_claims=[GATE], recommended_action="advance")
+        evidence = self.fixture.write("audit.json", data)
+
+        def change(*args, **kwargs):
+            result = examine(*args, **kwargs)
+            self.runner("\n# revised between the first check and publication\n")
+            return result
+
+        with patch.object(commands, "examine", side_effect=change):
+            with self.assertRaisesRegex(PyramidError, "coverage changed during audit"):
+                audit_node(self.root, GATE, "reviewer", "pass", evidence)
+        self.assertEqual(approved, self.latest())
+        self.assertEqual("stale", self.cli("coverage")["current"]["reason"])
+        self.runner("")  # Restore the submitted proof's inputs before recollecting.
+        self.collect()
+        self.audit(GATE)
+        self.assertEqual("audit.pass", self.latest()["type"])
+
+    def test_new_repository_floor_during_close_blocks_an_ungated_plan(self):
+        runner = self.harness(self.plan)
+        self.cli_create(self.plan)
+        runner.complete()
+        before = self.snapshot()
+        make_report = closing._completion_report
+
+        def add_floor(*args, **kwargs):
+            report = make_report(*args, **kwargs)
+            fixture.planning.CoveragePlanningTests.repository_floor(self, self.policy)
+            return report
+
+        with patch.object(closing, "_completion_report", side_effect=add_floor):
+            with self.assertRaisesRegex(PyramidError, "coverage changed during close"):
+                close_project(self.root, "owner")
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual("policy_mismatch", self.cli("coverage")["current"]["reason"])
 
     def test_a_linked_report_is_not_evidence(self):
         self.prepare()
