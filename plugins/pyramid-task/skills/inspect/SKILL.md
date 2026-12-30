@@ -5,6 +5,8 @@ description: Inspect Pyramid status, readiness, evidence gaps or task details, a
 
 # Inspect a Pyramid Task Plan
 
+For an explicit request to discover projects, follow `../../references/intent-inventory.md` and limit `intents discover --root DIR` to named roots. Keep cross-project results out of model packets.
+
 On a session restart, use `inspect --project ROOT --continuation --json` to locate working and paused tasks. Add a node after `--continuation` for details. Follow `../../references/working-checkpoints.md` before relying on a local draft.
 
 For acceptance and evidence together, start with `inspect --project ROOT --status NODE --json` for each affected primary node. Use `focus` for readiness, `evidence` for valid RUNs and `audited_runs` for matches from the producer’s passing audit. Recheck after relevant changes. Avoid duplicate readiness or harness queries for facts already shown. A valid observation never clears a failed check. Use `--full` for omissions or complete contracts. Omit NODE for overall progress. Recheck live prerequisites before delegating.

@@ -69,12 +69,17 @@ def build_parser() -> argparse.ArgumentParser:
     pyramid_resources.add_commands(sub)
     import pyramid_cli_storage
     pyramid_cli_storage.add_commands(sub)
+    import pyramid_cli_intents
+    pyramid_cli_intents.add_commands(sub)
     parser.set_defaults(command_catalog=tuple(sub.choices))
     return parser
 
 
 def emit(data: dict[str, Any], as_json: bool = False) -> int:
-    if not as_json and data.get("schema") == "verification-assessment-v1":
+    if not as_json and data.get("schema") == "pyramid-intents-v1":
+        from pyramid_cli_intents import render
+        rendered = render(data)
+    elif not as_json and data.get("schema") == "verification-assessment-v1":
         from pyramid_strategy import render
         rendered = render(data)
     elif not as_json and data.get("schema") in ("pyramid-status-v1", "pyramid-node-status-v1"):
@@ -92,6 +97,9 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.command == "intents":
+        import pyramid_cli_intents
+        return pyramid_cli_intents.run(args)
     if args.command == "storage":
         import pyramid_cli_storage
         return pyramid_cli_storage.run(args)
