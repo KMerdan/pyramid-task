@@ -43,3 +43,72 @@ def probe_errors(probe):
         if source not in protected:
             return [f"probe.protected must pin the test source {source}"]
     return []
+
+
+def has_probes(plan):
+    nodes = plan.get("nodes")
+    return isinstance(nodes, list) and any(
+        isinstance(ev.get("verification"), dict) and "probe" in ev["verification"]
+        for node in nodes if isinstance(node, dict) and node.get("selection") == "primary"
+        and isinstance(node.get("required_evidence"), list)
+        for ev in node["required_evidence"] if isinstance(ev, dict))
+
+
+def placeholder(text):
+    return (not isinstance(text, str) or not text.strip()
+            or re.search(r"\b(TODO|TBD|FIXME)\b|\|\|\s*(true\b|:|exit\s+0\b)", text, re.I) is not None
+            or text.strip().casefold().rstrip(".;") in {"", "true", "1=1", "1 == 1", "pass", "exit 0"})
+
+
+def atom_bindings(plan):
+    """Collect links to an actual target of a probe covering the criterion."""
+    bindings = {}
+    for node in plan["nodes"]:
+        if node["selection"] != "primary":
+            continue
+        for ev in node["required_evidence"]:
+            verification = ev.get("verification", {})
+            for atom, link in verification.get("lean_bindings", {}).items():
+                bindings.setdefault(atom, []).append((node["id"], ev["id"], link["criterion"], link["target"]))
+    return bindings
+
+
+def binding_errors(spec):
+    links = spec["lean_bindings"]
+    if not isinstance(links, dict) or not 1 <= len(links) <= 10:
+        return ["lean_bindings needs 1–10 atom links"]
+    for atom, link in links.items():
+        if (not isinstance(atom, str) or not re.fullmatch("[a-z][a-z0-9_]{0,39}", atom)
+                or not isinstance(link, dict) or set(link) != {"criterion", "target"}
+                or link["criterion"] not in spec.get("criteria", [])
+                or link["target"] not in spec["probe"]["targets"]):
+            return ["lean_bindings must map atoms to covered criteria and declared test targets"]
+    return []
+
+
+def assumption_errors(plan):
+    errors = []
+    primary = {n["id"]: n for n in plan["nodes"] if n["selection"] == "primary"}
+    for item in plan["intent"]["assumptions"]:
+        if "status" in item or "validated" in item:
+            errors.append("A plan cannot declare its own assumptions validated")
+        if "validity" not in item:
+            continue
+        rule = item["validity"]
+        if (not isinstance(rule, dict) or not set(rule) <= {"effect", "linked_nodes", "requirement", "review_by", "files"}
+                or rule.get("effect") not in ("invalidating", "scoping")
+                or not isinstance(rule.get("linked_nodes"), list) or not rule["linked_nodes"]
+                or any(not isinstance(nid, str) or nid not in primary for nid in rule["linked_nodes"])
+                or len(rule["linked_nodes"]) != len(set(rule["linked_nodes"]))
+                or not isinstance(rule.get("files", {}), dict) or len(rule.get("files", {})) > 32
+                or not all(_input(k) and isinstance(v, str) and SHA.fullmatch(v)
+                           for k, v in rule.get("files", {}).items())
+                or ("review_by" in rule and (not isinstance(rule["review_by"], str)
+                    or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", rule["review_by"])))):
+            errors.append(f"{item['id']}: invalid assumption validity contract")
+        elif rule["effect"] == "invalidating" or "requirement" in rule:
+            node = primary.get(item.get("validation_node"), {})
+            if not any(e["id"] == rule.get("requirement") and isinstance(e.get("verification"), dict)
+                       and "probe" in e["verification"] for e in node.get("required_evidence", [])):
+                errors.append(f"{item['id']}: link validation_node to one of its own probe requirements")
+    return errors

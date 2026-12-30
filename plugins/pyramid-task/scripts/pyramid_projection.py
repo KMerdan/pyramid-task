@@ -425,6 +425,15 @@ def _report_markdown(report: dict[str, Any]) -> str:
     lines.extend(f"- `{item['id']}` — {item['title']}" for item in report["verified_primary_nodes"])
     lines.extend(["", "## Residual Risks", ""])
     lines.extend(f"- {item}" for item in report["residual_risks"] or ["None recorded"])
+    manifest = report.get("trust_manifest")
+    if manifest:
+        lines.extend(["", "## Execution evidence", "", f"Closure digest `{manifest['close_verify_digest']}`", ""])
+        for nid, row in manifest["nodes"].items():
+            lines.append(f"- `{nid}` {row['strength']} · {len(row['probes'])} probes, "
+                         f"{len(row['judgment_only'])} review-only criteria")
+        lines.extend(f"- `{item['id']}` {item['status']} ({item['effect']})" for item in manifest["assumptions"])
+        lines.extend(["", "## Uncovered trust assumptions", ""])
+        lines.extend(f"- {item}" for item in manifest["uncovered"])
     lines.append("")
     return "\n".join(lines)
 

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/probe-receipt.schema.json",
+  "title": "Local probe attempt or receipt",
+  "type": "object", "additionalProperties": false, "required": ["request_sha256", "attempt"],
+  "properties": {
+    "request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "attempt": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    "execution": {
+      "type": "object", "additionalProperties": false, "required": ["exit_code", "raw"],
+      "properties": {
+        "exit_code": {"type": ["integer", "null"]},
+        "raw": {"type": ["string", "null"], "maxLength": 131072}
+      }
+    },
+    "proof_id": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"}
+  },
+  "dependentRequired": {"proof_id": ["execution"], "execution": ["proof_id"]}
+}

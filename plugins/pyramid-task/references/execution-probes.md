@@ -1,0 +1,162 @@
+# Approved unittest evidence
+
+Use a probe when specific Python tests can check a criterion. Keep the regular
+[development harness](development-harness.md) for observations, artifacts, reuse
+and reviews. A probe adds a host-observed execution to those requirements. Existing
+plans keep their current behavior until a primary requirement opts in.
+
+## Declare the tests first
+
+In a schema 2 plan, set the producer's `verification.method` to `command`.
+Include the same ordered file list in `verification.inputs` and `probe.inputs`.
+Add the following field to `verification`. Replace the digest with the SHA-256
+of the actual reviewed test file.
+
+```json
+{
+  "probe": {
+    "adapter": "python-unittest-v1",
+    "targets": ["test_operation.Check.test_supported", "test_operation.Check.test_unknown"],
+    "inputs": ["operation.py", "test_operation.py"],
+    "protected": {
+      "test_operation.py": "849a01e698fd9efb2158f2e4d3cb4c7419464289d35b47ae0b44f71343968393"
+    }
+  }
+}
+```
+
+Use exact `module.Case.test_method` identities. Declare 1–64 unique cases and
+1–256 regular files under the project, at most 32 MiB in total. List every
+imported module, fixture and package initializer the tests need. Globs, links,
+compiled Python files, repository metadata and generated task pages are excluded.
+Pin every target's source module in `protected`. Pin helpers and expected results
+too when changing them would weaken the checks. For example, run this from the
+project root after reviewing the assertions.
+
+```sh
+python3 -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path("test_operation.py").read_bytes()).hexdigest())'
+```
+
+On a plan with probes, the runtime rejects placeholder criteria and obvious
+success-forcing procedures. For Lean formulas, map each Boolean atom to a
+covered criterion and a declared test on its producer. For example, add
+`"lean_bindings": {"valid": {"criterion": "AC-101-01", "target": "test_operation.Check.test_supported"}}`
+to `verification`. Review the translation and its missing cases independently.
+Binding establishes traceability. The runtime cannot decide whether the test
+actually measures the intended condition.
+
+Keep plan changes in the normal replan process. Changes to primary criteria,
+verification contracts, pinned sources, Lean acceptance or assumptions require
+explicit owner approval before using `--allow-intent-change`. Submit suggested
+corrections to Plan. Never remove a probe to excuse a missing observation.
+
+## Preview, approve and check
+
+After the normal `implemented` update, preview the exact run. A consumer of
+`reuse` can request the same producer's execution using the consumer's own
+requirement. For a scoped project rule with a probe use `--rule RULE_ID`
+in place of `--requirement EVREQ-101-01`.
+
+```sh
+python3 ../../scripts/pyramid.py probe --project "$ROOT" --node RESEARCH-101 --requirement EVREQ-101-01 --json
+```
+
+Inspect `request` and `current`. Reuse an applicable pass. Before authorizing a
+new execution, review the target source, all staged inputs, interpreter and
+collector fingerprints, options, workspace and side effects. Run only trusted
+code in an appropriate environment. The collector runs Python with `-I -B -S`,
+the standard library and a disposable working copy of the listed files. It
+supplies only the copy as `HOME` and `TMPDIR` and the system default `PATH`.
+Project tests run with the host user's permissions and may contact external
+services. The copy does **not** sandbox them.
+
+Approve only the reviewed `approval_sha256`. A stale approval is rejected.
+
+```sh
+python3 ../../scripts/pyramid.py probe --project "$ROOT" --node RESEARCH-101 --requirement EVREQ-101-01 --approve "$APPROVAL_SHA256" --json
+```
+
+Every attempt supersedes its predecessor, even if interrupted. The host checks
+the exit status and each exact ordered case. A pass requires each target once,
+without skips, expected failures or extra cases. The runner times out after 60
+seconds. A non-passing execution returns CLI status 1. A rejected request returns
+status 2. Review `current.reason` and preserve any diagnosis in the normal audit.
+
+| Observation | Action |
+| --- | --- |
+| Missing, stale, wrong or skipped targets | Record `proof_gap` and retain implemented work. |
+| Required assertion failed | Reproduce it and record `implementation_defect` for repair. |
+| Collector interrupted or fixture raised an error | Diagnose the cause and record interruption or an external prerequisite. |
+| Every target passed | Examine the assertions, limitations and coverage before endorsing them. |
+
+For a passing `audit-result-v1`, include exactly one entry per local
+probe-backed requirement. Copy the actual `current.proof_id`. For routed work,
+use `reviewer: "check"` and a Check session distinct from Execute. Otherwise
+use the submitting audit actor, distinct from the implementer. Actor strings
+are declarations and do not authenticate people.
+
+```json
+{
+  "evidence_bundle": [
+    {
+      "requirement": "EVREQ-101-01",
+      "proof_id": "PROBE-<64 hex digits from the approved execution>",
+      "reviewer": "checker",
+      "adequacy": "Both cases call the current implementation. One accepts the supported code and the other checks rejection of an unknown code."
+    }
+  ]
+}
+```
+
+Check the actual semantic claim. If it concerns **every** unknown code, one
+negative example may leave a material gap. Record failures through ordinary
+failed `checks`. Do not publish `evidence_bundle` on a failed audit. The runtime
+adds `upstream_verdicts` when recording a pass.
+
+## Keep evidence current
+
+The latest raw case report, exit code and request digest live in the host
+user's private `$XDG_STATE_HOME/pyramid-task/probes-v1` directory. The default
+state home is `~/.local/state`. `PYRAMID_PROBE_DIR` may select another absolute,
+owner-only directory outside the project. Keep it private. This adapter requires
+POSIX ownership and mode checks. The store holds local receipts outside the
+project's ordinary archival and deletion flow. Removing receipts requires new
+collection before further acceptance.
+
+Preview and inspect never launch tests. Revalidate with `inspect --audit-readiness NODE --json`.
+Changing a listed file, interpreter, collector, implementation, binding or the
+project identity invalidates the affected receipt. A fresh execution needs its
+own endorsement. Refresh affected harness observations and dependent verdicts.
+Unrelated file edits need no execution. Previously recorded events retain their
+historical meaning.
+
+Optionally add `validity` to an intent assumption. An `invalidating` assumption
+needs a primary `validation_node` and its own probe requirement. A validation
+link can coexist with file pins and a UTC review deadline.
+
+```json
+{
+  "id": "ASSUMPTION-01",
+  "statement": "The interface still uses the reviewed operation codes.",
+  "confidence": "medium",
+  "validation_node": "RESEARCH-101",
+  "validity": {
+    "effect": "invalidating",
+    "requirement": "EVREQ-101-01",
+    "linked_nodes": ["TASK-201"],
+    "review_by": "2027-03-01T00:00:00Z"
+  }
+}
+```
+
+Set `validity.files` to a map of project-relative file names and SHA-256 digests
+for additional drift triggers. A missing endorsement, exception on the validating
+node, changed pin or expired deadline blocks closure for `invalidating` entries.
+Use `scoping` for disclosed limits. Neither form supplies missing evidence.
+
+Closure rechecks required evidence and publishes `trust_manifest` in the final
+report. It records probe IDs, audit and upstream digests, review-only criteria,
+exceptions, assumptions and remaining trust limits. Review-only claims and
+exceptions qualify dependent nodes. The completion event anchors the manifest's
+`close_verify_digest`. A later source change can make a past conclusion
+inapplicable while leaving the original completion history intact.

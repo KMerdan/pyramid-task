@@ -2,6 +2,8 @@
 
 Use this contract when planning or changing proof, setting up a missing probe, collecting evidence, or recovering stale evidence. The harness grows with the current outcome, not with a tool checklist. `plan.json` owns it; `docs/tasks/DEVELOPMENT_HARNESS.md` and task packets are generated views. Do not maintain a second handwritten acceptance guide in `CLAUDE.md` or `AGENTS.md`; link to the generated view if useful.
 
+For exact Python unittest targets, use [approved execution probes](execution-probes.md). Pin reviewed tests before implementation and collect the host receipt after the implementation update.
+
 ## Plan the smallest sufficient proof
 
 Define commands and inputs together. Wide package globs can invalidate many

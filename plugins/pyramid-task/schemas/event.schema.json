@@ -23,6 +23,7 @@
     "payload": {
       "type": "object",
       "properties": {
+        "close_verify_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "preview_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "holds": {
           "type": "array", "items": {

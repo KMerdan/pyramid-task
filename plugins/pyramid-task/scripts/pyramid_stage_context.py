@@ -291,6 +291,12 @@ def stage_context(paths, plan, state, binding, packet, budget, baseline, assuran
             reclaimed = max(0, len(encode_context(locators).encode()) - len(encode_context(projected).encode()))
             background.insert(0, (source + "#/progress", handoff["progress"]))
         if operation == "audit":
+            from pyramid_probe_spec import has_probes
+            if has_probes(plan):
+                from pyramid_probe import evidence
+                current = evidence(paths["root"], plan, state, nid)
+                if current:
+                    required["task"]["execution_probes"] = current
             blockers = (_audit_prerequisite_errors(plan, state, nodes[nid]) +
                         _audit_proof_dependencies(paths, plan, state, nodes[nid]) +
                         _proof_errors(paths, plan, state, {nid}) + packet.get("assurance", {}).get("blockers", []))

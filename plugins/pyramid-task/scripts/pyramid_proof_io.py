@@ -21,8 +21,14 @@ def _proof_errors(paths, plan, state, targets=None, *, _scan=None):
     selected = set(targets) if targets is not None else {
         node["id"] for node in plan["nodes"] if node["selection"] == "primary"
     }
-    return [f"{nid}: {blocker}" for nid in sorted(selected)
-            for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"]]
+    errors = [f"{nid}: {blocker}" for nid in sorted(selected)
+              for blocker in proof_readiness(paths["root"], plan, state, nid, _scan=_scan)["blockers"]]
+    if targets is None:
+        from pyramid_probe_spec import has_probes
+        if has_probes(plan):
+            from pyramid_probe_gate import assumption_blockers
+            errors.extend(assumption_blockers(paths["root"], plan, state))
+    return errors
 
 
 def _audit_proof_dependencies(paths, plan, state, node, *, _scan=None):

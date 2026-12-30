@@ -205,8 +205,8 @@ def automatic_checks(paths, plan, check, memory):
     return output, results
 
 
-def refused_by_audit(paths, plan, state, nid, output):
-    problem = refusal(paths, plan, state, nid, load_json(Path(output)))
+def refused_by_audit(paths, plan, state, nid, output, receipt):
+    problem = refusal(paths, plan, state, nid, load_json(Path(output)), receipt=receipt)
     return problem and f"The saved result {output} would be refused: {problem}"
 
 
@@ -251,7 +251,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
                 """The first completed result that `audit` accepts. It needs no other request, even if a later one stopped."""
                 for done in () if retry_denied else results:
                     digest = done["model_run"]["output_sha256"]
-                    problem = refused.get(digest) or refused_by_audit(paths, plan, state, nid, done["output"])
+                    problem = refused.get(digest) or refused_by_audit(paths, plan, state, nid, done["output"], done["model_run"])
                     if not problem:
                         return {**done, **beside(stop)}
                     refused[digest] = problem
@@ -294,7 +294,7 @@ def run_check(paths, plan_id, policy_hash, nid, budget, *, targeted=False, gener
         if not result:
             return {"status": "superseded"}
         with project_lock(paths):
-            problem = refused_by_audit(paths, plan, state, nid, output)
+            problem = refused_by_audit(paths, plan, state, nid, output, result["model_run"])
         return {**({"status": "waiting", "blockers": audit_again([problem])} if problem else
                    {"status": "ready", "output": str(output), "model_run": result["model_run"]}),
                 **{key: result[key] for key in ("reason", "interruption", "hold_sha256") if key in result}}

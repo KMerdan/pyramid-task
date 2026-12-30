@@ -167,7 +167,7 @@ def unsubmitted_checks(paths, plan, state, checks, receipts, submitted, receipt_
             entry["unreadable"] = "Its result file is not available, so its failed checks are unknown"
         sources = files.get(digest, [receipt])
         problem = (check.ledger.unproven(nid) if current_receipt is None
-                   else result and refusal(paths, plan, state, nid, result))
+                   else result and refusal(paths, plan, state, nid, result, receipt=record))
         if problem:
             entry["refused"] = {"output_sha256": entry.pop("output_sha256"), "reason": problem}
             if current_receipt is None:

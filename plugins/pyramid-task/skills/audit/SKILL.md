@@ -21,6 +21,8 @@ When both views are needed at the same point, use `inspect --audit-readiness <ta
 
 For a schema-2 plan, read `../../references/development-harness.md` and use `inspect --harness <target>` for fresh capture templates. View required captures and evaluate the visual claim; a screenshot filename is not review. Missing capability blocks acceptance. Reuse observations across parent/task/inspection claims without conflating their distinct obligations. Record failure through ordinary failed checks even when passing proofs are unavailable.
 
+For a declared `verification.probe`, follow `../../references/execution-probes.md`. Review the approved run and assertions independently. Bind each endorsement to its current proof ID.
+
 ## Workflow
 
 1. Use `inspect --status <target> --json` for readiness under `focus` and proof options under `evidence`, or `--audit-readiness <target>` for readiness alone. Use `--full` for omissions, routing or full acceptance criteria. Check each RUN against the required scope and independence. Use `audited_runs` to identify matches from the producer’s passing audit. Read blockers, refresh IDs and `audit_guard` from readiness. Determine whether the target is an implementation, internal joint gate, demonstrable-increment gate, outcome, or intent; load related nodes only when that claim requires them.
