@@ -80,6 +80,14 @@ def checked_file(path):
     return True
 
 
+def generation_of(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size
+
+
 def previous(path):
     if not checked_file(path):
         return None, False
@@ -112,7 +120,30 @@ def key(observation):
     return fingerprint([observation["root"], observation["identities"]["project"]["metadata"]])
 
 
-def refresh(project, *, event_id=None):
+@contextmanager
+def publishing(folder):
+    """Serialize local decisions with the atomic replace, never wait on a project here."""
+    if fcntl is None:
+        raise PyramidError("Private inventory writes require locking")
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        deadline = time.monotonic() + 0.5
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+        if not os.path.samestat(os.fstat(fd), folder.lstat()):
+            raise PyramidError("Private inventory changed")
+        yield
+    finally:
+        os.close(fd)
+
+
+def refresh(project, *, event_id=None, discovered_guard=None):
     """Reconcile one named source. Return 'repaired' for damaged local coverage."""
     paths = project_paths(project)
     root, meta = paths["root"], paths["meta"]
@@ -132,10 +163,15 @@ def refresh(project, *, event_id=None):
             raise PyramidError("Unverified inventory source")
         # Native directories survive moves and intent switches. The shard key is
         # just a lookup hint. Continuity still requires the shared identity rules.
+        if discovered_guard and seen["guard"] != discovered_guard:
+            raise PyramidError("Discovery observation changed")
         path = directory(root) / (key(seen) + ".json")
+        generation = generation_of(path)
         prior, damaged = previous(path)
         plan = load_json(paths["plan"])
         if prior:
+            if discovered_guard and prior["path"] != seen["path"]:
+                raise PyramidError("Review the move with intents relink")
             continuity(prior, seen, evidence, paths, plan)
         revision = seen["revision"]
         if event_id and (revision["event"] or {}).get("id") != event_id:
@@ -146,9 +182,10 @@ def refresh(project, *, event_id=None):
         # observe validated these files under this same lock, including ledger integrity.
         entries = load_json(meta / "history/head.json")["entries"] if revision["ledger"] else []
         value = inventory.record(seen, plan, load_json(paths["state"]), entries)
-        if before != source.stamp(root):
-            raise PyramidError("Source changed during inventory refresh")
-        durable(path, value)
+        with publishing(path.parent):
+            if generation != generation_of(path) or before != source.stamp(root):
+                raise PyramidError("Source changed during inventory refresh")
+            durable(path, value)
         return "repaired" if damaged else "updated"
 
 

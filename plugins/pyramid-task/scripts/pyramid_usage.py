@@ -115,7 +115,7 @@ class UsageRecorder:
 
     @classmethod
     def start(cls, args, version: str):
-        if not collection_enabled() or (args.command == 'inspect' and getattr(args, 'usage', False)):
+        if not collection_enabled() or args.command == 'intents' or (args.command == 'inspect' and getattr(args, 'usage', False)):
             return None
         connection = None
         try:

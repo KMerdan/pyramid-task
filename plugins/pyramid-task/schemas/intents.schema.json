@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/intents.schema.json",
+  "title": "User-requested cross-project intent observations",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "authority", "action", "observed_at", "coverage", "rows",
+               "total", "returned", "omitted", "offset", "next_offset", "published"],
+  "properties": {
+    "schema": {"const": "pyramid-intents-v1"},
+    "authority": {"const": "reference_only"},
+    "action": {"enum": ["discover"]},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "total": {"$ref": "#/$defs/count"},
+    "returned": {"$ref": "#/$defs/count"},
+    "omitted": {"$ref": "#/$defs/count"},
+    "offset": {"$ref": "#/$defs/count"},
+    "next_offset": {"type": ["integer", "null"], "minimum": 0},
+    "published": {"$ref": "#/$defs/count"},
+    "rows": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/row"}},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "paths", "indexed", "complete", "excluded", "gaps"],
+      "properties": {
+        "scope": {"enum": ["selected", "known"]},
+        "paths": {"$ref": "#/$defs/count"},
+        "indexed": {"$ref": "#/$defs/count"},
+        "complete": {"type": "boolean"},
+        "excluded": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+        "gaps": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "optional": {"type": ["string", "null"]},
+    "row": {
+      "type": "object", "additionalProperties": false,
+      "required": ["selector", "plan_id", "title", "path", "role", "lifecycle", "active", "location", "freshness",
+                   "graph_version", "last_activity", "validated_at", "closure_ready", "archive_id",
+                   "closure_cycles", "unfinished_count", "paused_count", "reasons", "next_action"],
+      "properties": {
+        "selector": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "plan_id": {"type": "string"},
+        "title": {"$ref": "#/$defs/optional"},
+        "path": {"type": "string"},
+        "role": {"enum": ["project", "history", "example", "backup", "copy-candidate"]},
+        "active": {"type": "boolean"},
+        "lifecycle": {"enum": ["active", "completed", "archived", "historical"]},
+        "location": {"enum": ["verified", "moved", "absent", "replaced", "unreachable", "uncertain"]},
+        "freshness": {"enum": ["verified", "last_known"]},
+        "graph_version": {"type": ["integer", "null"], "minimum": 1},
+        "last_activity": {"type": ["string", "null"], "format": "date-time"},
+        "validated_at": {"type": "string", "format": "date-time"},
+        "closure_ready": {"type": ["boolean", "null"]},
+        "archive_id": {"$ref": "#/$defs/optional"},
+        "closure_cycles": {"$ref": "#/$defs/count"},
+        "unfinished_count": {"$ref": "#/$defs/count"},
+        "paused_count": {"$ref": "#/$defs/count"},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "next_action": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

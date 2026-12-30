@@ -32,6 +32,7 @@ def inventory(*, stock=False):
     expected = dict(CONTRACT["actions"])
     if stock:
         expected.pop("checkpoint", None)
+        expected.pop("intents", None)
         expected.pop("resources", None)
         expected.pop("storage", None)
         expected["models"] = {k: v for k, v in expected["models"].items() if k not in {"confirm", "preflight", "consent", "collect", "budget", "diagnose", "pin", "reselect"}}
