@@ -32,9 +32,8 @@ from pyramid_state import context_identity
 from pyramid_state import default_lifecycle
 from pyramid_state import lifecycle_state
 from pyramid_state import lifecycle_status
-from pyramid_state import validate_state
-from pyramid_storage import load_assurance_bundle
-from pyramid_validation import validate_candidate, validate_plan
+from pyramid_storage import load_assurance_bundle, load_project
+from pyramid_validation import validate_candidate
 from typing import Any
 import copy
 import shutil
@@ -495,11 +494,8 @@ def restore_project(
             return restore_cold(root, name, actor, reason, expected_version, ports)
     source, manifest = _resolve_archive(project, archive_reference)
     require_supported_project(project_paths(source))
-    source_plan = load_json(source / ".pyramid" / "plan.json")
-    source_state = load_json(source / ".pyramid" / "state.json")
-    validation_errors = validate_plan(source_plan) + validate_state(source_plan, source_state)
-    if validation_errors:
-        raise PyramidError("Archived plan is invalid:\n- " + "\n- ".join(validation_errors))
+    # Verify the committed generation before archiving any current work.
+    _, source_plan, source_state = load_project(source, recover=False)
     paths = project_paths(project)
     current_archive: dict[str, Any] | None = None
     rules, moved = source_state.get("rules"), []
@@ -511,6 +507,11 @@ def restore_project(
         current_archive = archive_project(project, actor, f"Restore {archive_reference}: {reason}",
                                           expected_version=expected_version, ports=ports, _origin=_origin, _rules=kept)
     with project_lock(paths):
+        if current_archive is None and any(paths[k].exists() for k in ("plan", "state", "head", "project")):
+            raise PyramidError("Current project is incomplete or changed. Recover it before restore.")
+        _, checked_plan, checked_state = load_project(source, recover=False)
+        if source_plan != checked_plan or source_state != checked_state:
+            raise PyramidError("Archived project changed during restore. Review the archive again.")
         if current_archive is not None:
             _, _, frozen = ports.read_project(project)
             if frozen.get("rules") != kept or lifecycle_state(frozen)["archive_id"] != current_archive["archive_id"]:
