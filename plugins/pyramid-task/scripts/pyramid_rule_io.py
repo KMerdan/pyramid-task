@@ -9,7 +9,7 @@ from pyramid_errors import PyramidError
 from pyramid_files import load_json
 from pyramid_identity import named
 from pyramid_local import native
-from pyramid_rules import documents_needed, preview, records, settle, view
+from pyramid_rules import MAX_RULES, documents_needed, preview, records, settle, view
 from pyramid_state import context_identity
 from pyramid_storage import load_project
 from pyramid_worktree import git
@@ -75,9 +75,11 @@ def settle_rules(root, plan, container, *, actor, at, approval=None):
 
 def inspect_rules(project, full=False, node_id=None):
     paths, plan, state = load_project(project, recover=False)
-    latest = [chain[-1] for chain in records(state.get("rules")).values()]
+    latest = [chain[-1] for _, chain in sorted(records(state.get("rules")).items())]
+    if not full and not node_id:
+        latest = latest[:MAX_RULES]
     report = view(plan, state, _documents(paths["root"], documents_needed(latest), commits=False),
-                  context=context_identity(plan, state), full=full)
+                  context=context_identity(plan, state), full=full, scoped=bool(node_id))
     if node_id:
         from pyramid_rule_scope import inspection
         return inspection(paths["root"], plan, state, report, node_id, full=full)

@@ -29,6 +29,8 @@ RULE_ID = re.compile(r"RULE-[A-Z0-9](?:[A-Z0-9-]{0,78}[A-Z0-9])?")
 SHA = re.compile(r"[a-f0-9]{64}")
 COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
 TEXT, ITEMS, REQUESTS = 2000, 20, 50
+MAX_RULES = 64
+MAX_ENTRIES = 4096
 # What may follow a rule ID in a policy document. Anything else leaves the rule unclear.
 LABELS = {
     "": "statement",
@@ -247,14 +249,45 @@ def record_errors(state):
     return errors
 
 
+def _observation_paths(files):
+    return (isinstance(files, dict) and len(files) <= MAX_ENTRIES
+            and all(_relative(path) and SHA.fullmatch(value) for path, value in files.items()))
+
+
+def _observation_valid(row, fields):
+    return (not _shape(row, ("revision", "version", *fields))
+            and _count(row["revision"], 1) and _count(row["version"], 1))
+
+
 def task_record_errors(node, item):
     """Validate remembered input digests and historical decisions, never grant authority from them."""
     try:
         for rid, value in item.get("rule_inputs", {}).items():
-            if not RULE_ID.fullmatch(rid) or (value is not None and not SHA.fullmatch(value)):
+            if not RULE_ID.fullmatch(rid):
+                raise ValueError
+            if value is None:
+                continue
+            if isinstance(value, dict):
+                if not _observation_valid(value, ("files",)) or not _observation_paths(value["files"]):
+                    raise ValueError
+            elif not SHA.fullmatch(value):
                 raise ValueError
         changes = item.get("rule_changes", [])
-        if (not isinstance(changes, list) or len(set(changes)) != len(changes)
+        if isinstance(changes, dict):
+            for rid, row in changes.items():
+                if not RULE_ID.fullmatch(rid):
+                    raise ValueError
+                if row is None:
+                    continue
+                if (not _observation_valid(row, ("started", "paths", "observed"))
+                        or not _count(row["started"], 1) or row["started"] >= row["version"]):
+                    raise ValueError
+                paths = row["paths"]
+                if (not isinstance(paths, list) or not 1 <= len(paths) <= MAX_ENTRIES
+                        or len(set(paths)) != len(paths) or not all(map(_relative, paths))
+                        or not _observation_paths(row["observed"]) or not set(row["observed"]).issubset(paths)):
+                    raise ValueError
+        elif (not isinstance(changes, list) or len(set(changes)) != len(changes)
                 or not all(map(RULE_ID.fullmatch, changes))):
             raise ValueError
         if "rule_decisions" in item:
@@ -735,18 +768,33 @@ def _conflicts(latest, plan_id):
     return result
 
 
-def view(plan, state, documents, *, context, full=False):
+def view(plan, state, documents, *, context, full=False, scoped=False):
     """Bounded read model. It reports authority and never confers any."""
     chains = records(state.get("rules"))
     latest = {rid: chain[-1] for rid, chain in chains.items()}
     known = {item["recorded"]["proposal_sha256"] for chain in chains.values() for item in chain}
     places = {_place(item) for chain in chains.values() for item in chain}
+    selected = sorted(latest.items())
+    if not full and not scoped:
+        selected = selected[:MAX_RULES]
     shown = [{"id": rid, "in_force": in_force(item, plan["plan_id"]),
               "source_status": _source_status(item, plan, documents), **copy.deepcopy(item),
               **({"history": copy.deepcopy(chains[rid][:-1])} if full else {})}
-             for rid, item in sorted(latest.items())]
+             for rid, item in selected]
     unread = [] if proposal_errors(plan) else [
         {"id": item["id"], "action": item["action"]} for item in plan.get("rule_proposals", [])
         if digest(item) not in known and (item["action"] == "retire" or _place(_filled(item)) not in places)]
-    return {"schema": VIEW, "context": context, "rules": shown,
-            "conflicts": _conflicts(latest, plan["plan_id"]), "unrecorded": unread}
+    report = {"schema": VIEW, "context": context, "rules": shown,
+              "conflicts": _conflicts(latest, plan["plan_id"]), "unrecorded": unread}
+    if not full and not scoped:
+        compact_view(report, len(latest))
+    return report
+
+
+def compact_view(report, rule_count):
+    """Apply limits after scope selection. Never hide the presence of additional obligations."""
+    for key, count in (("rules", rule_count), ("conflicts", len(report["conflicts"]))):
+        report[key] = report[key][:MAX_RULES]
+        if count > len(report[key]):
+            report[key + "_omitted"] = count - len(report[key])
+            report["next_action"] = "Run inspect --rules --full for all rules and conflicts."

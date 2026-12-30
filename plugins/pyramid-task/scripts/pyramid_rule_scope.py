@@ -18,12 +18,10 @@ from pyramid_files import _file_sha256, load_json
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, node_map
 from pyramid_local import native
 from pyramid_parallel import _patterns_overlap, _task_assets, _task_scopes
-from pyramid_rules import in_force, records
-from pyramid_verification import digest
+from pyramid_rules import MAX_ENTRIES, MAX_RULES, compact_view, in_force, records
+from pyramid_verification import _relative, digest
 
-MAX_ENTRIES = 4096
 MAX_BYTES = 64 * 1024 * 1024
-MAX_RULES = 64
 
 
 def _live(plan, state):
@@ -79,10 +77,10 @@ def _file_inputs(root, record, candidate=()):
         name = rel.as_posix()
         if name in explicit or _path_matches(name, scope):
             size += info.st_size
-            if not stat.S_ISREG(info.st_mode) or size > MAX_BYTES:
+            if not _relative(name) or not stat.S_ISREG(info.st_mode) or size > MAX_BYTES:
                 raise ValueError("Unsupported or oversized rule input")
             hashes[name] = _file_sha256(path)
-    return digest(hashes)
+    return hashes
 
 
 def _snapshot(root, record, candidate=()):
@@ -92,25 +90,92 @@ def _snapshot(root, record, candidate=()):
         return None
 
 
+def _observed(record, initial, current):
+    """Return watched path transitions, or None when attribution is uncertain."""
+    if not isinstance(initial, dict):
+        # Earlier claims have only an aggregate digest. They cannot attest to particular edits.
+        return {} if current is not None and initial == digest(current) else None
+    before = initial["files"]
+    if current is None or initial["revision"] != record["revision"]:
+        return None
+    return {path: digest([before.get(path), current.get(path)]) for path in before.keys() | current.keys()
+            if before.get(path) != current.get(path)}
+
+
+def _unassigned(plan, state, item, rid, revision, started, finished, observed):
+    """Check the two claim intervals, including when the authorized writer submits last."""
+    if not observed:
+        return observed
+    changed = dict(observed)
+    # The same checkout can host independent claims. Credit another task only for the
+    # identical transition observed by the runtime during both claims, in its approved
+    # write scope. Its own mandatory obligation still applies. Never trust a file list alone.
+    reported = (item.get("last_result") or {}).get("changed_files") or []
+    for peer in plan["nodes"]:
+        other = state["nodes"][peer["id"]]
+        if (other is item or other["execution"] != "implemented" or peer["selection"] != "primary"
+                or peer["kind"] not in EXECUTABLE_KINDS):
+            continue
+        observations = other.get("rule_changes")
+        row = observations.get(rid) if isinstance(observations, dict) else None
+        if (not row or row["revision"] != revision or row["started"] >= finished
+                or not started < row["version"] <= state["graph_version"]):
+            continue
+        declared = (other.get("last_result") or {}).get("changed_files") or []
+        allowed = ["root/" + p.removeprefix("./") for p in peer["agent"]["allowed_write_scope"]]
+        for path in set(changed).intersection(row["observed"]):
+            if (path not in reported and path in declared and changed[path] == row["observed"][path]
+                    and path == path.rstrip() and _path_matches("root/" + path, allowed)):
+                del changed[path]
+    return changed
+
+
+def _remember(item, rid, record, initial, version, delta, *, submitted):
+    if delta == {}:
+        return
+    changes = item.get("rule_changes", {})
+    if isinstance(changes, list):
+        changes = dict.fromkeys(changes)  # Legacy observations cannot be narrowed safely.
+    if delta is None or (rid in changes and changes[rid] is None):
+        changes[rid] = None
+    else:
+        prior = changes.get(rid, {}).get("paths", [])
+        paths = sorted(set(prior).union(delta))
+        changes[rid] = (dict(revision=record["revision"], started=initial["version"], version=version, paths=paths,
+                             observed=delta if submitted else {}) if len(paths) <= MAX_ENTRIES else None)
+    item["rule_changes"] = changes
+
+
 def claim_inputs(project, plan, state, item):
-    """Don't reset an earlier observation when a worker changes or retries."""
+    """Keep the original baseline on retries. Freeze the old scope before watching a new one."""
     inputs = item.get("rule_inputs", {})
     for rid, record in _live(plan, state):
+        initial = inputs.get(rid)
+        if isinstance(initial, dict) and initial["revision"] != record["revision"]:
+            chain = records(state["rules"])[rid]
+            if initial["revision"] > len(chain):
+                raise PyramidError(f"{rid}: watch refers to a missing rule revision")
+            previous = chain[initial["revision"] - 1]
+            delta = _observed(previous, initial, _snapshot(project, previous))
+            _remember(item, rid, previous, initial, state["graph_version"] + 1, delta, submitted=False)
+            del inputs[rid]
         if rid not in inputs and (record["scope"]["paths"] or record.get("probe")):
-            inputs[rid] = _snapshot(project, record)
+            files = _snapshot(project, record)
+            inputs[rid] = None if files is None else dict(revision=record["revision"],
+                                                          version=state["graph_version"], files=files)
     if inputs:
         item["rule_inputs"] = inputs
+    else:
+        item.pop("rule_inputs", None)
 
 
 def observe_changes(project, plan, state, item):
     """Freeze changes at submission. Later unrelated work cannot expand this task."""
     previous = item.pop("rule_inputs", {})
-    changes = set(item.get("rule_changes", []))
     for rid, rule in _live(plan, state):
-        if rid in previous and (previous[rid] is None or previous[rid] != _snapshot(project, rule)):
-            changes.add(rid)
-    if changes:
-        item["rule_changes"] = sorted(changes)
+        if rid in previous:
+            delta = _observed(rule, previous[rid], _snapshot(project, rule))
+            _remember(item, rid, rule, previous[rid], state["graph_version"] + 1, delta, submitted=True)
 
 
 def _affected_assets(project, node, item):
@@ -125,7 +190,7 @@ def _affected_assets(project, node, item):
     return assets
 
 
-def _matches(node, item, rid, record, assets):
+def _matches(plan, state, node, item, rid, record, assets):
     scope = record["scope"]
     components, paths = scope["components"], scope["paths"]
     if not components and not paths:
@@ -147,8 +212,18 @@ def _matches(node, item, rid, record, assets):
         for path in (item.get("last_result") or {}).get("changed_files", []):
             if isinstance(path, str) and _path_matches(path, [pattern]):
                 yield "changed:" + path
-    if rid in item.get("rule_changes", []):
-        yield "observed-change"
+    changes = item.get("rule_changes", {})
+    if rid in changes:
+        row = changes[rid] if isinstance(changes, dict) else None
+        explicit = record.get("probe", {}).get("inputs", [])
+        if row is None:
+            yield "observed-change"
+            return
+        relevant = {p for p in row["paths"] if p in explicit or _path_matches(p, paths)}
+        if relevant.difference(row["observed"]) or _unassigned(
+                plan, state, item, rid, row["revision"], row["started"], row["version"],
+                {p: row["observed"][p] for p in relevant}):
+            yield "observed-change"
 
 
 def _source_status(project, record):
@@ -182,13 +257,16 @@ def applicable_rules(project, plan, state, node_id):
     item = state["nodes"][node_id]
     assets, obligations = _affected_assets(project, node, item), []
     for rid, record in _live(plan, state):
-        matches = set(_matches(node, item, rid, record, assets))
+        matches = set(_matches(plan, state, node, item, rid, record, assets))
         initial = item.get("rule_inputs", {})
         if not matches and rid not in initial:
             continue
         snapshot = _snapshot(project, record)
-        if rid in initial and (snapshot is None or snapshot != initial[rid]):
-            matches.add("observed-change")
+        if rid in initial:
+            delta = _observed(record, initial[rid], snapshot)
+            if delta is None or (delta and _unassigned(plan, state, item, rid, record["revision"],
+                                                      initial[rid]["version"], state["graph_version"] + 1, delta)):
+                matches.add("observed-change")
         if not matches:
             continue
         # Keep the comparison against the original watch independent from
@@ -199,6 +277,8 @@ def applicable_rules(project, plan, state, node_id):
             snapshot = _snapshot(project, record, _candidate_paths(node, item))
         if snapshot is None:
             matches.add("inputs-unavailable")
+        else:
+            snapshot = digest(snapshot)
         # A report cannot hide an earlier ruling or replay its authorization
         # against a byte-for-byte copy at a different project root.
         fingerprint = digest([native(project), native(project / ".pyramid"), plan["plan_id"], state["created_at"],
@@ -316,6 +396,8 @@ def inspection(project, plan, state, report, node_id, *, full=False):
     visible = {row["id"] for row in rows[:limit]}
     report["rules"] = [row for row in report["rules"] if row["id"] in visible]
     report["conflicts"] = [pair for pair in report["conflicts"] if active.intersection(pair["rules"])]
+    if not full:
+        compact_view(report, len(active))
     report["applicability"] = {
         "target": node_id, "current": rows[:limit], "omitted": max(0, len(rows) - limit),
         "historical": old[:history_limit], "historical_omitted": max(0, len(old) - history_limit),

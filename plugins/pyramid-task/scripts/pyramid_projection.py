@@ -16,7 +16,7 @@ from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, availability, edges_
 from pyramid_state import (_covered_assurance_tasks, audit_mutation_guard,
     completion_errors, context_identity, lifecycle_state, lifecycle_status, task_mutation_guard)
 from pyramid_assurance_rules import asset_ids_for_file, assurance_for_tasks, assurance_summary
-from pyramid_verification import contracts as verification_contracts, render_guide
+from pyramid_verification import contracts as verification_contracts, digest, render_guide
 
 
 def goal_trace(plan: dict[str, Any], start: str) -> list[str]:
@@ -207,7 +207,15 @@ def prepare_graph_nodes(plan, state, baseline=None, assurance=None, frontier=Non
     for node in sorted(plan["nodes"], key=lambda item: (item["level"], item["wave"], item["id"])):
         nid = node["id"]
         item = copy.deepcopy(node)
-        item["state"] = copy.deepcopy(state["nodes"][nid])
+        # Preserve the V3 graph's aggregate watches and rule IDs. File-level records
+        # belong to the local state and event history, outside presentation packets.
+        status = dict(state["nodes"][nid])
+        if "rule_inputs" in status:
+            status["rule_inputs"] = {rid: digest(value["files"]) if isinstance(value, dict) else value
+                                     for rid, value in status["rule_inputs"].items()}
+        if isinstance(status.get("rule_changes"), dict):
+            status["rule_changes"] = sorted(status["rule_changes"])
+        item["state"] = copy.deepcopy(status)
         item["availability"] = availability(plan, state, node)
         counts[item["availability"]] += 1
         item["blocked_by"] = start_blockers(plan, state, node)
