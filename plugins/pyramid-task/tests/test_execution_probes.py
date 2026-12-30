@@ -492,23 +492,50 @@ class ExecutionProbeTests(unittest.TestCase):
             receipt["observation"]["session"] = "new"
             gate._reviewers(self.root, plan, NID, {"check"}, "owner", receipt)
 
+    def test_rule_probe_aggregate_review_includes_implementers_without_their_own_rule(self):
+        del self.spec["probe"]
+        rows = [dict(node=NID, proof_id="PROBE-" + "1" * 64, status="passed")]
+        frontier = {key: {"event_id": key} for key in (NID, "CONTRACT-102", "TASK-201", "GATE-290")}
+
+        def event(path):
+            return {"actor": "worker-" + path.stem,
+                    "payload": {"model_run": {"observation": {"session": "execute-" + path.stem}}}}
+
+        def review(target, reviewer, routed):
+            plan = dict(self.plan, model_policy={}) if routed else self.plan
+            receipt = ({"binding": {"role": "check"}, "observation": {"session": "execute-" + reviewer}}
+                       if routed else None)
+            gate.rule_review(self.root, plan, target, rows, actor="worker-" + reviewer, receipt=receipt)
+
+        with patch.object(gate, "implementation_frontier", return_value=frontier), \
+                patch.object(gate, "load_json", side_effect=event):
+            for routed, reason in ((False, "implementer"), (True, "fresh session")):
+                with self.subTest(routed=routed):
+                    # Only RESEARCH-101 has a rule. TASK-201 contributes to the
+                    # intent but does not implement RESEARCH-101's own claim.
+                    review(NID, "TASK-201", routed)
+                    with self.assertRaisesRegex(VerificationError, reason):
+                        review("INTENT-001", "TASK-201", routed)
+                    review("INTENT-001", "independent", routed)
+
     def test_only_reviewed_rule_executions_require_a_fresh_check_session(self):
         plan = {"model_policy": {}}
+        target = "INTENT-001"
         rows = [dict(node=NID, proof_id="PROBE-" + "1" * 64, status="passed")]
         event = {"payload": {"model_run": {"observation": {"session": "same"}}}}
         receipt = {"binding": {"role": "check"}, "observation": {"session": "same"}}
         with patch.object(gate, "_implementations", return_value=[event]) as workers:
             for status in ("advisory", "exception"):
-                gate.rule_review(self.root, plan, [dict(rows[0], status=status, proof_id=None)],
+                gate.rule_review(self.root, plan, target, [dict(rows[0], status=status, proof_id=None)],
                                  actor="owner", receipt=None)
             workers.assert_not_called()
             with self.assertRaisesRegex(VerificationError, "independent Check session"):
-                gate.rule_review(self.root, plan, rows, actor="owner", receipt=None)
+                gate.rule_review(self.root, plan, target, rows, actor="owner", receipt=None)
             with self.assertRaisesRegex(VerificationError, "fresh session"):
-                gate.rule_review(self.root, plan, rows, actor="owner", receipt=receipt)
+                gate.rule_review(self.root, plan, target, rows, actor="owner", receipt=receipt)
             receipt["observation"]["session"] = "new"
-            gate.rule_review(self.root, plan, rows, actor="owner", receipt=receipt)
-            workers.assert_called_with(self.root, plan, NID)
+            gate.rule_review(self.root, plan, target, rows, actor="owner", receipt=receipt)
+            workers.assert_called_with(self.root, plan, target, NID)
 
     def test_reject_redirected_and_unsafe_inputs(self):
         for value in (["**"], ["../input.py"], [".pyramid/plan.json"], ["/tmp/x"],
