@@ -8,7 +8,7 @@ valid control. All controls use the same small Python project. They are repeated
 checks of a narrow workflow, so the percentages cannot estimate production
 performance.
 
-## Observed outcomes
+## Initial paired replay
 
 | Replay | Baseline intercepted | Opt-in intercepted | Baseline false blocks | Opt-in false blocks |
 | --- | --- | --- | --- | --- |
@@ -72,6 +72,58 @@ stale receipts, refreshed child verdicts, an expired assumption, a mismatched
 target set with identical totals and preservation of a historical close digest.
 No separate interception-rate improvement is claimed for these phases.
 
+## Follow-up on the five acceptance phases
+
+Measured again on 2026-12-31 with CPython 3.12.13 on macOS. These are
+scripted, matched inputs with zero model calls. The comparison starts at
+`bd404b2`, after initial probe support. Each row has its own outcome and
+denominator. Do not add the rows together or infer effects on real projects.
+
+| Phase and measured outcome | Earlier | Current | Current valid controls blocked |
+| --- | --- | --- | --- |
+| 1. Main paired replay, ordinary observations | 2/15 | 2/15 | 0/15 |
+| 2. Main paired replay, approved execution and review | 13/15 | 14/15 | 0/15 |
+| 2. Reserved execution faults | 3/3 | 3/3 | 0/3 |
+| 3. Specification or Execute inputs refused | 0/15 | 15/15 | 0/15 |
+| 4. Incorrect assurance prevented | 0/3 | 3/3 | 0/3 |
+| 5. False fingerprint or changed closing input refused | 0/2 | 2/2 | 0/2 |
+
+The approved main replay rose from 86.7% to 93.3%. The new interception is
+the constant-only test from the first table. A plain assertion on a literal
+can pass without touching the implementation. The collector now reports a
+proof gap for that method. The encoding gap still escapes. Examples 1 and 2
+do not establish the result for input 3. Dynamically mocked behavior, missing
+input classes and assertion quality still need independent semantic review.
+Three repetitions returned identical decisions. Median elapsed times were
+5.971 s for the 30 main trials and 1.468 s for the six reserved trials on
+a machine running concurrent tests. These timings do not isolate overhead.
+
+[Plan admission](../plugins/pyramid-task/tests/test_spec_lint.py) uses six
+vacuous claims or procedures, four attempts to submit plan fields or metadata
+as work, two unapproved guarantee or dependency edits, one self-approved
+replan, one unrelated Lean binding and one routed work submission. The
+standalone replay ran Lean 4.8.0 and a simulated model host. Refusing an
+extra field prevents misleading records. Earlier acceptance of the field
+did not itself change a canonical plan.
+
+[Assurance controls](../plugins/pyramid-task/tests/test_trust.py) compare an
+implementer's review with a different actor, an explicit judgment limit with
+a machine claim and a stale validation receipt with an unrelated edit. One
+case blocks a self-review. Two cases lower the reported grade or change
+assumption status. A separate proof check already blocked closing with that
+stale receipt.
+
+[Continued validity](../plugins/pyramid-task/tests/test_close_verify.py)
+compares a worker-supplied fingerprint with the host-derived one and a file
+change during report construction with unchanged inputs. In a separate
+six-node workflow, one direct edit marked one producer stale and held the
+dependent claims. Restoring its bytes restored applicability. An unrelated
+file did not invalidate any claim. Reads launched zero probes and left
+project files unchanged. A repository coverage policy can separately require
+remeasurement when broader inputs change. The evidence and manifest checks
+are point-in-time observations. They cannot freeze files outside the project
+lock or certify future commits.
+
 ## Reproduce offline
 
 Run from the repository root. Use a checkout that contains the baseline commit
@@ -88,11 +140,19 @@ python3 tools/probe_replay.py --plugin "$base/plugins/pyramid-task" --holdout
 python3 tools/probe_replay.py --strict --holdout
 python3 tools/run_unit_tests.py discover -s tools/tests -p test_probe_replay.py
 python3 tools/run_unit_tests.py discover -s plugins/pyramid-task/tests -p test_execution_probes.py
+prior="$(mktemp -d)"
+git archive bd404b2 plugins/pyramid-task | tar -x -C "$prior"
+python3 tools/probe_replay.py --strict --plugin "$prior/plugins/pyramid-task"
+python3 plugins/pyramid-task/tests/spec_lint_support.py --plugin "$prior/plugins/pyramid-task"
+python3 plugins/pyramid-task/tests/spec_lint_support.py
+python3 tools/run_unit_tests.py discover -s plugins/pyramid-task/tests -p test_spec_lint.py
+python3 tools/run_unit_tests.py discover -s plugins/pyramid-task/tests -p test_trust.py
+python3 tools/run_unit_tests.py discover -s plugins/pyramid-task/tests -p test_close_verify.py
 ```
 
 [The scorer](../tools/tests/test_probe_replay.py) independently checks both
-sets of current-runtime outcomes, including each valid control and both known
-misses. Preserve a newly discovered miss as a reproducible pair. Update its
+sets of current-runtime outcomes, including each valid control and the
+remaining miss. Preserve a newly discovered miss as a reproducible pair. Update its
 expected decision, the table and the measured totals together when fixed.
 
 ## Remaining limits
