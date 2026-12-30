@@ -51,6 +51,8 @@
     });
     metadata();
     if (target && !target.dataset.page) {
+      // Keep WebKit from restoring the previous scroll position over a deep link.
+      history.scrollRestoration = 'manual';
       const details = target.closest('details');
       if (details) details.open = true;
       target.scrollIntoView();
