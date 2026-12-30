@@ -448,12 +448,20 @@ def _report_markdown(report: dict[str, Any]) -> str:
                 lines.append(f"  {row['reason']} (expires {row['expires_at']})")
     manifest = report.get("trust_manifest")
     if manifest:
-        lines.extend(["", "## Execution evidence", "", f"Closure digest `{manifest['close_verify_digest']}`", ""])
+        lines.extend(["", "## Close Trust Manifest", "", f"Closure digest `{manifest['close_verify_digest']}`", ""])
+        if "trust" in manifest:
+            grade = manifest["trust"]
+            lines.extend([f"Overall · {grade['independence']} · {grade['strength']} · {grade['freshness']}", ""])
         for nid, row in manifest["nodes"].items():
-            lines.append(f"- `{nid}` {row['strength']} · {len(row['probes'])} probes, "
+            grade = row.get("trust")
+            identity = (f"{grade['independence']} · {grade['strength']} · {grade['freshness']}" if grade
+                        else row["strength"])
+            lines.append(f"- `{nid}` {identity} · {len(row['probes'])} probes, "
                          f"{len(row['judgment_only'])} review-only criteria")
-        lines.extend(f"- `{item['id']}` {item['status']} ({item['effect']})" for item in manifest["assumptions"])
-        lines.extend(["", "## Uncovered trust assumptions", ""])
+        for item in manifest["assumptions"]:
+            scope = ", ".join(item["linked_nodes"]) or "intent"
+            lines.append(f"- `{item['id']}` {item['status']} ({item['effect']}) · {scope}")
+        lines.extend(["", "## Uncovered TCB", ""])
         lines.extend(f"- {item}" for item in manifest["uncovered"])
     lines.append("")
     return "\n".join(lines)

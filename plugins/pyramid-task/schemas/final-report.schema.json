@@ -5,6 +5,17 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "plan_id", "title", "revision", "graph_version", "completed_at", "completed_by", "intent", "success_evidence", "verified_primary_nodes", "decisions", "evidence", "residual_risks"],
+  "$defs": {
+    "trust": {
+      "type": "object", "additionalProperties": false,
+      "required": ["independence", "strength", "freshness"],
+      "properties": {
+        "independence": {"enum": ["independent", "human_signed"]},
+        "strength": {"enum": ["formal_plus_exec", "exec_verified", "review_only", "waived"]},
+        "freshness": {"enum": ["fresh", "stale", "refuted_or_expired"]}
+      }
+    }
+  },
   "properties": {
     "schema": {"const": "pyramid-final-report-v1"},
     "plan_id": {"type": "string", "minLength": 1},
@@ -23,8 +34,17 @@
     "trust_manifest": {
       "type": "object", "additionalProperties": false,
       "required": ["schema", "plan_sha256", "nodes", "review_identity", "assumptions", "uncovered", "close_verify_digest"],
+      "if": {"properties": {"schema": {"const": "pyramid-trust-manifest-v2"}}},
+      "then": {
+        "required": ["trust"],
+        "properties": {
+          "nodes": {"additionalProperties": {"required": ["trust", "criteria", "trust_dependencies", "audit_event"]}},
+          "assumptions": {"items": {"required": ["exception_ids"]}}
+        }
+      },
       "properties": {
-        "schema": {"const": "pyramid-trust-manifest-v1"},
+        "schema": {"enum": ["pyramid-trust-manifest-v1", "pyramid-trust-manifest-v2"]},
+        "trust": {"$ref": "#/$defs/trust"},
         "plan_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "line_coverage_ref": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
         "review_identity": {"enum": ["separate_check_session", "declared_actor"]},
@@ -34,6 +54,10 @@
             "type": "object", "additionalProperties": false,
             "required": ["probes", "judgment_only", "audit_sha256", "upstream", "strength", "exceptions"],
             "properties": {
+              "audit_event": {"type": "string", "minLength": 1},
+              "trust_dependencies": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+              "trust": {"$ref": "#/$defs/trust"},
+              "criteria": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/trust"}},
               "probes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"}},
               "judgment_only": {"type": "array", "items": {"type": "string"}},
               "exceptions": {"type": "array", "items": {"type": "string"}},
@@ -47,10 +71,16 @@
           "type": "array", "items": {
             "type": "object", "additionalProperties": false,
             "required": ["id", "status", "effect", "linked_nodes", "validation_node", "requirement", "proof_ids"],
+            "if": {"properties": {"status": {"const": "accepted"}}},
+            "then": {"required": ["exception_ids"], "properties": {
+              "effect": {"const": "scoping"}, "exception_ids": {"minItems": 1},
+              "requirement": {"type": "null"}, "validation_node": {"type": "null"}, "proof_ids": {"maxItems": 0}
+            }},
             "properties": {
               "id": {"type": "string"}, "validation_node": {"type": ["string", "null"]},
               "requirement": {"type": ["string", "null"]},
-              "status": {"enum": ["unverified", "probe_reviewed", "refuted", "stale", "expired"]},
+              "exception_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+              "status": {"enum": ["unverified", "accepted", "probe_reviewed", "refuted", "stale", "expired"]},
               "effect": {"enum": ["invalidating", "scoping"]},
               "linked_nodes": {"type": "array", "items": {"type": "string"}},
               "proof_ids": {"type": "array", "items": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"}}

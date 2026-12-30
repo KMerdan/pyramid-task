@@ -87,15 +87,20 @@ def binding_errors(spec):
 
 
 def assumption_errors(plan):
+    from pyramid_rules import RULE_ID
+
     errors = []
     primary = {n["id"]: n for n in plan["nodes"] if n["selection"] == "primary"}
     for item in plan["intent"]["assumptions"]:
-        if "status" in item or "validated" in item:
-            errors.append("A plan cannot declare its own assumptions validated")
+        if not isinstance(item.get("statement"), str) or not item["statement"].strip():
+            errors.append(f"{item['id']}: statement must be non-empty")
+        if set(item) - {"id", "statement", "confidence", "validation_node", "validity"}:
+            errors.append("A plan cannot declare its own assumptions validated or accepted")
         if "validity" not in item:
             continue
         rule = item["validity"]
-        if (not isinstance(rule, dict) or not set(rule) <= {"effect", "linked_nodes", "requirement", "review_by", "files"}
+        fields = {"effect", "linked_nodes", "requirement", "review_by", "files", "acceptance_rule"}
+        if (not isinstance(rule, dict) or not set(rule) <= fields
                 or rule.get("effect") not in ("invalidating", "scoping")
                 or not isinstance(rule.get("linked_nodes"), list) or not rule["linked_nodes"]
                 or any(not isinstance(nid, str) or nid not in primary for nid in rule["linked_nodes"])
@@ -106,6 +111,10 @@ def assumption_errors(plan):
                 or ("review_by" in rule and (not isinstance(rule["review_by"], str)
                     or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", rule["review_by"])))):
             errors.append(f"{item['id']}: invalid assumption validity contract")
+        elif "acceptance_rule" in rule:
+            if (rule["effect"] != "scoping" or "requirement" in rule or "validation_node" in item
+                    or not isinstance(rule["acceptance_rule"], str) or not RULE_ID.fullmatch(rule["acceptance_rule"])):
+                errors.append(f"{item['id']}: owner exceptions only qualify scoping assumptions without validation")
         elif rule["effect"] == "invalidating" or "requirement" in rule:
             node = primary.get(item.get("validation_node"), {})
             if not any(e["id"] == rule.get("requirement") and isinstance(e.get("verification"), dict)
