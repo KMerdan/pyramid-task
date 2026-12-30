@@ -102,35 +102,65 @@ def _observed(record, initial, current):
             if before.get(path) != current.get(path)}
 
 
-def _unassigned(plan, state, item, rid, revision, started, finished, observed):
-    """Check the two claim intervals, including when the authorized writer submits last."""
+def _claim_node(plan, state, item):
+    return next(node for node in plan["nodes"] if state["nodes"][node["id"]] is item)
+
+
+def _attributions(plan, state, item, rid, initial, delta):
+    """Bind authorized edits to overlapping observations before later work replaces a result."""
+    writer = _claim_node(plan, state, item)
+    if writer["selection"] != "primary" or writer["kind"] not in EXECUTABLE_KINDS:
+        return
+    declared = (item.get("last_result") or {}).get("changed_files") or []
+    allowed = ["root/" + p.removeprefix("./") for p in writer["agent"]["allowed_write_scope"]]
+    edits = [path for path in sorted(delta) if path in declared and path == path.rstrip()
+             and _path_matches("root/" + path, allowed)]
+    if not edits:
+        return
+    for nid, other in sorted(state["nodes"].items()):
+        if other is item:
+            continue
+        watch = other.get("rule_inputs", {}).get(rid)
+        changes = other.get("rule_changes")
+        row = changes.get(rid) if isinstance(changes, dict) else None
+        for path in edits:
+            # Either task may submit first. An open watch must start
+            # on the identical bytes. A closed one must attest to both endpoints.
+            if (other["execution"] in {"working", "paused"} and isinstance(watch, dict)
+                    and watch["revision"] == initial["revision"]
+                    and watch["files"].get(path) == initial["files"].get(path)):
+                started = watch["version"]
+            elif (row and row["revision"] == initial["revision"] and row["version"] > initial["version"]
+                  and row["observed"].get(path) == delta[path]):
+                started = row["started"]
+            else:
+                continue
+            yield digest([nid, rid, initial["revision"], started, path, delta[path]])
+
+
+def _unassigned(plan, state, item, rid, revision, started, observed):
+    """Keep every unaccounted edit. A later repair cannot change its historical ownership."""
     if not observed:
         return observed
-    changed = dict(observed)
-    # The same checkout can host independent claims. Credit another task only for the
-    # identical transition observed by the runtime during both claims, in its approved
-    # write scope. Its own mandatory obligation still applies. Never trust a file list alone.
+    nid = _claim_node(plan, state, item)["id"]
     reported = (item.get("last_result") or {}).get("changed_files") or []
+    changed = dict(observed)
+    tokens = {path: digest([nid, rid, revision, started, path, value])
+              for path, value in observed.items() if path not in reported}
     for peer in plan["nodes"]:
-        other = state["nodes"][peer["id"]]
-        if (other is item or other["execution"] != "implemented" or peer["selection"] != "primary"
-                or peer["kind"] not in EXECUTABLE_KINDS):
+        if peer["id"] == nid or peer["selection"] != "primary" or peer["kind"] not in EXECUTABLE_KINDS:
             continue
-        observations = other.get("rule_changes")
-        row = observations.get(rid) if isinstance(observations, dict) else None
-        if (not row or row["revision"] != revision or row["started"] >= finished
-                or not started < row["version"] <= state["graph_version"]):
-            continue
-        declared = (other.get("last_result") or {}).get("changed_files") or []
-        allowed = ["root/" + p.removeprefix("./") for p in peer["agent"]["allowed_write_scope"]]
-        for path in set(changed).intersection(row["observed"]):
-            if (path not in reported and path in declared and changed[path] == row["observed"][path]
-                    and path == path.rstrip() and _path_matches("root/" + path, allowed)):
-                del changed[path]
+        changes = state["nodes"][peer["id"]].get("rule_changes")
+        row = changes.get(rid) if isinstance(changes, dict) else None
+        if row and row.get("attributions"):
+            assigned = set(row["attributions"])
+            for path in set(changed).intersection(tokens, row["paths"]):
+                if tokens[path] in assigned:
+                    del changed[path]
     return changed
 
 
-def _remember(item, rid, record, initial, version, delta, *, submitted):
+def _remember(plan, state, item, rid, record, initial, delta, *, submitted):
     if delta == {}:
         return
     changes = item.get("rule_changes", {})
@@ -139,9 +169,16 @@ def _remember(item, rid, record, initial, version, delta, *, submitted):
     if delta is None or (rid in changes and changes[rid] is None):
         changes[rid] = None
     else:
-        prior = changes.get(rid, {}).get("paths", [])
-        paths = sorted(set(prior).union(delta))
-        changes[rid] = (dict(revision=record["revision"], started=initial["version"], version=version, paths=paths,
+        prior = changes.get(rid, {})
+        paths = sorted(set(prior.get("paths", [])).union(delta))
+        assigned = dict.fromkeys(prior.get("attributions", []))
+        if submitted:
+            for key in _attributions(plan, state, item, rid, initial, delta):
+                if len(assigned) >= MAX_ENTRIES:
+                    break  # Further edits remain unresolved.
+                assigned[key] = None
+        changes[rid] = (dict(revision=record["revision"], started=initial["version"],
+                             version=state["graph_version"] + 1, paths=paths, attributions=list(assigned),
                              observed=delta if submitted else {}) if len(paths) <= MAX_ENTRIES else None)
     item["rule_changes"] = changes
 
@@ -157,7 +194,8 @@ def claim_inputs(project, plan, state, item):
                 raise PyramidError(f"{rid}: watch refers to a missing rule revision")
             previous = chain[initial["revision"] - 1]
             delta = _observed(previous, initial, _snapshot(project, previous))
-            _remember(item, rid, previous, initial, state["graph_version"] + 1, delta, submitted=False)
+            delta = _unassigned(plan, state, item, rid, previous["revision"], initial["version"], delta)
+            _remember(plan, state, item, rid, previous, initial, delta, submitted=False)
             del inputs[rid]
         if rid not in inputs and (record["scope"]["paths"] or record.get("probe")):
             files = _snapshot(project, record)
@@ -175,7 +213,7 @@ def observe_changes(project, plan, state, item):
     for rid, rule in _live(plan, state):
         if rid in previous:
             delta = _observed(rule, previous[rid], _snapshot(project, rule))
-            _remember(item, rid, rule, previous[rid], state["graph_version"] + 1, delta, submitted=True)
+            _remember(plan, state, item, rid, rule, previous[rid], delta, submitted=True)
 
 
 def _affected_assets(project, node, item):
@@ -221,7 +259,7 @@ def _matches(plan, state, node, item, rid, record, assets):
             return
         relevant = {p for p in row["paths"] if p in explicit or _path_matches(p, paths)}
         if relevant.difference(row["observed"]) or _unassigned(
-                plan, state, item, rid, row["revision"], row["started"], row["version"],
+                plan, state, item, rid, row["revision"], row["started"],
                 {p: row["observed"][p] for p in relevant}):
             yield "observed-change"
 
@@ -265,7 +303,7 @@ def applicable_rules(project, plan, state, node_id):
         if rid in initial:
             delta = _observed(record, initial[rid], snapshot)
             if delta is None or (delta and _unassigned(plan, state, item, rid, record["revision"],
-                                                      initial[rid]["version"], state["graph_version"] + 1, delta)):
+                                                      initial[rid]["version"], delta)):
                 matches.add("observed-change")
         if not matches:
             continue

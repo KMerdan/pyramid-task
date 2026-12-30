@@ -129,6 +129,11 @@
                   "version": {"type": "integer", "minimum": 1},
                   "paths": {"type": "array", "minItems": 1, "maxItems": 4096, "uniqueItems": true,
                             "items": {"$ref": "#/$defs/ruleFilePath"}},
+                  "attributions": {
+                    "description": "Runtime-verified file transitions shared with a specific overlapping claim.",
+                    "type": "array", "maxItems": 4096, "uniqueItems": true,
+                    "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                  },
                   "observed": {"$ref": "#/$defs/ruleFileDigests"}
                 }}
              ]}}

@@ -31,7 +31,7 @@ class ScopedObservations(fixtures.RuleFixture):
         self.scope(1, SCOPE)
 
     def scope(self, revision, pattern):
-        text = f"Require independent execution on {pattern}."
+        text = f"Require independent execution on {pattern}, revision {revision}."
         self.document(text=text)
         rule = self.proposal(action="record" if revision == 1 else "revise", base_revision=revision-1,
                              scope={"level": "component", "components": [], "paths": [pattern]},
@@ -101,6 +101,61 @@ class ScopedObservations(fixtures.RuleFixture):
         self.send(WRITER, writer, [FILE])
         self.assertEqual(["observed-change"], self.active()[0]["matches"])
 
+    def test_parallel_rule_revision_preserves_unrelated_guard_and_writer_obligation(self):
+        doc, writer = self.take(DOC), self.take(WRITER)
+        self.source.write_text("by writer")
+        self.send(WRITER, writer, [FILE])
+        self.assertEqual([], self.active())
+        self.scope(2, SCOPE)
+        self.assertEqual([], self.active())
+        self.send(DOC, doc)
+        self.assertEqual([], self.active())
+        current = self.active(WRITER)[0]
+        self.assertEqual((2, "proof_gap"), (current["revision"], current["status"]))
+
+    def test_revision_cannot_excuse_a_further_edit_to_the_same_path(self):
+        doc, writer = self.take(DOC), self.take(WRITER)
+        self.source.write_text("by writer")
+        self.send(WRITER, writer, [FILE])
+        self.assertEqual([], self.active())
+        self.source.write_text("a different unreported edit")
+        self.scope(2, SCOPE)
+        self.assertEqual(["observed-change"], self.active()[0]["matches"])
+        self.send(DOC, doc, guard=False)
+        self.assertEqual("proof_gap", self.active()[0]["status"])
+
+    def fail_writer(self):
+        failed = dict(self.review_result(WRITER), result="fail", recommended_action="repair")
+        failed["checks"][0]["result"] = "failed"
+        result = self.cli("audit", "--node", WRITER, "--actor", "checker", "--result", "fail",
+                          "--evidence", self.artifact("failed.json", failed))
+        self.assertEqual("needs-rework", result["packet"]["execution"])
+
+    def rework_writer(self, *, writer_first):
+        doc, writer = self.take(DOC), self.take(WRITER)
+        self.source.write_text("by writer")
+        if writer_first:
+            self.send(WRITER, writer, [FILE])
+            self.send(DOC, doc)
+        else:
+            self.send(DOC, doc)
+            self.send(WRITER, writer, [FILE])
+        self.assertEqual([], self.active())
+        self.fail_writer()
+        self.assertEqual([], self.active())
+        packet = self.take(WRITER)
+        self.assertEqual([], self.active())
+        self.source.write_text("independent repair")
+        self.send(WRITER, packet, [FILE])
+        self.assertEqual([], self.active())
+        self.assertEqual("proof_gap", self.active(WRITER)[0]["status"])
+
+    def test_parallel_writer_rework_keeps_prior_attribution(self):
+        self.rework_writer(writer_first=True)
+
+    def test_late_parallel_writer_rework_keeps_prior_attribution(self):
+        self.rework_writer(writer_first=False)
+
     def test_another_claim_cannot_mask_an_earlier_edit_by_reporting_it(self):
         doc = self.take(DOC)
         self.source.write_text("earlier unexpected change")
@@ -156,6 +211,8 @@ class ScopedObservations(fixtures.RuleFixture):
         rid = fixtures.RUNNER_RULE
         self.assertFalse(task_record_errors(DOC, {"rule_inputs": {rid: "0" * 64}, "rule_changes": [rid]}))
         for invalid in ({"rule_inputs": {rid: {"revision": 0, "version": 1, "files": {}}}},
+                        {"rule_changes": {rid: {"revision": 1, "version": 2, "started": 1, "paths": [FILE],
+                                                 "observed": {}, "attributions": ["unverified"]}}},
                         {"rule_changes": {rid: {"revision": 1, "version": 2, "started": 1, "paths": ["../outside"],
                                                  "observed": {}}}}):
             self.assertTrue(task_record_errors(DOC, invalid))
