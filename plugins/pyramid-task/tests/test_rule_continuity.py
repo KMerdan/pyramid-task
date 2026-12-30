@@ -131,3 +131,37 @@ class RuleScopeTests(fixtures.RuleFixture):
         self.assertIn("CONTRACT-102", {row["node"] for row in rows})
         for row in rows:
             self.assertEqual(["requirement:REQ-001"], row["matches"])
+
+    def test_replan_adds_watch_to_work_already_in_progress(self):
+        task = "RESEARCH-101"
+        self.cli("take", "--node", task, "--actor", "worker")
+        self.document(path="design/late.md")
+        extra = self.proposal(id="RULE-NEW", statement="Do not bypass the next executor.",
+                              source={"kind": "document", "location": "design/late.md", "quote": fixtures.QUOTE},
+                              scope={"level": "component", "components": [], "paths": ["late/**"]})
+        self.approve_replan(self.plan_with("watch.json", extra))
+        self.assertEqual([], self.inspect(task)["current"])
+        (self.project / "late").mkdir()
+        (self.project / "late/run.py").write_text("fallback = True")
+        row, = self.inspect(task)["current"]
+        self.assertEqual("RULE-NEW", row["id"])
+        self.assertIn("observed-change", row["matches"])
+
+    def test_restore_refuses_missing_current_plan_before_purge(self):
+        archive = self.cli("archive", "--actor", "owner", "--reason", "save")["archive_id"]
+        self.start_intent(self.plan_with("next.json", plan_id="NEXT"))
+        (self.metadata / "plan.json").unlink()
+        before = self.canonical()
+        self.cli("restore", "--archive", archive, "--actor", "owner", "--reason", "return", expected=2)
+        self.assertEqual(before, self.canonical())
+
+    def test_restore_checks_enrolled_source_before_archiving_current_work(self):
+        archive = self.cli("archive", "--actor", "owner", "--reason", "save")["archive_id"]
+        self.start_intent(self.plan_with("next.json", plan_id="NEXT"))
+        path = self.metadata / "archives" / archive / ".pyramid/state.json"
+        state = json.loads(path.read_bytes())
+        del state["rules"]
+        path.write_text(json.dumps(state))
+        before = self.canonical()
+        self.cli("restore", "--archive", archive, "--actor", "owner", "--reason", "return", expected=2)
+        self.assertEqual(before, self.canonical())

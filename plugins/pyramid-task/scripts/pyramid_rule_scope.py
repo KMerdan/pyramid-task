@@ -90,10 +90,10 @@ def _snapshot(root, record):
 
 def claim_inputs(project, plan, state, item):
     """Don't reset an earlier observation when a worker changes or retries."""
-    if "rule_inputs" in item:
-        return
-    inputs = {rid: _snapshot(project, record) for rid, record in _live(plan, state)
-              if record["scope"]["paths"] or record.get("probe")}
+    inputs = item.get("rule_inputs", {})
+    for rid, record in _live(plan, state):
+        if rid not in inputs and (record["scope"]["paths"] or record.get("probe")):
+            inputs[rid] = _snapshot(project, record)
     if inputs:
         item["rule_inputs"] = inputs
 

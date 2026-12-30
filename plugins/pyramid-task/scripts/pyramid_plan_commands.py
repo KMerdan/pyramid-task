@@ -406,7 +406,11 @@ def replan_project(
         if proof_bindings:
             state["proof_contract_bindings"] = proof_bindings
         if rules:
+            from pyramid_rule_scope import claim_inputs
             state["rules"] = rules
+            for item in next_states.values():
+                if item["execution"] in ("working", "paused"):
+                    claim_inputs(paths["root"], merged, state, item)
         with publication(paths, merged, rules, "plan.replanned"):
             write_json(paths["plan"], merged)
             stale_inspections = _invalidate_assurance_for_change(
