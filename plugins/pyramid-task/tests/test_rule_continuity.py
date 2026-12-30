@@ -7,6 +7,52 @@ import test_principle_authority as fixtures
 
 
 class PolicyPublicationTests(fixtures.RuleFixture):
+    def test_unrelated_rules_preserve_only_the_original_independent_claim(self):
+        self.create_legacy()
+        self.document()
+        task = "RESEARCH-101"
+        packet = self.cli("take", "--node", task, "--actor", "worker")["packet"]
+        for version in (1, 2):
+            rule = self.proposal(action="record" if version == 1 else "revise", base_revision=version - 1,
+                                 statement=f"Keep the executor independent, revision {version}.",
+                                 scope={"level": "component", "components": ["TASK-201"], "paths": ["src/executor/**"]})
+            self.approve_replan(self.plan_with("policy.json", rule))
+        self.assertTrue(self.cli("validate")["valid"])
+        from jsonschema import Draft202012Validator
+        from pyramid_state import validate_state
+        state = json.loads((self.metadata / "state.json").read_text())
+        plan = json.loads((self.metadata / "plan.json").read_text())
+        spec = json.loads((fixtures.PLUGIN / "schemas/state.schema.json").read_text())
+        validator = Draft202012Validator(spec["properties"]["rule_guard_bindings"])
+        bindings = state["rule_guard_bindings"]
+        self.assertEqual({task}, set(bindings))
+        self.assertEqual(packet["mutation_guard"], bindings[task]["issued"])
+        validator.validate(bindings)
+        bindings[task]["current"] = "corrupt"
+        self.assertFalse(validator.is_valid(bindings))
+        self.assertIn("Invalid task guard bindings after a rule change", validate_state(plan, state))
+        work = self.artifact("worker.json", self.work_result(packet, task))
+        args = ("update", "--node", task, "--actor", "worker", "--expected-guard", packet["mutation_guard"],
+                "--status", "implemented", "--result", work)
+        self.cli(*args)
+        before = self.canonical()
+        self.assertIn("Stale task guard", self.cli(*args, expected=2)["error"])
+        self.assertEqual(before, self.canonical())
+
+    def test_a_new_obligation_still_invalidates_the_workers_guard(self):
+        self.create_legacy()
+        self.document()
+        task = "RESEARCH-101"
+        packet = self.cli("take", "--node", task, "--actor", "worker")["packet"]
+        rule = self.proposal(scope={"level": "component", "components": [task], "paths": []})
+        self.approve_replan(self.plan_with("policy.json", rule))
+        before = self.canonical()
+        work = self.artifact("worker.json", self.work_result(packet, task))
+        refusal = self.cli("update", "--node", task, "--actor", "worker", "--expected-guard", packet["mutation_guard"],
+                           "--status", "implemented", "--result", work, expected=2)
+        self.assertIn("Stale task guard", refusal["error"])
+        self.assertEqual(before, self.canonical())
+
     def test_approval_bound_to_checkout_and_enrollment_to_required_rule_records(self):
         self.create_legacy()
         self.document()

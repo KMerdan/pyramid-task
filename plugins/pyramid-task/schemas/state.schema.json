@@ -21,6 +21,19 @@
     "context_id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},
     "created_at": {"type": "string"},
     "updated_at": {"type": "string"},
+    "rule_guard_bindings": {
+      "description": "For untouched in-flight work after a rule-only replan. An exact match on the full current task guard preserves the original issued token.",
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"type": "string", "minLength": 1},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["issued", "current"],
+        "properties": {
+          "issued": {"type": "string", "pattern": "^GUARD-TASK-[A-F0-9]{32}$"},
+          "current": {"type": "string", "pattern": "^GUARD-TASK-[A-F0-9]{32}$"}
+        }
+      }
+    },
     "proof_contract_bindings": {
       "type": "object",
       "propertyNames": {"pattern": "^RUN-[A-F0-9]{32}$"},
