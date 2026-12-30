@@ -77,3 +77,57 @@ runpy.run_path(script, run_name="__main__")
         self.assertEqual("owner", record["authorization"]["kind"])
         self.refuse_replan(self.plan_with("invalid.json", self.proposal(probe={"output": "passed"})),
                            "probe requires", apply=True)
+
+
+class RuleScopeTests(fixtures.RuleFixture):
+    def setUp(self):
+        super().setUp()
+        self.create_legacy()
+        self.document()
+        self.runner = self.project / "src/executor/runner.py"
+        self.runner.parent.mkdir(parents=True)
+        self.runner.write_text("run = 1")
+        scope = {"level": "component", "components": [], "paths": ["src/executor/**"]}
+        self.approve_replan(self.plan_with("approved.json", self.proposal(scope=scope)))
+
+    def inspect(self, target):
+        before = self.canonical()
+        view = self.cli("inspect", "--rules", target)
+        self.assertEqual(before, self.canonical())
+        return view["applicability"]
+
+    def test_scoped_queries_preserve_unrelated_work_and_see_input_changes(self):
+        unrelated = self.inspect("RESEARCH-101")
+        self.assertEqual([], unrelated["current"])
+        self.assertEqual("unreported", unrelated["change_information"])
+        row, = self.inspect("TASK-201")["current"]
+        self.assertIn("planned:src/executor/**", row["matches"])
+        self.assertEqual("proof_gap", row["status"])
+        self.assertIn(row["id"], {r["id"] for r in self.inspect("INTENT-001")["current"]})
+        (self.project / "docs/unrelated.md").write_text("edit")
+        self.assertEqual(row, self.inspect("TASK-201")["current"][0])
+        self.runner.write_text("run = 2")
+        changed, = self.inspect("TASK-201")["current"]
+        self.assertNotEqual(row["fingerprint"], changed["fingerprint"])
+        self.document(text="superseded")
+        self.assertIn("policy source", self.inspect("TASK-201")["blockers"][0])
+
+    def test_unreported_late_edit_binds_after_submit(self):
+        task = "RESEARCH-101"
+        claim = self.cli("take", "--node", task, "--actor", "worker")["packet"]
+        self.assertFalse(self.inspect(task)["current"])
+        self.runner.write_text("run = 3")
+        self.assertIn("observed-change", self.inspect(task)["current"][0]["matches"])
+        self.cli("update", "--node", task, "--actor", "worker", "--status", "implemented",
+                 "--result", self.artifact("work.json", self.work_result(claim, task)))
+        self.assertIn("observed-change", self.inspect(task)["current"][0]["matches"])
+
+    def test_requirements_and_independent_components_are_exact(self):
+        scoped = self.proposal(action="revise", base_revision=1, scope={
+            "level": "component", "components": ["REQ-001", "execution-core"], "paths": []})
+        self.approve_replan(self.plan_with("updated.json", scoped))
+        rows = self.inspect("TASK-201")["current"]
+        self.assertIn("TASK-201", {row["node"] for row in rows})
+        self.assertIn("CONTRACT-102", {row["node"] for row in rows})
+        for row in rows:
+            self.assertEqual(["requirement:REQ-001"], row["matches"])

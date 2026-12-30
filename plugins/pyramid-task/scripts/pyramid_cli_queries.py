@@ -48,8 +48,8 @@ def add_initial_commands(sub):
     inspect.add_argument("--prior", metavar="FILE", help="With --identity, compare a saved observation with this root and its recorded path")
     inspect.add_argument("--candidate", action="append", metavar="ROOT", help="With --identity --prior, also compare this root; repeatable")
     inspect.add_argument("--expected-identity", metavar="GUARD", help="With --identity, fail unless the observed guard is unchanged")
-    group.add_argument("--rules", action="store_true",
-                       help="Show recorded project rules, their authority, sources and conflicts (--full for every revision)")
+    group.add_argument("--rules", nargs="?", const=True, metavar="NODE",
+                       help="Show project rules or explain one node's obligations (--full for all revisions)")
     group.add_argument("--assurance", action="store_true")
     group.add_argument("--assurance-summary", action="store_true")
     group.add_argument("--assurance-detail", action="store_true")
@@ -163,7 +163,7 @@ def run_queries(args):
                 return inspect_identity(args.project, args.prior, args.candidate or (), args.expected_identity), 0
             if args.rules:
                 from pyramid_rule_io import inspect_rules
-                return inspect_rules(args.project, full=not args.compact), 0
+                return inspect_rules(args.project, full=not args.compact, node_id=None if args.rules is True else args.rules), 0
             if args.explain and not args.harness:
                 raise PyramidError("--explain requires --harness")
             if args.explain_page is not None and (not args.explain or args.explain_page < 1):

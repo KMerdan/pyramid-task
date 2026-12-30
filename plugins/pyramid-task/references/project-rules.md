@@ -92,3 +92,9 @@ Every paragraph or list item that mentions a rule ID, block quotes and tables in
 - A 5.3.0 runtime drops all records on `new-intent`, `reset` or `restore`.
 
 The runtime checks that quoted words exist and that an approval matches its preview. It cannot verify who spoke or what the words mean. An `established` rule may carry an obligation that only its proposer wrote.
+
+## Check which rules apply
+
+Run `inspect --project ROOT --rules NODE --json` to see current obligations of that node and its prerequisites. Read `matches`, the source, the evidence status and the next action. Keep historical outcomes separate. Use `--full` if a count shows omitted entries. An unreported change list gives no assurance that the source was untouched.
+
+Use exact workstream names, requirement IDs, node IDs or affected asset IDs for `scope.components`. Use narrow project-relative paths for `scope.paths`. The runtime checks planned outputs, relevant context, declared changes and watched file differences during execution. A matching selector is sufficient. A scope with no selectors covers the whole project or current intent. Keep local choices at intent scope.
