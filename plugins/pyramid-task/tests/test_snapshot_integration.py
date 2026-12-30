@@ -110,7 +110,7 @@ class SnapshotIntegration(Helpers, unittest.TestCase):
                  "--handoff", fixture.PLUGIN / "assets/example-handoff-draft.json")
         original = self.snapshot()
         self.assertEqual(saved, original["continuation"]["nodes"][0]["checkpoint_id"])
-        record, = (self.home / "private").glob("*/" + saved)
+        record, = (self.home / "private").glob("*/*/" + saved)
         head, = record.parent.glob("*.head")
         for path in (record, record.parent / load_json(record)["notes"], head):
             with self.subTest(part=path == head, record=path == record):
