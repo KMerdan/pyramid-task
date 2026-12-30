@@ -8,7 +8,7 @@
   "properties": {
     "schema": {"const": "pyramid-intents-v1"},
     "authority": {"const": "reference_only"},
-    "action": {"enum": ["discover"]},
+    "action": {"enum": ["discover", "attention", "all", "orphans", "show", "doctor"]},
     "observed_at": {"type": "string", "format": "date-time"},
     "total": {"$ref": "#/$defs/count"},
     "returned": {"$ref": "#/$defs/count"},
@@ -33,11 +33,48 @@
   "$defs": {
     "count": {"type": "integer", "minimum": 0},
     "optional": {"type": ["string", "null"]},
+    "availability": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "reason", "observed_at"],
+      "properties": {
+        "status": {"enum": ["verified", "available", "absent", "unverified", "unavailable", "unknown"]},
+        "reason": {"type": "string"},
+        "observed_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "task": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "execution", "verification", "owner", "lease_expires_at", "active_handoff_id",
+                   "paused_by", "pause_mode", "last_handoff_id", "last_paused_by", "recovery"],
+      "properties": {
+        "id": {"type": "string"},
+        "execution": {"enum": ["planned", "working", "paused", "implemented", "needs-rework"]},
+        "verification": {"enum": ["unverified", "pending", "failed"]},
+        "owner": {"$ref": "#/$defs/optional"},
+        "lease_expires_at": {"type": ["string", "null"], "format": "date-time"},
+        "active_handoff_id": {"$ref": "#/$defs/optional"},
+        "paused_by": {"$ref": "#/$defs/optional"},
+        "pause_mode": {"enum": ["hold", "handoff", null]},
+        "last_handoff_id": {"$ref": "#/$defs/optional"},
+        "last_paused_by": {"$ref": "#/$defs/optional"},
+        "recovery": {
+          "type": "object", "additionalProperties": false,
+          "required": ["paused_by", "resource_consumers", "handoff", "checkpoint", "next_action"],
+          "properties": {
+            "paused_by": {"$ref": "#/$defs/optional"},
+            "resource_consumers": {"type": ["integer", "null"], "minimum": 0},
+            "handoff": {"$ref": "#/$defs/availability"},
+            "checkpoint": {"$ref": "#/$defs/availability"},
+            "next_action": {"enum": ["locate-source", "review-resume-guards", "inspect-task"]}
+          }
+        }
+      }
+    },
     "row": {
       "type": "object", "additionalProperties": false,
       "required": ["selector", "plan_id", "title", "path", "role", "lifecycle", "active", "location", "freshness",
                    "graph_version", "last_activity", "validated_at", "closure_ready", "archive_id",
-                   "closure_cycles", "unfinished_count", "paused_count", "reasons", "next_action"],
+                   "closure_cycles", "dismissed", "possible_orphan", "unfinished_count", "paused_count", "reasons", "next_action"],
       "properties": {
         "selector": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "plan_id": {"type": "string"},
@@ -45,6 +82,11 @@
         "path": {"type": "string"},
         "role": {"enum": ["project", "history", "example", "backup", "copy-candidate"]},
         "active": {"type": "boolean"},
+        "dismissed": {"type": "boolean"},
+        "possible_orphan": {"type": "boolean"},
+        "tasks": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/task"}},
+        "omitted_tasks": {"$ref": "#/$defs/count"},
+        "next_task_offset": {"type": ["integer", "null"], "minimum": 0},
         "lifecycle": {"enum": ["active", "completed", "archived", "historical"]},
         "location": {"enum": ["verified", "moved", "absent", "replaced", "unreachable", "uncertain"]},
         "freshness": {"enum": ["verified", "last_known"]},

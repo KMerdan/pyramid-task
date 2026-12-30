@@ -103,6 +103,9 @@ def dispatch_project(args, invoke, root):
     registered = (root / local.REGISTRY).exists()
     if not active:
         data, code = invoke(args)
+        if not code and args.command in ("new-intent", "lifecycle"):
+            from pyramid_intent_warnings import annotate
+            annotate(root, data)
         # Reselection already binds resources in its own transaction. Only the
         # committed event advances the inventory, even if projections are pending.
         if (not code and args.command == "models" and getattr(args, "action", None) == "reselect"

@@ -102,11 +102,17 @@ def retire(repo, base, handle, *, expected, integrated, proof, helpers_exited,
             "Require explicit authorization, exclusive access and joined helpers")
     require(integrated == git(repo, "rev-parse", "HEAD"), "Confirm integration at current HEAD")
 
+    advisories = []
+
     def remove(item):
         native = checkout_binding(repo, base, tree, handle["candidate"])
         require(native == item["identity"] and item["evidence"] == fingerprint(handle["candidate"]),
                 "Reused checkout path")
         require(git(tree, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD", "Attached branch")
+        from pyramid_intent_warnings import retirement_check
+        warning = retirement_check(tree)
+        if warning:
+            advisories.append(warning)
         admin = Path(git(tree, "rev-parse", "--absolute-git-dir"))
         for flag in ("index.lock", "HEAD.lock", "rebase-apply", "rebase-merge", "MERGE_HEAD",
                      "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START", "sequencer"):
@@ -130,6 +136,9 @@ def retire(repo, base, handle, *, expected, integrated, proof, helpers_exited,
                     absent=not tree.exists() and not tree.is_symlink()
                     and "worktree " + str(tree) not in entries)
 
-    return host_teardown(repo, rid=rid, actor=handle["actor"], expected=expected,
-                         identity=handle["identity"], authorization=authorized,
-                         handoff=True, check_and_remove=remove)
+    result = host_teardown(repo, rid=rid, actor=handle["actor"], expected=expected,
+                           identity=handle["identity"], authorization=authorized,
+                           handoff=True, check_and_remove=remove)
+    if advisories:
+        result["warnings"] = advisories
+    return result

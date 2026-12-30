@@ -6,18 +6,19 @@ import pyramid_inventory_io as store
 import pyramid_resources as resources
 from pyramid_files import utc_now
 from pyramid_local import fingerprint, native
-from pyramid_inventory import label
+from pyramid_inventory import label, moved_workspace as moved_from_origin
 
 ERRORS = (OSError, ValueError, RuntimeError, KeyError, AttributeError, TypeError)
 
 
-def moved_workspace(paths):
+def moved_workspace(paths, plan):
     """A prior is a hint to explain unavailability, never a path to open."""
     try:
         folder = store.directory(paths["root"], create=False)
         key = fingerprint([native(paths["root"]), native(paths["meta"])])
         prior, _ = store.previous(folder / (key + ".json"))
-        return bool(prior and prior["path"] != str(paths["root"]))
+        return bool(prior and prior["observation"]["identities"]["intent"]["plan_id"] == plan["plan_id"]
+                    and moved_from_origin(prior, paths["root"]))
     except ERRORS:
         return False
 
@@ -42,7 +43,7 @@ def consumers(paths):
 def describe(paths, plan, tasks, *, moved=None):
     """Input task tuples are (node ID, active handoff ID, paused by, execution)."""
     if moved is None:
-        moved = moved_workspace(paths) if paths else False
+        moved = moved_workspace(paths, plan) if paths else False
     counts = consumers(paths) if paths and tasks else None
     result = {}
     for node, active, actor, execution in tasks:

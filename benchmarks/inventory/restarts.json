@@ -1,0 +1,127 @@
+{
+  "schema": "inventory-restart-benchmark-v1",
+  "candidate": "fa696153d9456deb92ebe458ebc59f353fbc6cc5",
+  "baseline": "db2844c0a7e81641e82f0efbdf3fabf11af52ac6",
+  "operations": {
+    "codex.lifecycle.candidate": {
+      "n": 3,
+      "median_ms": 260.377,
+      "p95_ms": 268.813,
+      "samples": [
+        {"directory_reads": 1, "elapsed_ms": 251.997, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 260.377, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 268.813, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1}
+      ]
+    },
+    "codex.new-intent.candidate": {
+      "n": 3,
+      "median_ms": 260.916,
+      "p95_ms": 273.838,
+      "samples": [
+        {"directory_reads": 1, "elapsed_ms": 256.679, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 260.916, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 273.838, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1}
+      ]
+    },
+    "claude.lifecycle.candidate": {
+      "n": 3,
+      "median_ms": 265.099,
+      "p95_ms": 279.964,
+      "samples": [
+        {"directory_reads": 1, "elapsed_ms": 253.687, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 265.099, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 279.964, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 258, "warnings": 1}
+      ]
+    },
+    "claude.new-intent.candidate": {
+      "n": 3,
+      "median_ms": 272.326,
+      "p95_ms": 322.628,
+      "samples": [
+        {"directory_reads": 1, "elapsed_ms": 258.887, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 272.326, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1},
+        {"directory_reads": 1, "elapsed_ms": 322.628, "enumerated_inventory": 0, "git_commands": 1, "model_dispatches": 0, "other_processes": 0, "paths_read": 2, "platform_checks": 0, "shard_reads": 1, "socket_connections": 0, "stdout_bytes": 824, "warnings": 1}
+      ]
+    },
+    "codex.lifecycle.baseline": {
+      "n": 3,
+      "median_ms": 228.306,
+      "p95_ms": 240.615,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 197.076, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 240.615, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 228.306, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0}
+      ]
+    },
+    "codex.new-intent.baseline": {
+      "n": 3,
+      "median_ms": 216.608,
+      "p95_ms": 217.23,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 206.458, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 217.23, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 216.608, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0}
+      ]
+    },
+    "claude.lifecycle.baseline": {
+      "n": 3,
+      "median_ms": 215.011,
+      "p95_ms": 218.683,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 218.683, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 213.597, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 215.011, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0}
+      ]
+    },
+    "claude.new-intent.baseline": {
+      "n": 3,
+      "median_ms": 213.915,
+      "p95_ms": 220.368,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 213.915, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 209.145, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 220.368, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0}
+      ]
+    },
+    "codex.lifecycle.unavailable": {
+      "n": 3,
+      "median_ms": 242.284,
+      "p95_ms": 250.712,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 239.415, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 242.284, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 250.712, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0}
+      ]
+    },
+    "codex.new-intent.unavailable": {
+      "n": 3,
+      "median_ms": 248.26,
+      "p95_ms": 255.768,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 241.942, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 248.26, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 255.768, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0}
+      ]
+    },
+    "claude.lifecycle.unavailable": {
+      "n": 3,
+      "median_ms": 255.22,
+      "p95_ms": 259.272,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 247.819, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 255.22, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 259.272, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 76, "warnings": 0}
+      ]
+    },
+    "claude.new-intent.unavailable": {
+      "n": 3,
+      "median_ms": 244.03,
+      "p95_ms": 255.018,
+      "samples": [
+        {"directory_reads": 0, "elapsed_ms": 244.03, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 242.206, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0},
+        {"directory_reads": 0, "elapsed_ms": 255.018, "enumerated_inventory": 0, "git_commands": 0, "model_dispatches": 0, "other_processes": 0, "paths_read": 0, "platform_checks": 0, "shard_reads": 0, "socket_connections": 0, "stdout_bytes": 660, "warnings": 0}
+      ]
+    }
+  }
+}

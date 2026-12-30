@@ -27,7 +27,9 @@
     "clean": "views",
     "lifecycle": "read",
     "history": "read|bind|repair",
-    "intents": {"discover": "read|private-inventory"},
+    "intents": {"discover": "read|private-inventory", "show": "read", "doctor": "read",
+                "relink": "read|private-inventory", "dismiss": "read|private-inventory",
+                "undismiss": "read|private-inventory", "forget": "read|private-inventory"},
     "visualize": "render|live",
     "models": {
       "catalog": "read",

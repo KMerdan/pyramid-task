@@ -1,10 +1,12 @@
 # 私有增量清单存储与降级恢复
 
-[English](private-inventory-store.md) · [身份判定契约](identity-contract.md) · [系统架构](architecture.md) · [运行时导航](runtime-navigation.md)
+[English](private-inventory-store.md) · [身份判定契约](identity-contract.md) · [系统架构](architecture.md) · [运行时导航](runtime-navigation.md) · [性能实测](inventory-performance.md)
 
 每次成功完成外层规范项目提交后，Pyramid Task 会为该已核实的活动项目刷新一份个人私有的增量摘要分片。项目 `.pyramid/` 目录始终是生命周期状态、策略与任务归属的唯一权威来源；私有清单仅提供 `reference_only` 的 `last_known` 摘要，即使索引目录不可用也绝不阻断规范命令提交。
 
-本阶段仅负责单项目私有分片的维护。跨项目发现、列表命令和交互提醒不在本变更范围内；本变更不新增面向用户的 CLI 命令、参数、代理数据包字段或 `stdout` 字段。
+在任意目录运行 `intents --attention --json`，先核对 `coverage` 和每行的 `freshness`。`intents show SELECTOR --json` 查看单个意图的任务，`intents discover --root DIR --json` 在指定范围查找已有工作。[清单使用指南](../plugins/pyramid-task/references/intent-inventory.md) 说明如何选择目录、显式刷新、核实迁移、撤销忽略、移除本地摘要和恢复工作。
+
+Git 提醒使用按仓库、组件和已核实位置划分的空标记文件。重新关联后，旧标记无法把提醒发到原组件。`dismissed-SELECTOR` 私有文件仅影响提醒和筛选。两类记录都不能授权项目操作或工作树删除。
 
 ## 存储路径与隐私约束
 
@@ -28,6 +30,7 @@
 | `archive_id`、`restored_from` | 可选归档/恢复来源编号（字符串或 `null`） |
 | `history` | 已验证的历史账本引用数组（`{record_id, record_type, plan_id, sha256}`） |
 | `unfinished` | 仅包含当前计划中尚未验证通过的 `primary` 可执行节点：`{id, execution, verification, owner, lease_expires_at, active_handoff_id, paused_by, pause_mode, last_handoff_id, last_paused_by}` |
+| `workspace_origin` | 核实迁移后可选的原工作区路径摘要，仅用于解释检查点可用性 |
 | `digest` | 覆盖记录内容的 SHA-256 完整性摘要 |
 
 ## 提交边界与角色分离
@@ -44,7 +47,7 @@
     ```text
     Pyramid: inventory coverage degraded. The project commit succeeded.
     ```
-  - **私有且权限安全的损坏分片（当次重建）**：当清单目录本身私有（`0700`）且安全，仅既有自有非符号链接 `0600` 分片文件内容损坏（例如截断为 `{`）时，下一次成功外层提交仍退出 `0`、在 `stderr` 输出上述降级提示，并从已核实的可达项目源**当次重建并原子替换**该分片。遗漏的刷新或损坏的私有分片也可通过内部 Python 接口 `pyramid_inventory_io.refresh(project)` 显式核对修复。
+  - **私有且权限安全的损坏分片（当次重建）**：当清单目录本身私有（`0700`）且安全，仅既有自有非符号链接 `0600` 分片文件内容损坏（例如截断为 `{`）时，下一次成功外层提交仍退出 `0`、在 `stderr` 输出上述降级提示，并从已核实的可达项目源**当次重建并原子替换**该分片。遗漏的刷新或损坏的私有分片也可通过`intents discover --root DIR --apply` 显式核对修复。
 - **区分旧项目接续与旧版反向写入**：
   - **支持的旧项目接续与兼容混写**：由旧版 V3（如无历史账本的 `v3.0.0`）创建后交由当前运行时接续推进的项目可正常通过校验并刷新。`v5.3.0` 本身不会刷新私有清单；在 `v5.3.0` 写入后项目仍保持有效的前提下，后续由当前版本执行的提交会正常刷新分片。
   - **旧版反向写回（既有降级不兼容）**：若当前运行时写入后再用 `v3.0.0` 执行反向写回（例如 `update --status release`），旧写者不会更新新版 head/context/事件链，当前 `validate` 会报错且 `inspect --identity` 返回 `unverified` / `project-invalid`。此时清单刷新拒绝发布：已有分片逐字节保持原状（`last_known`、`reference_only`），尚无分片时不新建目录或分片。

@@ -19,10 +19,13 @@ from pyramid_files import load_json, project_paths, present
 from pyramid_local import native, fingerprint, read_local
 from pyramid_project_queries import inspect_lifecycle
 from pyramid_storage import event_chain_validation_errors
-from pyramid_worktree import checkout, git
+from pyramid_worktree import checkout, enclosing, git
 
 ERRORS = (OSError, ValueError, RuntimeError, KeyError, AttributeError, TypeError, subprocess.SubprocessError)
 MAX_RECORDS = 20000
+MAX_BYTES = 96 << 20
+TASK_FIELDS = {"id", "execution", "verification", "owner", "lease_expires_at", "active_handoff_id",
+               "paused_by", "pause_mode", "last_handoff_id", "last_paused_by"}
 MAX_LINKED = 64
 SKIP = {".git", ".hg", ".svn", ".pyramid", "node_modules", ".venv", "__pycache__"}
 EXAMPLES = {"example", "examples", "fixture", "fixtures", "sample", "samples", "testdata"}
@@ -83,6 +86,19 @@ def load_shard(path):
     if (store.key(saved) + ".json" != path.name or not Path(saved["path"]).is_absolute()
             or not isinstance(record["unfinished"], list) or not isinstance(record["history"], list)):
         raise PyramidError("Unusable inventory record")
+    for row in record["unfinished"]:
+        if (set(row) != TASK_FIELDS or not all(row[k] is None or isinstance(row[k], str) for k in row)
+                or not row["id"] or row["execution"] not in ("planned", "working", "paused", "implemented",
+                                                              "needs-rework")
+                or row["verification"] not in ("unverified", "pending", "failed")):
+            raise PyramidError("Invalid cached task")
+    for ref in record["history"]:
+        identity.text(ref["plan_id"])
+        identity.text(ref["record_type"])
+    identity.text(record["title"])
+    identity.text(record["last_activity"])
+    identity.text(record["validated_at"])
+    inventory.reference(record["archive_id"])
     return record
 
 
@@ -95,8 +111,13 @@ def known(coverage):
             names = list(islice((p.name for p in files if p.name.endswith(".json")), MAX_RECORDS + 1))
         if len(names) > MAX_RECORDS:
             coverage.gaps["index-limit"] += 1
+        remaining = MAX_BYTES
         for name in sorted(names[:MAX_RECORDS]):
             try:
+                remaining -= (folder / name).lstat().st_size
+                if remaining < 0:
+                    coverage.gaps["index-size"] += 1
+                    break
                 values[name[:-5]] = load_shard(folder / name)
             except ERRORS:
                 coverage.gaps["damaged-record"] += 1
@@ -115,17 +136,27 @@ def linked(root, coverage):
     if not repository or not tree["registered"]:
         coverage.gaps["git-unavailable"] += 1
         return
+    selected = enclosing(root)
+    relative = root.relative_to(selected)
     entries = git(root, "worktree", "list", "--porcelain", "-z").split("\0")
     roots = [Path(item[len("worktree "):]) for item in entries if item.startswith("worktree ")]
     if len(roots) > MAX_LINKED:
         coverage.gaps["linked-limit"] += 1
     for path in sorted(roots)[:MAX_LINKED]:
-        if path == root:
+        if path == selected:
             continue
         if direct(path):
             other, candidate = checkout(path)
             if other == repository and candidate["registered"]:
-                yield path
+                if candidate["native"] == tree["native"]:
+                    continue
+                component = path / relative
+                if not direct(component):
+                    coverage.excluded["linked-redirect"] += 1
+                elif present(component):
+                    yield component
+                else:
+                    coverage.excluded["component-absent"] += 1
                 continue
         coverage.gaps["unverified-worktree"] += 1
 
@@ -207,25 +238,84 @@ def current(root, prior=None):
         closure_ready = inspect_lifecycle(root, read_project=lambda _: (paths, plan, state))["closure_ready"]
     if before != source.stamp(root):
         raise PyramidError("Project changed during inspection")
-    return dict(value=value, paths=paths, plan=plan, closure_ready=closure_ready), "verified", []
+    return dict(value=value, paths=paths, plan=plan, closure_ready=closure_ready, stamp=before), "verified", []
+
+
+def candidate(root, saved):
+    """Check just this location. Never open a prior's old path from a discovery read."""
+    key = fingerprint([native(root), native(root / ".pyramid")])
+    prior = saved.get(key, {}).get("observation")
+    item, status, _ = current(root, prior)
+    if not item:
+        return key, None
+    if key != store.key(item["value"]["observation"]):
+        raise PyramidError("Location changed during discovery")
+    moved = bool(prior and prior["path"] != str(root))
+    item.update(location="moved" if moved else status, role=classify(root), reasons=[],
+                moved_workspace=bool(prior and inventory.moved_workspace(saved[key], root)))
+    return key, item
 
 
 def discover(args, coverage, saved):
-    """Compare in-scope candidates with native priors. Never open a prior's old path."""
+    """Compare in-scope candidates with native priors."""
     found = {}
     for root in walk(args.root, coverage, limit=args.scan_limit, include_linked=args.linked):
         try:
-            key = fingerprint([native(root), native(root / ".pyramid")])
-            prior = saved.get(key, {}).get("observation")
-            item, status, _ = current(root, prior)
+            key, item = candidate(root, saved)
             if not item:
                 coverage.gaps["unverified-identity"] += 1
                 continue
-            if key != store.key(item["value"]["observation"]):
-                raise PyramidError("Location changed during discovery")
-            moved = bool(prior and prior["path"] != str(root))
-            item.update(location="moved" if moved else status, role=classify(root), reasons=[])
             found[key] = item
         except ERRORS:
             coverage.gaps["unverified-project"] += 1
     return found
+
+
+def revisit(saved, coverage, *, limit):
+    """Read only indexed locations. Keep a last-known row even on validation failure."""
+    found = {}
+    for key, record in sorted(saved.items()):
+        seen = record["observation"]
+        root = Path(seen["path"])
+        item = None
+        if coverage.paths >= limit:
+            status, reasons = "uncertain", ["source-limit"]
+        else:
+            coverage.paths += 1
+            try:
+                item, status, reasons = current(root, seen)
+            except ERRORS:
+                status, reasons = "uncertain", ["source-unavailable"]
+        if status == "absent" and "root-missing" not in reasons:
+            status = "uncertain"  # A missing plan is not a missing worktree.
+        if status not in ("verified", "absent", "replaced"):
+            coverage.gaps[reasons[0] if reasons else status] += 1
+        if item and seen["guard"] != item["value"]["observation"]["guard"]:
+            reasons.append("newer-than-index")
+        moved = bool(item and seen["identities"]["intent"]["id"] ==
+                     item["value"]["observation"]["identities"]["intent"]["id"]
+                     and inventory.moved_workspace(record, root))
+        found[key] = dict(item or {"value": record}, role=classify(root), location=status, reasons=reasons,
+                          moved_workspace=moved)
+    return found
+
+
+def task_rows(item, *, node=None, offset=0, limit=5):
+    """Check private availability for visible tasks only. Include no draft fields."""
+    from pyramid_recovery_status import describe
+
+    tasks = item["value"]["unfinished"]
+    if node is not None:
+        tasks = [row for row in tasks if row["id"] == node]
+        if not tasks:
+            raise PyramidError("No such unfinished task in this intent")
+    priority = {"paused": 0, "working": 1, "needs-rework": 2, "implemented": 3, "planned": 4}
+    page = sorted(tasks, key=lambda t: (priority[t["execution"]], t["id"]))[offset:offset + limit]
+    details = describe(item.get("paths"), item.get("plan"), [
+        (t["id"], t["active_handoff_id"], t["paused_by"], t["execution"]) for t in page],
+        moved=item.get("moved_workspace", item["location"] == "moved"))
+    result = [dict(t, recovery=details[t["id"]]) for t in page]
+    if result and "paths" in item and item["stamp"] != source.stamp(item["paths"]["root"]):
+        raise PyramidError("Task source changed. Refresh the inventory view")
+    return dict(tasks=result, omitted_tasks=len(tasks) - len(result),
+                next_task_offset=offset + len(result) if offset + len(result) < len(tasks) else None)

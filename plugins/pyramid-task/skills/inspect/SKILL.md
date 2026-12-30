@@ -1,13 +1,13 @@
 ---
 name: inspect
-description: Inspect Pyramid status, readiness, evidence gaps or task details, and analyze the global command usage audit for workflow overhead. Use for command counts, usage frequency and efficiency questions, and for explicit questions about project or worktree identity or whether a moved or copied project is still the same one; task evidence verification belongs to audit, causal intent history to history.
+description: Locate unfinished Pyramid intents across projects, inspect status, readiness, evidence gaps or task details, and analyze the global command usage audit for workflow overhead. Use for command counts, usage frequency and efficiency questions, and for explicit questions about project or worktree identity or whether a moved or copied project is still the same one; task evidence verification belongs to audit, causal intent history to history.
 ---
 
 # Inspect a Pyramid Task Plan
 
-For an explicit request to discover projects, follow `../../references/intent-inventory.md` and limit `intents discover --root DIR` to named roots. Keep cross-project results out of model packets.
+For an explicit cross-project query, use `intents --json` without a project, then `intents show SELECTOR --json` for the chosen intent. Follow `../../references/intent-inventory.md`. Limit discovery to named roots. Report gaps and last-known values. Keep unrelated results out of model packets.
 
-On a session restart, use `inspect --project ROOT --continuation --json` to locate working and paused tasks. Add a node after `--continuation` for details. Follow `../../references/working-checkpoints.md` before relying on a local draft.
+On a session restart, check `lifecycle --project ROOT --json` for last-known work in other checkouts. Keep the hints local. Use `inspect --project ROOT --continuation --json` to locate working and paused tasks. Add a node after `--continuation` for details. Follow `../../references/working-checkpoints.md` before relying on a local draft.
 
 For acceptance and evidence together, start with `inspect --project ROOT --status NODE --json` for each affected primary node. Use `focus` for readiness, `evidence` for valid RUNs and `audited_runs` for matches from the producer’s passing audit. Recheck after relevant changes. Avoid duplicate readiness or harness queries for facts already shown. A valid observation never clears a failed check. Use `--full` for omissions or complete contracts. Omit NODE for overall progress. Recheck live prerequisites before delegating.
 
