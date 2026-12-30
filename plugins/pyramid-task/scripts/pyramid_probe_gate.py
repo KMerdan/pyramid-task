@@ -10,11 +10,10 @@ from pyramid_storage import implementation_frontier
 from pyramid_verification import VerificationError, contracts
 
 
-def _workers(root, plan, nid):
+def _implementations(root, plan, *owners):
     paths = project_paths(root)
     frontier = implementation_frontier(paths)
-    owners = {s["owner"].split("/")[0] for s in contracts(plan, nid) if "probe" in s}
-    workers = contributors(plan, nid, *owners)
+    workers = contributors(plan, *owners)
     if not workers:
         raise VerificationError("proof_gap: no contributing implementation to review")
     for key in workers:
@@ -24,7 +23,12 @@ def _workers(root, plan, nid):
         yield event
 
 
-def _reviewers(root, plan, nid, reviewers, actor, receipt):
+def _workers(root, plan, nid):
+    owners = {s["owner"].split("/")[0] for s in contracts(plan, nid) if "probe" in s}
+    return _implementations(root, plan, nid, *owners)
+
+
+def _independent(plan, workers, reviewers, actor, receipt):
     if "model_policy" in plan:
         if reviewers != {"check"}:
             raise VerificationError("proof_gap: routed endorsements require the Check role")
@@ -32,7 +36,7 @@ def _reviewers(root, plan, nid, reviewers, actor, receipt):
             session = receipt.get("observation", {}).get("session")
             if not session or receipt.get("binding", {}).get("role") != "check":
                 raise VerificationError("proof_gap: missing independent Check session")
-            for event in _workers(root, plan, nid):
+            for event in workers:
                 work = event["payload"].get("model_run", {})
                 previous = work.get("observation", {}).get("session")
                 if not previous or previous == session:
@@ -40,9 +44,29 @@ def _reviewers(root, plan, nid, reviewers, actor, receipt):
     else:
         if actor is not None and reviewers != {actor}:
             raise VerificationError("proof_gap: review must identify the submitting actor")
-        actors = {event["actor"].strip().casefold() for event in _workers(root, plan, nid)}
+        actors = {event["actor"].strip().casefold() for event in workers}
         if any(name.strip().casefold() in actors for name in reviewers):
             raise VerificationError("proof_gap: the implementer cannot endorse their own probe")
+
+
+def _reviewers(root, plan, nid, reviewers, actor, receipt):
+    _independent(plan, _workers(root, plan, nid), reviewers, actor, receipt)
+
+
+def rule_review(root, plan, decisions, *, actor, receipt):
+    """Only an actual endorsement of a mandatory execution needs this check."""
+    owners = {row["node"] for row in decisions if row["status"] == "passed" and row.get("proof_id")}
+    if not owners:
+        return
+    if "model_policy" in plan:
+        if receipt is None:
+            raise VerificationError("proof_gap: missing independent Check session")
+        reviewers = {"check"}
+    else:
+        if not isinstance(actor, str) or not actor.strip():
+            raise VerificationError("proof_gap: identify an independent reviewer")
+        reviewers = {actor}
+    _independent(plan, _implementations(root, plan, *owners), reviewers, actor, receipt)
 
 
 def check(root, plan, state, nid, audit=None, *, actor=None, receipt=None):

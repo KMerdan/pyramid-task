@@ -93,6 +93,27 @@ class ExecutedRules(unittest.TestCase):
         case.update(node, guard, fixture.write_json(case.directory / f"{step}.json", result))
         return result
 
+    def test_rule_probe_requires_an_independent_task_and_aggregate_reviewer(self):
+        case = self.case
+        enroll(case)
+        result = self.submit("A", "candidate")
+        self.assertEqual("passed", collect(case, "TASK-A")["current"]["status"])
+        original = case.cli
+        for target in ("TASK-A", "INTENT-A"):
+            def worker_review(*args, **kwargs):
+                if args[0] != "audit" or args[2] != target:
+                    return original(*args, **kwargs)
+                before = case.canonical()
+                response = original(*args[:4], "  FIXTURE-worker  ", *args[5:], **kwargs)
+                self.assertEqual(before, case.canonical())
+                return response
+
+            with self.subTest(target=target), patch.object(case, "cli", side_effect=worker_review):
+                refused = case.close("A", "ASSET-RUNNER", result, observe_refusal=True)
+                self.assertEqual("audit:" + target, refused["stage"])
+                self.assertIn("implementer", refused["error"])
+        self.assertEqual("completed", case.close("A", "ASSET-RUNNER", result)["status"])
+
     def test_brownfield_successor_refuses_editor_substitution_and_accepts_repair(self):
         case = self.case
         enroll(case)
@@ -240,7 +261,10 @@ class ExecutedRules(unittest.TestCase):
         case = self.case
         enroll(case)
         result = self.submit("A", "approved")
-        first = collect(case, "TASK-A")["current"]
+        captured = collect(case, "TASK-A")
+        first = captured["current"]
+        store = Path(case.env["PYRAMID_PROBE_DIR"])
+        receipt = fixture.read_json(next(store.glob("*.json")))
         original = case.cli
 
         def change_rules_before_close(*args, **kwargs):
@@ -277,6 +301,23 @@ class ExecutedRules(unittest.TestCase):
         fresh = collect(case, "TASK-A")["current"]
         self.assertEqual("passed", fresh["status"])
         self.assertNotEqual(first["proof_id"], fresh["proof_id"])
+        before = case.canonical()
+        saved = store / "proofs" / (first["proof_id"] + ".json")
+        archive = fixture.read_json(saved)
+        self.validate("probe-archive", archive)
+        self.assertEqual(receipt, archive["receipt"])
+        self.assertEqual(captured["request"], archive["request"])
+        _, view = case.cli("inspect", "--rules", "TASK-A", "--full")
+        reviewed, = view["applicability"]["historical"]
+        self.assertEqual({key: reviewed[key] for key in ("revision", "fingerprint")}, archive["binding"])
+        command = ("probe", "--node", "TASK-A", "--rule", RULE_ID)
+        _, old = case.cli(*command, "--proof-id", first["proof_id"])
+        self.validate("probe-history", old)
+        self.assertEqual((first, 1), (old["historical"], old["binding"]["revision"]))
+        self.assertNotIn("receipt", old)
+        self.assertNotIn("current", old)
+        self.assertEqual(fresh, case.cli(*command)[1]["current"])
+        self.assertEqual(before, case.canonical())
         _, rejected = case.cli("close", "--actor", "fixture-owner", expected=2)
         self.assertIn("audit again", rejected["error"])
         self.assertEqual("completed", case.close("A", "ASSET-RUNNER", result)["status"])

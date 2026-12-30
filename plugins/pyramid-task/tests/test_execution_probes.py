@@ -258,6 +258,57 @@ class ExecutionProbeTests(unittest.TestCase):
             self.submit(self.review(original))
         self.assertNotEqual(original["proof_id"], self.execute()["proof_id"])
 
+    def test_history_rechecks_the_binding_and_never_replaces_the_latest_receipt(self):
+        import shutil
+        self.create()
+        first = self.execute()
+        proof = first["proof_id"]
+        archive = self.store / "proofs" / (proof + ".json")
+        saved = archive.read_bytes()
+        self.assertFalse(archive.stat().st_mode & 0o077)
+        self.assertFalse(archive.parent.stat().st_mode & 0o077)
+        self.source.write_text("def supported(n): return True\n")
+        latest = self.execute()
+        self.assertEqual("implementation_defect", latest["status"])
+        self.assertEqual(saved, archive.read_bytes())
+        self.assertEqual(first, self.cli("--proof-id", proof)["historical"])
+        self.assertEqual(latest, self.cli("--proof-id", latest["proof_id"])["historical"])
+        self.assertEqual(latest, self.cli()["current"])
+        copied = shutil.copytree(self.root, self.root.with_name("copied"))
+        for project, node, target in ((copied, NID, EID), (self.root, "OTHER", EID), (self.root, NID, "OTHER")):
+            with self.assertRaisesRegex(core.PyramidError, "historical"):
+                probe.historical(project, node, None, target, proof)
+        archive.chmod(0o644)
+        self.assertIn("Unsafe", self.cli("--proof-id", proof, expected=2)["error"])
+        archive.chmod(0o600)
+        for wrong in ("../../escape", "PROBE-" + "0" * 64):
+            self.assertIn("historical", self.cli("--proof-id", wrong, expected=2)["error"])
+        for field in ("binding", "request", "receipt", "generation"):
+            original = json.loads(saved)
+            original[field] = {}
+            archive.write_text(json.dumps(original))
+            with self.subTest(field=field):
+                self.assertIn("historical", self.cli("--proof-id", proof, expected=2)["error"])
+        archive.write_bytes(saved)
+        active = next(self.store.glob("*.json"))
+        active.unlink()
+        self.assertEqual(first, self.cli("--proof-id", proof)["historical"])
+        self.assertEqual("proof_gap", self.cli()["current"]["status"])
+        self.assertFalse(active.exists())
+        with self.assertRaises(core.PyramidError):
+            self.submit(self.review(first))
+
+    def test_failed_archive_publication_cannot_promote_a_pass(self):
+        self.create()
+        old = self.execute()
+        with patch.object(probe.os, "link", side_effect=FileExistsError):
+            with self.assertRaises(core.PyramidError):
+                self.execute()
+        self.assertEqual("interrupted", self.cli()["current"]["status"])
+        self.assertEqual(old, self.cli("--proof-id", old["proof_id"])["historical"])
+        with self.assertRaises(core.PyramidError):
+            self.submit(self.review(old))
+
     def test_recheck_receipt_and_explicit_binding_during_close(self):
         self.create()
         self.complete()
@@ -440,6 +491,24 @@ class ExecutionProbeTests(unittest.TestCase):
                 gate._reviewers(self.root, plan, NID, {"check"}, "owner", receipt)
             receipt["observation"]["session"] = "new"
             gate._reviewers(self.root, plan, NID, {"check"}, "owner", receipt)
+
+    def test_only_reviewed_rule_executions_require_a_fresh_check_session(self):
+        plan = {"model_policy": {}}
+        rows = [dict(node=NID, proof_id="PROBE-" + "1" * 64, status="passed")]
+        event = {"payload": {"model_run": {"observation": {"session": "same"}}}}
+        receipt = {"binding": {"role": "check"}, "observation": {"session": "same"}}
+        with patch.object(gate, "_implementations", return_value=[event]) as workers:
+            for status in ("advisory", "exception"):
+                gate.rule_review(self.root, plan, [dict(rows[0], status=status, proof_id=None)],
+                                 actor="owner", receipt=None)
+            workers.assert_not_called()
+            with self.assertRaisesRegex(VerificationError, "independent Check session"):
+                gate.rule_review(self.root, plan, rows, actor="owner", receipt=None)
+            with self.assertRaisesRegex(VerificationError, "fresh session"):
+                gate.rule_review(self.root, plan, rows, actor="owner", receipt=receipt)
+            receipt["observation"]["session"] = "new"
+            gate.rule_review(self.root, plan, rows, actor="owner", receipt=receipt)
+            workers.assert_called_with(self.root, plan, NID)
 
     def test_reject_redirected_and_unsafe_inputs(self):
         for value in (["**"], ["../input.py"], [".pyramid/plan.json"], ["/tmp/x"],
