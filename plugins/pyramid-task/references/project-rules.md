@@ -101,6 +101,10 @@ Run `inspect --project ROOT --rules NODE --json` to see current obligations of t
 
 Use exact workstream names, requirement IDs, node IDs or affected asset IDs for `scope.components`. Use narrow project-relative paths for `scope.paths`. The runtime checks planned outputs, relevant context, declared changes and watched file differences during execution. A matching selector is sufficient. A scope with no selectors covers the whole project or current intent. Keep local choices at intent scope.
 
+Compact views show at most 64 entries per section. Check `rules_omitted` and `conflicts_omitted` on the project view and the omitted counts under `applicability` on the task view. Repeat the same query with `--full` to include all entries.
+
+In a shared checkout the runtime compares the watched files at claim and submission. Another task can account for an edit only when its submitted result names an approved write path and the runtime observed the same before and after content during both claims. Its own obligation remains in force. Missing observations, later changes and unmatched paths keep the check on the affected task. When a rule changes scope, the runtime compares previously observed paths with the current selectors, including deleted files. Earlier aggregate digests without paths cannot establish separate responsibility.
+
 ## Verify the mandatory revision
 
 Read `inspect --rules NODE` at resume, before audit and before closure. Each mandatory rule needs an approved executable `probe` or a current, permitted exception. Treat a missing probe as a proof gap. An already recorded obligation stays binding when the next plan omits its proposal.

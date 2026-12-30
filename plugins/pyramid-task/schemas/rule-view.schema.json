@@ -20,6 +20,9 @@
       }
     },
     "rules": {"type": "array", "items": {"$ref": "#/$defs/ruleEntry"}},
+    "rules_omitted": {"type": "integer", "minimum": 1},
+    "conflicts_omitted": {"type": "integer", "minimum": 1},
+    "next_action": {"type": "string", "minLength": 1},
     "conflicts": {
       "description": "Declared conflicts between rules in force. Both stay in force and both sources are shown.",
       "type": "array",
