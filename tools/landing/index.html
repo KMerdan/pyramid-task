@@ -159,27 +159,42 @@
         <p class="kicker" data-t="csv.kicker"></p>
         <h2 id="demo-title"><span data-t="csv.head"></span> <span class="accent" data-t="csv.em"></span></h2>
         <p data-t="csv.story"></p>
-        <div class="sequence">
-          <p><b data-t="csv.plan"></b><span data-t="csv.top"></span></p>
-          <p><b data-t="csv.verify"></b><span data-t="csv.bottom"></span></p>
-        </div>
-        <p class="fine" data-t="csv.note"></p>
-      </div>
-      <div class="console import-demo">
-        <div class="console-bar">
-          <svg aria-hidden="true"><use href="#terminal"/></svg> contacts.csv
-          <button type="button" class="js" id="csv-reset"><svg aria-hidden="true"><use href="#reset-icon"/></svg><span data-t="reset"></span></button>
-        </div>
-        <div class="panel">
-          <div class="import-count"><strong><span id="saved">50</span> / 100</strong><span data-t="csv.count"></span></div>
-          <div class="matrix js" aria-hidden="true"></div>
-          <div aria-live="polite" aria-atomic="true">
-            <h3 id="csv-verdict" data-t="csv.stop"></h3>
-            <p id="csv-details" data-t="csv.retryHelp"></p>
+        <dl class="sequence">
+          <div>
+            <dt><b data-t="task.goal"></b><span data-t="csv.goalQuestion"></span></dt>
+            <dd data-t="csv.goal"></dd>
           </div>
-          <button type="button" class="btn primary js" id="retry"><span data-t="csv.retry"></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
-          <p class="no-js" data-t="csv.failHelp"></p>
+          <div>
+            <dt><b data-t="task.outcomes"></b><span data-t="csv.outcomeQuestion"></span></dt>
+            <dd data-t="csv.outcome"></dd>
+          </div>
+          <div>
+            <dt><b data-t="task.tasks"></b><span data-t="csv.taskQuestion"></span></dt>
+            <dd data-t="csv.task"></dd>
+          </div>
+        </dl>
+      </div>
+      <div class="trial">
+        <div class="console import-demo">
+          <div class="console-bar">
+            <svg aria-hidden="true"><use href="#terminal"/></svg><span data-t="csv.test"></span>
+            <button type="button" class="js" id="csv-reset"><svg aria-hidden="true"><use href="#reset-icon"/></svg><span data-t="reset"></span></button>
+          </div>
+          <div class="panel">
+            <div class="import-count">
+              <strong><span id="saved">50</span> / 100</strong><span data-t="csv.count"></span>
+              <small class="js" data-t="csv.legend"></small>
+            </div>
+            <div class="matrix js" aria-hidden="true"></div>
+            <div aria-live="polite" aria-atomic="true">
+              <h3 id="csv-verdict" data-t="csv.stop"></h3>
+              <p id="csv-details" data-t="csv.retryHelp"></p>
+            </div>
+            <button type="button" class="btn primary js" id="retry"><span data-t="csv.retry"></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            <p class="no-js" data-t="csv.fallback"></p>
+          </div>
         </div>
+        <p class="fine js" data-t="csv.note"></p>
       </div>
     </div>
   </section>

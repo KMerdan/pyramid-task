@@ -57,10 +57,17 @@ html:not(.enhanced) #navigation, html:not(.enhanced) .tools { display: none; }
 .schema .wire { stroke: #537bc4; stroke-width: 1.8; stroke-dasharray: 6 6; fill: none; }
 
 /* The IDs are arranged in ten rows, one cell per expected contact. */
-.sequence { margin: 1.75rem 0 1.25rem; }
-.sequence p { margin-top: 1rem; padding-inline-start: 1rem; border-left: 2px solid var(--blue); }
-.sequence b { display: block; margin-bottom: .15rem; }
-.sequence span { color: var(--muted); }
+.sequence { margin: 1.45rem 0 0; }
+.sequence > div { border-top: 1px solid var(--edge); padding-top: 1rem; }
+.sequence > div + div { margin-top: 1rem; }
+.sequence dt { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-weight: 600; }
+.sequence dt b { color: var(--blue); }
+.sequence dd { color: var(--muted); line-height: 1.65; margin: .35rem 0 0; }
+.trial { align-self: center; }
+.trial .fine { margin-top: .85rem; }
+#csv-verdict { line-height: 1.42; text-wrap: pretty; }
+.import-count small { margin-inline-start: auto; font-size: .83rem; }
+:lang(en) #demo-title { font-size: clamp(1.85rem, 3vw, 2.75rem); }
 .import-count { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; font-size: .9rem; }
 .import-count strong { color: white; font: 600 1.25rem var(--mono); }
 #saved { font-size: 1.95rem; color: var(--term-accent); }
@@ -174,6 +181,10 @@ html:not(.enhanced) #navigation, html:not(.enhanced) .tools { display: none; }
   :lang(ja) .actions .btn { padding-inline: .75rem; }
   #system-map { margin-block: 1.75rem; }
   .matrix { gap: .28rem; }
+  #csv-verdict { font-size: 1.23rem; }
+  .import-count small { flex-basis: 100%; }
+  .import-count { row-gap: .1rem; }
+  .sequence dt { column-gap: .7rem; }
   .routes a::after { grid-row: 1 / 3; grid-column: 2; }
   .event-log li { gap: .55rem; font-size: .9rem; }
   .event-log time, .event-log small { font-size: .75rem; }

@@ -26,9 +26,14 @@ async function check(browser, width) {
     await page.keyboard.press('Escape');
     assert.ok(await page.isHidden('#navigation'));
   }
+  for (const layer of ['goal', 'outcomes', 'tasks']) {
+    const label = '[data-t="task.' + layer + '"]';
+    assert.equal(await page.textContent('.sequence ' + label), await page.textContent('#components ' + label));
+  }
   await page.click('.assemble');
   await page.click('#retry');
   assert.equal(await page.textContent('#saved'), '100');
+  assert.equal(await page.getAttribute('#csv-verdict', 'data-t'), 'csv.fail');
   assert.equal(await page.locator('.matrix .duplicate').count(), 1);
   assert.equal(await page.locator('.matrix .missing').count(), 1);
   await select('en');
@@ -36,6 +41,7 @@ async function check(browser, width) {
   assert.match(await page.textContent('#csv-details'), /050.*051/);
   await page.click('#retry');
   assert.equal(await page.locator('.matrix .saved').count(), 100);
+  assert.equal(await page.getAttribute('#csv-verdict', 'data-t'), 'csv.pass');
   await page.click('#handoff > summary');
   await page.click('[data-branch="fail"]');
   await page.click('#choices button:first-child');
