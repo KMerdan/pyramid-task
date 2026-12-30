@@ -57,3 +57,13 @@ cannot inherit the draft. An absent head refers only to the current slot.
 Pre-upgrade path-only files stay private and are reported as unverified. Recover
 their content separately after checking provenance, then save a fresh draft
 under an active lease. Never attach a draft from a copy or assume ownership.
+
+New saves use a native slot under the private path, plan and creation-time
+prefix that observers watch. A copy at the same path uses a distinct slot.
+Core reads only the matching slot and checks legacy heads for availability.
+Existing flat native slots keep their history in place. An observer watching
+only the path prefix may miss a private-only edit to a flat slot until the
+next project change. Use `inspect --continuation` for the current record.
+If both native locations exist, preserve both and check their provenance
+before selecting a single lineage. Changing the lock's metadata can invalidate
+the native slot even after access returns. The formal handoff stays separate.

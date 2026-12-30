@@ -106,7 +106,7 @@ class Availability(RecoveryCLI, unittest.TestCase):
 
     def test_corrupt_private_record_or_head_does_not_hide_a_valid_formal_handoff(self):
         self.paused()
-        head, = (self.home / "drafts").glob("*/*.head")
+        head, = (self.home / "drafts").glob("*/*/*.head")
         record = head.parent / head.read_text()
         for broken in (record, head):
             with self.subTest(file=broken.suffix):
@@ -127,9 +127,12 @@ class Availability(RecoveryCLI, unittest.TestCase):
         import pyramid_checkpoint_io as store
         from pyramid_files import project_paths
         self.paused()
-        slot, = (self.home / "drafts").iterdir()
+        slot, = (self.home / "drafts").glob("*/*")
         legacy = store.workspace(project_paths(self.root), fixture.load(self.meta / "plan.json"), legacy=True)
-        slot.rename(legacy)
+        self.assertEqual(legacy, slot.parent)
+        for item in slot.iterdir():
+            item.rename(legacy / item.name)
+        slot.rmdir()
         before = snapshot(self.box)
         for human in (True, False):
             view = self.local("inspect", "--continuation", TASK, "--full", human=human)
@@ -148,7 +151,7 @@ class Availability(RecoveryCLI, unittest.TestCase):
         guard = self.local("inspect", "--continuation", TASK)["nodes"][0]["guard"]
         delta = self.write("delta.json", {"summary": "hidden draft", "recommended_first_action": "private action"})
         self.local("checkpoint", "--node", TASK, "--actor", "worker", "--expected-guard", guard, "--delta", delta)
-        head, = (self.home / "drafts").glob("*/*.head")
+        head, = (self.home / "drafts").glob("*/*/*.head")
         head.write_bytes(b"damaged")
         before = snapshot(self.box)
         row, = self.local("inspect", "--continuation")["nodes"]

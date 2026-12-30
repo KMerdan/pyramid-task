@@ -58,7 +58,7 @@ class CheckpointTests(unittest.TestCase):
         before = self.cli("inspect", "--continuation")
         self.assertIsNone(before["nodes"][0]["checkpoint_id"])
         digest = self.save("--keep", self.file)
-        folder, = self.private.iterdir()
+        folder, = self.private.glob("*/*")
         manifest = load_json(folder / digest)
         self.validate(manifest, "checkpoint")
         self.assertEqual(old, self.context("work", self.node))
@@ -76,6 +76,63 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(b"example binary\0", Path(view["saved"]["files"][0]["copy"]).read_bytes())
         self.assertFalse(self.file.exists())
         self.validate(view["saved"]["draft"], "handoff-draft")
+
+    def test_new_slot_is_observable_but_never_publishes_a_path_only_head(self):
+        plan = load_json(self.paths["plan"])
+        prefix = self.private / canonical_sha256(
+            [str(self.root), plan["plan_id"], load_json(self.paths["project"])["created_at"]])
+        original = self.save()
+        first, = prefix.iterdir()
+        self.assertEqual(first.name, load_json(first / original)["workspace"])
+        self.assertFalse(store.head_path(prefix, self.node).exists())
+        self.assertEqual(original, store.latest(first, self.node))
+        self.root.rename(self.files / "original")
+        shutil.copytree(self.files / "original", self.root)
+        self.assertIsNone(self.view()["checkpoint_id"])
+        with self.assertRaises(PyramidError):
+            self.view("--checkpoint-id", original)
+        second = self.save("--expected-guard", self.view()["guard"])
+        current, = set(prefix.iterdir()) - {first}
+        self.assertEqual(original, store.latest(first, self.node))
+        self.assertEqual(second, store.latest(current, self.node))
+        self.assertNotEqual(original, second)
+        self.assertFalse(store.head_path(prefix, self.node).exists())
+
+    def test_keep_existing_flat_native_slot_and_refuse_ambiguous_lineages(self):
+        first = self.save()
+        nested, = self.private.glob("*/*")
+        direct = nested.rename(self.private / nested.name)
+        nested.parent.rmdir()
+        self.assertEqual(first, self.view()["checkpoint_id"])
+        write_json(self.change, {"summary": "second"})
+        second = self.save("--previous", first)
+        self.assertEqual(second, store.latest(direct, self.node))
+        self.assertEqual(first, load_json(direct / second)["previous"])
+        self.assertFalse(nested.parent.exists())
+        nested.parent.mkdir(mode=0o700)
+        shutil.copytree(direct, nested)
+        with self.assertRaisesRegex(PyramidError, "two checkpoint directories"):
+            self.save("--previous", second)
+
+    def test_private_parent_cannot_be_redirected_or_retained_across_slots(self):
+        prefix = store.workspace(self.paths, load_json(self.paths["plan"]), legacy=True)
+        self.private.mkdir(mode=0o700)
+        outside = self.files / "outside"
+        outside.mkdir(mode=0o700)
+        prefix.symlink_to(outside)
+        with self.assertRaises(PyramidError):
+            self.save()
+        self.assertEqual([], list(outside.iterdir()))
+        prefix.unlink()
+        other = self.private / "other"
+        other.mkdir(mode=0o700)
+        (other / "private").write_bytes(b"other workspace")
+        with self.assertRaisesRegex(PyramidError, "recursively retain"):
+            self.save("--keep", other / "private")
+        if os.name == "posix":
+            prefix.chmod(0o755)
+            with self.assertRaisesRegex(PyramidError, "private to its owner"):
+                self.save()
 
     def test_save_does_not_invalidate_inflight_review(self):
         _, receipt = self.worker({"continuation_notes": ["inspect this"]}, "review", self.node, changed=self.save)
@@ -147,7 +204,7 @@ class CheckpointTests(unittest.TestCase):
 
     def test_interrupt_before_head_keeps_complete_old_generation_and_deduplicates(self):
         first = self.save("--keep", self.file)
-        folder, = self.private.iterdir()
+        folder, = self.private.glob("*/*")
         write_json(self.change, {"summary": "second"})
         with patch.object(store, "publish", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.save("--previous", first)

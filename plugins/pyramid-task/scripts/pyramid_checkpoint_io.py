@@ -24,39 +24,65 @@ def regular(path):
     return path
 
 
-def workspace(paths, plan, create=False, *, legacy=False):
+def checkpoint_base():
     home = Path.home() / ".local/state/pyramid-task/checkpoints-v1"
     base = Path(os.environ.get("PYRAMID_CHECKPOINT_DIR", home)).expanduser()
     require(base.is_absolute() and not base.is_symlink(), "Choose an absolute private checkpoint directory")
-    base = base.resolve()
+    return base.resolve()
+
+
+def _private_directory(directory, create=False, *, parents=False):
+    if create:
+        directory.mkdir(mode=0o700, parents=parents, exist_ok=True)
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        if create:
+            raise
+        return False
+    require(stat.S_ISDIR(info.st_mode) and directory.resolve() == directory, "Unsafe checkpoint directory")
+    if os.name == "posix":
+        require(info.st_uid == os.getuid() and not (info.st_mode & 0o077),
+                "Checkpoint directory must be private to its owner")
+    return True
+
+
+def workspace(paths, plan, create=False, *, legacy=False):
+    base = checkpoint_base()
     require(not base.is_relative_to(paths["root"]), "Keep checkpoints outside the project")
     manifest = json.loads(paths["project"].read_bytes())
     # A copy can have the very same manifest and path as a retired checkout.
     # Keep the path in the key so a move does not transfer a draft either.
     facts = [str(paths["root"]), plan["plan_id"], manifest["created_at"]]
-    if not legacy:
-        for key in ("root", "meta", "lock"):
-            try:
-                info = paths[key].lstat()
-            except FileNotFoundError:
-                if key != "lock":
-                    raise
-                facts.append(None)
-            else:
-                facts.append([info.st_dev, info.st_ino])
-                if key == "lock":
-                    facts.append(info.st_ctime_ns)
+    _private_directory(base, create, parents=True)
+    # Observers watch this prefix. Only the nested native identity selects a
+    # writable slot. A path-only head can never become a current draft.
+    prefix = base / canonical_sha256(facts)
+    if legacy:
+        _private_directory(prefix)
+        return prefix
+    for key in ("root", "meta", "lock"):
+        try:
+            info = paths[key].lstat()
+        except FileNotFoundError:
+            if key != "lock":
+                raise
+            facts.append(None)
+        else:
+            facts.append([info.st_dev, info.st_ino])
+            if key == "lock":
+                facts.append(info.st_ctime_ns)
     identity = canonical_sha256(facts)
-    folder = base / identity
-    for directory in (base, folder):
-        if create:
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if directory.exists() or directory.is_symlink():
-            require(directory.resolve() == directory and directory.is_dir(), "Unsafe checkpoint directory")
-            if os.name == "posix":
-                info = directory.stat()
-                require(info.st_uid == os.getuid() and not (info.st_mode & 0o077),
-                        "Checkpoint directory must be private to its owner")
+    # Earlier native slots retain their history in place. Never move them,
+    # merge two lineages or look for a draft in a sibling checkout.
+    direct = base / identity
+    folder = prefix / identity
+    if _private_directory(direct):
+        require(not (_private_directory(prefix) and _private_directory(folder)),
+                "Found two checkpoint directories for this workspace")
+        return direct
+    _private_directory(prefix, create)
+    _private_directory(folder, create)
     return folder
 
 
@@ -133,7 +159,7 @@ def retain(folder, path):
     """Only copy files explicitly selected on the local CLI, never paths from task data."""
     require(not path.is_symlink() and path.is_file(), "Select an existing, regular evidence file")
     source = path.resolve()
-    require(not source.is_relative_to(folder.parent), "Cannot recursively retain recovery storage")
+    require(not source.is_relative_to(checkpoint_base()), "Cannot recursively retain recovery storage")
     with regular(source).open("rb") as stream:
         before = os.fstat(stream.fileno())
         require(stat.S_ISREG(before.st_mode), "Expected a regular evidence file")
