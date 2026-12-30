@@ -14,6 +14,8 @@ from pyramid_changes import _classified_changes, _generated_assets_for_path, _pa
 
 # These fields belong to host decisions and can never be submitted as work or audit data.
 RESERVED_RULE_FIELDS = frozenset({"rule_exception", "rule_exceptions", "rule_decisions"})
+RESERVED_TRUST_FIELDS = frozenset({"trust", "trust_manifest", "assumptions", "assumption_status",
+                                   "close_verify_digest", "judgment_only", "trust_dependencies"})
 
 
 def continuation_errors(record):

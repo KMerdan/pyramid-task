@@ -32,7 +32,7 @@ from pyramid_handoff_io import _handoff_fingerprint, _handoff_drift
 from pyramid_change_io import (_record_scope_drift, _invalidate_inspections_for_actual_change,
     _invalidate_assurance_for_change)
 from pyramid_changes import _path_matches
-from pyramid_results import RESERVED_RULE_FIELDS, _validate_agent_result
+from pyramid_results import RESERVED_RULE_FIELDS, RESERVED_TRUST_FIELDS, _validate_agent_result
 from pyramid_proof_io import _normalize_proofs
 from pyramid_probe_spec import has_probes
 from pyramid_amendment import prepare_amendment
@@ -453,6 +453,8 @@ def update_task(
     with project_lock(paths):
         paths, plan, state = ports.read_project(project)
         require_active(state, "update work")
+        if isinstance(result, dict) and not RESERVED_TRUST_FIELDS.isdisjoint(result) and has_probes(plan):
+            raise PyramidError("Only the runtime may record trust decisions")
         nodes = node_map(plan)
         if nid not in nodes:
             raise PyramidError(f"Unknown node: {nid}")

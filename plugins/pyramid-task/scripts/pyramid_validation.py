@@ -13,6 +13,7 @@ from pyramid_graph import (
     AUDIT_BLOCKING, EDGE_TYPES, EXECUTABLE_KINDS, ID_PATTERN, NODE_KINDS,
     SELECTIONS, START_BLOCKING,
 )
+from pyramid_probe_spec import has_probes
 from pyramid_rules import proposal_errors
 from pyramid_coverage_policy import gate_errors
 from pyramid_verification import uses_harness, validate_contracts
@@ -173,7 +174,7 @@ def _validate_plan_assumptions(intent, node_map, errors):
             if item.get("confidence") not in {"low", "medium", "high"}:
                 errors.append(f"{aid or 'assumption'}: confidence must be low, medium, or high")
             validation_node = item.get("validation_node")
-            if validation_node is not None and validation_node not in node_map:
+            if validation_node is not None and (not isinstance(validation_node, str) or validation_node not in node_map):
                 errors.append(f"{aid or 'assumption'}: unknown validation node {validation_node}")
 
 def _validate_plan_evidence(plan, node_map, errors):
@@ -425,6 +426,8 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
                 errors.append(f"Duplicate success evidence ID: {sid}")
             else:
                 success_ids.add(sid)
+            if "judgment_only" in item:
+                errors.append("Declare judgment_only on node acceptance criteria")
             if not isinstance(item.get("description"), str) or not item["description"].strip():
                 errors.append(f"Success evidence {sid or index} needs a description")
     nodes = plan.get("nodes")
@@ -438,6 +441,12 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
             errors.append("The intent node must have kind intent and level 0")
     else:
         errors.append("intent.id must match a node")
+    if not errors:
+        strict = has_probes(plan)
+        for node in nodes:
+            for criterion in node["acceptance_criteria"]:
+                if "judgment_only" in criterion and (not strict or type(criterion["judgment_only"]) is not bool):
+                    errors.append(f"{criterion['id']}: judgment_only needs a Boolean and a probe-enabled plan")
     _validate_plan_assumptions(intent, node_map, errors)
     evidence_ids = _validate_plan_evidence(plan, node_map, errors)
     _validate_plan_decisions(plan, evidence_ids, errors)

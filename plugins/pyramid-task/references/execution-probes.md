@@ -229,3 +229,35 @@ empty statements or literal assertions. Fixture hooks, custom helpers and
 mixed assertions still require semantic review. A collector revision changes
 the approved request fingerprint, so preview and approve the new run before
 using its results.
+
+## Read the Close Trust Manifest
+
+On plans with probes, keep every passing review independent of the contributing
+implementers, including reviews without probes. Set `"judgment_only": true` on a
+node acceptance criterion when its conclusion depends on judgment. Keep any
+supporting tests. The criterion stays at `review_only` even when those tests pass.
+A requirement without a machine probe also caps every criterion it covers.
+
+The version 2 manifest links each node to its audit event and records grades for
+criteria, nodes and the whole plan. Read each dimension separately. Each node
+inherits the weakest grade on each dimension across its requirements, graph
+dependencies, reused evidence and reviewed validation links.
+
+| Dimension | Grades from strongest to weakest at closure |
+| --- | --- |
+| Independence | `independent`, `human_signed` for an owner exception |
+| Strength | `formal_plus_exec`, `exec_verified`, `review_only`, `waived` |
+| Freshness | `fresh`, `stale`, `refuted_or_expired` |
+
+Formal credit requires a recorded Lean acceptance check for that criterion.
+Self-review and missing endorsements block closure. Scoping trigger drift lowers
+freshness only for linked nodes and their consumers. An invalidating assumption
+requires `probe_reviewed` from a current independent audit without exceptions or
+judgment-only obligations on the validation node.
+
+To disclose an owner-accepted limit, use a `scoping` validity contract with
+`acceptance_rule` set to an approved mandatory rule ID. Use the exact rule
+statement and omit `validation_node` and `requirement`. Every linked node needs
+a current owner exception for that rule, recorded in its audit. The manifest
+shows `accepted` with the exception IDs. Required execution evidence remains
+mandatory. Never supply assumption status or trust grades in worker results.

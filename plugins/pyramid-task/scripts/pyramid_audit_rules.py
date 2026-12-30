@@ -14,7 +14,7 @@ from pyramid_graph import node_map
 from pyramid_probe_spec import has_probes
 from pyramid_verification import VerificationError
 from pyramid_proof_io import _audit_proof_dependencies, _normalize_proofs
-from pyramid_results import RESERVED_RULE_FIELDS, _audit_prerequisite_errors, _validate_audit_result
+from pyramid_results import RESERVED_RULE_FIELDS, RESERVED_TRUST_FIELDS, _audit_prerequisite_errors, _validate_audit_result
 
 
 def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=None):
@@ -29,6 +29,8 @@ def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=N
             raise PyramidError("Only the runtime may record upstream verdicts")
         if not RESERVED_RULE_FIELDS.isdisjoint(evidence):
             raise PyramidError("Only the runtime may record project rule decisions")
+        if not RESERVED_TRUST_FIELDS.isdisjoint(evidence) and has_probes(plan):
+            raise PyramidError("Only the runtime may record trust decisions")
         if verdict == "pass" and state.get("rules"):
             from pyramid_probe_gate import rule_review
             from pyramid_rule_gate import check as check_rules
