@@ -103,3 +103,20 @@ class Intents(RecoveryCLI, unittest.TestCase):
         self.assertEqual(0, data["total"])
         self.assertFalse(data["coverage"]["complete"])
         self.assertEqual(previous, record.read_bytes())
+
+    def test_diverged_copy_unknown_to_this_inventory_stays_a_candidate(self):
+        import os
+        import shutil
+        from unittest.mock import patch
+        self.create()
+        copy = shutil.copytree(self.root, self.box / "copy")
+        with patch.dict(os.environ, PYRAMID_INVENTORY_DIR=str(self.box / "other-user")):
+            self.local("take", "--node", TASK, "--actor", "other", root=copy)
+        before = snapshot(self.index)
+        scan = self.intents("discover", "--root", copy, "--apply")
+        row, = scan["rows"]
+        self.assertIn("divergent-copies", row["reasons"])
+        self.assertEqual("copy-candidate", row["role"])
+        self.assertFalse(row["active"])
+        self.assertEqual(0, scan["published"])
+        self.assertEqual(before, snapshot(self.index))

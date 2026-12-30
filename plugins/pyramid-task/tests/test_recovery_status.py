@@ -141,3 +141,18 @@ class Availability(RecoveryCLI, unittest.TestCase):
             self.assertEqual("verified", row["recovery"]["handoff"]["status"])
             self.assertNotIn("hidden draft", json.dumps(view))
         self.assertEqual(before, snapshot(self.box))
+
+    def test_a_damaged_working_head_does_not_abort_the_continuation_list(self):
+        self.create()
+        self.local("take", "--node", TASK, "--actor", "worker")
+        guard = self.local("inspect", "--continuation", TASK)["nodes"][0]["guard"]
+        delta = self.write("delta.json", {"summary": "hidden draft", "recommended_first_action": "private action"})
+        self.local("checkpoint", "--node", TASK, "--actor", "worker", "--expected-guard", guard, "--delta", delta)
+        head, = (self.home / "drafts").glob("*/*.head")
+        head.write_bytes(b"damaged")
+        before = snapshot(self.box)
+        row, = self.local("inspect", "--continuation")["nodes"]
+        self.assertIsNone(row["checkpoint_id"])
+        self.assertEqual("unverified", row["recovery"]["checkpoint"]["status"])
+        self.assertEqual("absent", row["recovery"]["handoff"]["status"])
+        self.assertEqual(before, snapshot(self.box))
