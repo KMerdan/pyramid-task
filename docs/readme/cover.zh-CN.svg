@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="352" viewBox="0 0 1120 352" lang="zh-CN" role="img" aria-labelledby="task-zh-title task-zh-desc">
+<title id="task-zh-title">Pyramid Task</title>
+<desc id="task-zh-desc">顶层是目标，中层是可演示的成果，底层是支持这些成果的任务。</desc>
+<defs>
+<linearGradient id="task-zh-paper" x2="0.97" y2="0.23"><stop offset="0" stop-color="#fcfdff"/><stop offset="1" stop-color="#f0f5ff"/></linearGradient>
+<linearGradient id="task-zh-high" x2="0.85" y2="0.6"><stop offset="0" stop-color="#6796ff"/><stop offset="0.5" stop-color="#194bea"/><stop offset="1" stop-color="#123bbf"/></linearGradient>
+<linearGradient id="task-zh-shade" x2="0.7" y2="0.65"><stop offset="0" stop-color="#426dec"/><stop offset="0.5" stop-color="#123bbf"/><stop offset="1" stop-color="#092989"/></linearGradient>
+<linearGradient id="task-zh-wash" x2="0.96" y2="0.3"><stop offset="0" stop-color="#fff"/><stop offset="0.5" stop-color="#dceaff"/><stop offset="1" stop-color="#a8c6ff"/></linearGradient>
+<linearGradient id="task-zh-dark" x2="0.78" y2="0.88"><stop offset="0" stop-color="#194bea"/><stop offset="1" stop-color="#061f89"/></linearGradient>
+<linearGradient id="task-zh-sky" x2="1" y2="0.65"><stop offset="0" stop-color="#f1f7ff"/><stop offset="0.5" stop-color="#abcaff"/><stop offset="1" stop-color="#689bf8"/></linearGradient>
+<linearGradient id="task-zh-cap" x2="0.45" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="0.5" stop-color="#e6efff"/><stop offset="1" stop-color="#bfd7ff"/></linearGradient>
+<linearGradient id="task-zh-glow" x2="0.2" y2="1"><stop offset="0" stop-color="#3863ed"/><stop offset="0.5" stop-color="#719bff"/><stop offset="1" stop-color="#1747e0"/></linearGradient>
+<pattern id="task-zh-dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#8ca8dc" opacity=".5"/></pattern>
+<radialGradient id="task-zh-fade"><stop offset=".24" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient><mask id="task-zh-field"><ellipse cx="840" cy="186" rx="370" ry="276" fill="url(#task-zh-fade)"/></mask>
+<radialGradient id="task-zh-shadow"><stop stop-color="#2b5dd9" stop-opacity=".25"/><stop offset="1" stop-color="#3a71ef" stop-opacity="0"/></radialGradient>
+</defs>
+<style>
+.copy{font-family:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+.display{font-family:Georgia,"Times New Roman","Songti SC","Noto Serif CJK SC",serif;font-style:italic}
+.mono{font-family:Menlo,Consolas,"Liberation Mono",monospace}
+</style>
+<rect x="0.6" y="0.6" width="1118.8" height="350.8" rx="16" fill="url(#task-zh-paper)" stroke="#d2def3" stroke-width="1.2" />
+<g stroke-linejoin="round" stroke-linecap="round">
+<g mask="url(#task-zh-field)">
+<rect x="478" y="-5" width="650" height="380" rx="0" fill="url(#task-zh-dots)" stroke="none" stroke-width="1" />
+<path d="M502,-112.2 1182,146.2M502,146.2 1182,-112.2M502,-92.2 1182,166.2M502,166.2 1182,-92.2M502,-72.2 1182,186.2M502,186.2 1182,-72.2M502,-52.2 1182,206.2M502,206.2 1182,-52.2M502,-32.2 1182,226.2M502,226.2 1182,-32.2M502,-12.2 1182,246.2M502,246.2 1182,-12.2M502,7.8 1182,266.2M502,266.2 1182,7.8M502,27.8 1182,286.2M502,286.2 1182,27.8M502,47.8 1182,306.2M502,306.2 1182,47.8M502,67.8 1182,326.2M502,326.2 1182,67.8M502,87.8 1182,346.2M502,346.2 1182,87.8M502,107.8 1182,366.2M502,366.2 1182,107.8M502,127.8 1182,386.2M502,386.2 1182,127.8M502,147.8 1182,406.2M502,406.2 1182,147.8M502,167.8 1182,426.2M502,426.2 1182,167.8M502,187.8 1182,446.2M502,446.2 1182,187.8M502,207.8 1182,466.2M502,466.2 1182,207.8M502,227.8 1182,486.2M502,486.2 1182,227.8M502,247.8 1182,506.2M502,506.2 1182,247.8M502,267.8 1182,526.2M502,526.2 1182,267.8M502,287.8 1182,546.2M502,546.2 1182,287.8M502,307.8 1182,566.2M502,566.2 1182,307.8M502,327.8 1182,586.2M502,586.2 1182,327.8M502,347.8 1182,606.2M502,606.2 1182,347.8M502,367.8 1182,626.2M502,626.2 1182,367.8" stroke="#97b5f1" stroke-width="0.82" fill="none" opacity=".45"/>
+</g>
+<path d="M556 54h10M561 49v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M1050 38h10M1055 33v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M556 294h10M561 289v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<path d="M1050 306h10M1055 301v10" stroke="#7799d4" stroke-width="1.2" fill="none" />
+<g transform="translate(-96 0)">
+<ellipse cx="842" cy="271" rx="216" ry="70" fill="url(#task-zh-shadow)"/>
+<path d="M690,245 690,192" stroke="#5d80c4" stroke-width="1" fill="none" stroke-dasharray="3 5"/>
+<path d="M994,245 994,192" stroke="#5d80c4" stroke-width="1" fill="none" stroke-dasharray="3 5"/>
+<path d="M741,156 741,103" stroke="#5d80c4" stroke-width="1" fill="none" stroke-dasharray="3 5"/>
+<path d="M943,156 943,103" stroke="#5d80c4" stroke-width="1" fill="none" stroke-dasharray="3 5"/>
+<path d="M842,7 842,330" stroke="#5d80c4" stroke-width="1" fill="none" stroke-dasharray="3 5"/>
+<path d="M736,189 736,153" stroke="#446edc" stroke-width="1.15" fill="none" stroke-dasharray="4 4"/>
+<path d="M948,189 948,153" stroke="#446edc" stroke-width="1.15" fill="none" stroke-dasharray="4 4"/>
+<path d="M787,113 787,81" stroke="#446edc" stroke-width="1.15" fill="none" stroke-dasharray="4 4"/>
+<path d="M897,113 897,81" stroke="#446edc" stroke-width="1.15" fill="none" stroke-dasharray="4 4"/>
+<path d="M685,249 842,308.66 842,228.9 737,189Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-wash)" />
+<path d="M694.81,252.73 743.56,191.49M704.62,256.46 750.12,193.99M714.44,260.19 756.69,196.48M724.25,263.92 763.25,198.97M734.06,267.64 769.81,201.47M743.88,271.37 776.38,203.96M753.69,275.1 782.94,206.46M763.5,278.83 789.5,208.95M773.31,282.56 796.06,211.44M783.12,286.29 802.62,213.94M792.94,290.02 809.19,216.43M802.75,293.75 815.75,218.93M812.56,297.47 822.31,221.42M822.38,301.2 828.88,223.91M832.19,304.93 835.44,226.41M693.67,239 842,295.37M702.33,229 842,282.07M711,219 842,268.78M719.67,209 842,255.49M728.33,199 842,242.19" stroke="#194bea" stroke-width="0.79" fill="none" opacity="0.38"/>
+<path d="M842,308.66 999,249 947,189 842,228.9Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-sky)" />
+<path d="M851.81,304.93 848.56,226.41M861.62,301.2 855.12,223.91M871.44,297.47 861.69,221.42M881.25,293.75 868.25,218.93M891.06,290.02 874.81,216.43M900.88,286.29 881.38,213.94M910.69,282.56 887.94,211.44M920.5,278.83 894.5,208.95M930.31,275.1 901.06,206.46M940.12,271.37 907.62,203.96M949.94,267.64 914.19,201.47M959.75,263.92 920.75,198.97M969.56,260.19 927.31,196.48M979.38,256.46 933.88,193.99M989.19,252.73 940.44,191.49M842,295.37 990.33,239M842,282.07 981.67,229M842,268.78 973,219M842,255.49 964.33,209M842,242.19 955.67,199" stroke="#194bea" stroke-width="0.79" fill="none" opacity="0.38"/>
+<path d="M737,189 842,149.1 947,189 842,228.9Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-cap)" />
+<path d="M752,183.3 857,223.2M767,177.6 872,217.5M782,171.9 887,211.8M797,166.2 902,206.1M812,160.5 917,200.4M827,154.8 932,194.7M752,194.7 857,154.8M767,200.4 872,160.5M782,206.1 887,166.2M797,211.8 902,171.9M812,217.5 917,177.6M827,223.2 932,183.3" stroke="#446edc" stroke-width="0.83" fill="none" opacity="0.57"/>
+<path d="M737,189 842,228.9" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M737,162 842,201.9 842,131.9 787,111Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-sky)" />
+<path d="M745.08,165.07 791.23,112.61M753.15,168.14 795.46,114.22M761.23,171.21 799.69,115.82M769.31,174.28 803.92,117.43M777.38,177.35 808.15,119.04M785.46,180.42 812.38,120.65M793.54,183.48 816.62,122.25M801.62,186.55 820.85,123.86M809.69,189.62 825.08,125.47M817.77,192.69 829.31,127.08M825.85,195.76 833.54,128.68M833.92,198.83 837.77,130.29M747,151.8 842,187.9M757,141.6 842,173.9M767,131.4 842,159.9M777,121.2 842,145.9" stroke="#194bea" stroke-width="0.79" fill="none" opacity="0.38"/>
+<path d="M842,201.9 947,162 897,111 842,131.9Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-glow)" />
+<path d="M850.08,198.83 846.23,130.29M858.15,195.76 850.46,128.68M866.23,192.69 854.69,127.08M874.31,189.62 858.92,125.47M882.38,186.55 863.15,123.86M890.46,183.48 867.38,122.25M898.54,180.42 871.62,120.65M906.62,177.35 875.85,119.04M914.69,174.28 880.08,117.43M922.77,171.21 884.31,115.82M930.85,168.14 888.54,114.22M938.92,165.07 892.77,112.61M842,187.9 937,151.8M842,173.9 927,141.6M842,159.9 917,131.4M842,145.9 907,121.2" stroke="#eef5ff" stroke-width="0.79" fill="none" opacity="0.47"/>
+<path d="M787,111 842,90.1 897,111 842,131.9Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-wash)" />
+<path d="M805.33,104.03 860.33,124.93M823.67,97.07 878.67,117.97M805.33,117.97 860.33,97.07M823.67,124.93 878.67,104.03" stroke="#446edc" stroke-width="0.83" fill="none" opacity="0.57"/>
+<path d="M787,111 842,131.9" stroke="#fff" stroke-width="0.96" fill="none" />
+<path d="M785,88 842,109.66 842,22 842,22Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-high)" />
+<path d="M790.18,89.97 842,22M795.36,91.94 842,22M800.55,93.91 842,22M805.73,95.88 842,22M810.91,97.85 842,22M816.09,99.81 842,22M821.27,101.78 842,22M826.45,103.75 842,22M831.64,105.72 842,22M836.82,107.69 842,22M794.5,77 842,95.05M804,66 842,80.44M813.5,55 842,65.83M823,44 842,51.22M832.5,33 842,36.61" stroke="#eef5ff" stroke-width="0.79" fill="none" opacity="0.47"/>
+<path d="M842,109.66 899,88 842,22 842,22Z" stroke="#446edc" stroke-width="1.06" fill="url(#task-zh-dark)" />
+<path d="M847.18,107.69 842,22M852.36,105.72 842,22M857.55,103.75 842,22M862.73,101.78 842,22M867.91,99.81 842,22M873.09,97.85 842,22M878.27,95.88 842,22M883.45,93.91 842,22M888.64,91.94 842,22M893.82,89.97 842,22M842,95.05 889.5,77M842,80.44 880,66M842,65.83 870.5,55M842,51.22 861,44M842,36.61 851.5,33" stroke="#eef5ff" stroke-width="0.79" fill="none" opacity="0.47"/>
+<circle cx="877" cy="75" r="4.6" fill="white" stroke="#194bea" stroke-width="1.4"/>
+<circle cx="877" cy="75" r="2.3" fill="#194bea" stroke="none" stroke-width="1"/>
+<circle cx="917" cy="155" r="4.6" fill="white" stroke="#194bea" stroke-width="1.4"/>
+<circle cx="917" cy="155" r="2.3" fill="#194bea" stroke="none" stroke-width="1"/>
+<circle cx="948" cy="242" r="4.6" fill="white" stroke="#194bea" stroke-width="1.4"/>
+<circle cx="948" cy="242" r="2.3" fill="#194bea" stroke="none" stroke-width="1"/>
+</g>
+<path d="M786 75H935" stroke="#2a55d6" stroke-width="1.9" fill="none"/>
+<text x="948" y="84" class="copy" font-size="26" font-weight="650" fill="#112c76" letter-spacing="-.4">目标</text>
+<path d="M826 155H935" stroke="#2a55d6" stroke-width="1.9" fill="none"/>
+<text x="948" y="164" class="copy" font-size="26" font-weight="650" fill="#112c76" letter-spacing="-.4">成果</text>
+<path d="M857 242H935" stroke="#2a55d6" stroke-width="1.9" fill="none"/>
+<text x="948" y="251" class="copy" font-size="26" font-weight="650" fill="#112c76" letter-spacing="-.4">任务</text>
+</g>
+<g transform="translate(50 51) scale(1.02)" >
+<path d="M20 2 29 17 20 21 11 17ZM9.5 19.5 20 24l10.5-4.5 3.3 5.4L20 31 6.2 24.9ZM4.8 27.5 20 34l15.2-6.5 3.2 5.1L20 40 1.6 32.6Z" stroke="none" stroke-width="0" fill="#194bea" />
+</g>
+<text x="101" y="84" class="copy" font-size="31" font-weight="700" fill="#11182b" text-anchor="start" letter-spacing="-1.1">Pyramid Task</text>
+<text x="51" y="189" class="copy" font-size="66" font-weight="700" fill="#11182b" text-anchor="start" letter-spacing="-1.4">从目标拆出任务，</text>
+<text x="50" y="266" class="display" font-size="67" font-weight="600" fill="#194bea" text-anchor="start" letter-spacing="-2.1">用测试验收成果。</text>
+</svg>
