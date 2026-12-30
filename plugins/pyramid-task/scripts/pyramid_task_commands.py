@@ -625,7 +625,13 @@ def audit_node(
         item = state["nodes"][nid]
         if result_value == "pass" and has_probes(plan):
             from pyramid_probe_gate import upstream
+            from pyramid_close_verify import verified_against
+            from pyramid_verification import VerificationError
             evidence["upstream_verdicts"] = upstream(plan, state, nid)
+            try:
+                evidence["verified_against"] = verified_against(paths["root"], plan, state, nid, evidence)
+            except VerificationError as exc:
+                raise PyramidError(str(exc)) from exc
         if result_value == "pass" and "lean_acceptance" in plan:
             from pyramid_acceptance import applicability, verify
             scope = applicability(plan)

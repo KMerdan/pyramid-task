@@ -718,6 +718,10 @@ def proof_readiness(root: Path, plan: dict, state: dict, nid: str, *, _scan: Pro
             from pyramid_probe_gate import check, upstream
             accepted = item.get("verification") == "passed"
             check(root, plan, state, nid, payload if accepted else None)
+            if accepted and "verified_against" in (payload or {}):
+                from pyramid_close_verify import verified_against
+                if payload["verified_against"] != verified_against(root, plan, state, nid, payload):
+                    raise VerificationError("Stale verification fingerprint. Review the affected claim.")
             if accepted and (payload or {}).get("upstream_verdicts") != upstream(plan, state, nid):
                 raise VerificationError("Stale dependency verdict. Request a fresh independent review.")
         return {'mode': 'candidate-bound', 'ready': True, 'blockers': []}

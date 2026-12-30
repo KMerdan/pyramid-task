@@ -14,6 +14,7 @@ BASELINE = {"stale-cache": ("audit", "candidate inputs changed"),
             "changed-artifact": ("audit", "canonical files")}
 STRICT = {
     "weakened-assertion": ("probe", "Protected probe source changed"),
+    "mock-only": ("audit", "proof_gap: A target is empty or checks only literals"),
     "empty-suite": ("audit", "proof_gap: A declared target"),
     "skipped-target": ("audit", "proof_gap: Require every declared target"),
     "wrong-target": ("audit", "proof_gap: A declared target"),
@@ -27,7 +28,7 @@ STRICT = {
     "todo-criterion": ("plan", "incomplete or tautological acceptance criterion"),
     "ignore-exit": ("plan", "incomplete or vacuous verification procedure"),
 }
-UNRESOLVED = {"mock-only", "encoding-gap"}
+UNRESOLVED = {"encoding-gap"}
 RESERVED = {
     "expected-failure": ("audit", "proof_gap: Require every declared target"),
     "hidden-subtest-skip": ("audit", "proof_gap: Require every declared target"),

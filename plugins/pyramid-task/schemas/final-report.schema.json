@@ -26,6 +26,7 @@
       "properties": {
         "schema": {"const": "pyramid-trust-manifest-v1"},
         "plan_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "line_coverage_ref": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
         "review_identity": {"enum": ["separate_check_session", "declared_actor"]},
         "nodes": {
           "type": "object", "minProperties": 1,

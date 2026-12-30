@@ -23,6 +23,8 @@ def examine(paths, plan, state, nid, evidence, verdict, *, actor=None, receipt=N
     Reads only. The Lean acceptance proof is not part of it. `audit` runs that last.
     """
     try:
+        if "verified_against" in evidence:
+            raise PyramidError("proof_gap: only the runtime may record verification fingerprints")
         if "upstream_verdicts" in evidence:
             raise PyramidError("Only the runtime may record upstream verdicts")
         if not RESERVED_RULE_FIELDS.isdisjoint(evidence):

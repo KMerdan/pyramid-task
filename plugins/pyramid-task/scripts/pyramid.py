@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
     pyramid_cli_intents.add_commands(sub)
     import pyramid_probe
     pyramid_probe.add_commands(sub)
+    import pyramid_close_verify
+    pyramid_close_verify.add_commands(sub)
     parser.set_defaults(command_catalog=tuple(sub.choices))
     return parser
 
@@ -107,6 +109,9 @@ def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     if args.command == "intents":
         import pyramid_cli_intents
         return pyramid_cli_intents.run(args)
+    if args.command == "close-verify":
+        import pyramid_close_verify
+        return pyramid_close_verify.run(args)
     if args.command == "probe":
         import pyramid_probe
         return pyramid_probe.run(args)

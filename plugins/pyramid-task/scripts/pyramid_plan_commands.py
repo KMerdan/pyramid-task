@@ -7,7 +7,7 @@ from pathlib import Path
 from pyramid_assurance_contracts import PROJECT_FORMAT_VERSION
 from pyramid_change_io import _invalidate_assurance_for_change
 from pyramid_coverage_io import coverage_status, decision
-from pyramid_coverage_planning import check_coverage_decision, repository_coverage_blockers
+from pyramid_coverage_planning import check_coverage_decision
 from pyramid_coverage_policy import coverage_applies, coverage_blockers
 from pyramid_errors import PyramidError
 from pyramid_model_receipts import verified_run
@@ -35,12 +35,10 @@ from pyramid_projection import task_packet
 from pyramid_rule_transaction import publication
 from pyramid_rule_io import preview_rules, settle_rules
 from pyramid_rules import approval_of, event_payload
-from pyramid_proof_io import _proof_errors
 from pyramid_state import state_contract
 from pyramid_state import canonical_sha256
 from pyramid_state import check_expected_version
 from pyramid_state import clear_active_pause
-from pyramid_state import completion_errors
 from pyramid_state import context_identity
 from pyramid_state import default_lifecycle
 from pyramid_state import dependent_claims
@@ -531,25 +529,15 @@ def close_project(
                 **compiled,
             }
         manifest, baseline, assurance = load_assurance_bundle(paths, plan)
-        policy = repository_coverage_blockers(paths["root"], plan)
-        lines = coverage_status(paths, plan, state, policy_blockers=policy)
-        errors = policy + completion_errors(
-            plan,
-            state,
-            baseline,
-            assurance,
-            implementation_frontier(paths),
-            lines,
-        )
-        errors.extend(_proof_errors(paths, plan, state))
+        from pyramid_close_verify import closure_checks, current_manifest
+        errors, lines = closure_checks(paths, plan, state, baseline, assurance)
         if errors:
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
         completed_at = ports.clock()
         report = _completion_report(plan, state, actor, completed_at)
         from pyramid_probe_spec import has_probes
         if has_probes(plan):
-            from pyramid_probe_gate import trust_manifest
-            report["trust_manifest"] = trust_manifest(paths["root"], plan, state)
+            report["trust_manifest"] = current_manifest(paths, plan, state, lines)
         if isinstance(plan.get("coverage_gate"), dict):
             report["line_coverage"] = dict(lines, historical=decision(lines, "pass"))
         report_id = f"FINAL-{slugify(plan['plan_id']).upper()}-R{plan['revision']}-G{state['graph_version'] + 1}"
@@ -572,8 +560,11 @@ def close_project(
             decisions = check_rules(paths["root"], plan, state)
             if decisions:
                 report["rule_decisions"] = decisions
-        # Scanning rules and producer evidence can take time. External files
-        # can change despite the metadata lock. Retain the exact measurement.
+        if "trust_manifest" in report:
+            # Files and private receipts can drift independently of the project lock.
+            errors, _ = closure_checks(paths, plan, state, baseline, assurance)
+            if errors or report["trust_manifest"] != current_manifest(paths, plan, state, lines):
+                raise PyramidError("Plan cannot close. Evidence changed during closure. " + " ".join(errors))
         if coverage_status(paths, plan, state) != lines:
             raise PyramidError("Line coverage changed during close. Review and collect fresh evidence.")
         lifecycle = lifecycle_state(state)
