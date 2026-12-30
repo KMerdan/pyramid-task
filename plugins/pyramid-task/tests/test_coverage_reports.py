@@ -38,6 +38,20 @@ class CoverageReportTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 self.parse(raw, "coverage-json")
 
+    def test_report_metadata_cannot_supply_or_conceal_test_outcomes(self):
+        for sample in (b"<system-out><testcase/></system-out>",
+                       b"<properties><property><testcase/></property></properties>",
+                       b"<properties><testsuite><testcase/></testsuite></properties>",
+                       b"<testcase><system-err><failure/></system-err></testcase>",
+                       b"<testcase><properties><skipped/></properties></testcase>",
+                       b'<testcase disabled="unknown"/>'):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                junit_counts(b"<testsuite>" + sample + b"</testsuite>")
+        valid = (b'<testsuites><testsuite><testsuite><properties><property name="run"/></properties>'
+                 b'<testcase><system-out>&lt;skipped/&gt;</system-out></testcase>'
+                 b'<testcase disabled="True"/></testsuite></testsuite></testsuites>')
+        self.assertEqual({"passed": 1, "failed": 0, "skipped": 1}, junit_counts(valid))
+
     def test_junit_requires_executed_cases_and_consistent_totals(self):
         for sample in (b"<testsuite/>", b'<testsuite tests="2"><testcase/></testsuite>',
                        b'<testsuite skipped="1"><testcase/></testsuite>',

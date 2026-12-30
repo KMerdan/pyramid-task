@@ -24,6 +24,11 @@ def junit_counts(raw: bytes) -> dict:
     _require(tree.tag in ("testsuites", "testsuite"))
     for suite in tree.iter():
         if suite.tag not in ("testsuite", "testsuites"):
+            # Descendant counts must never include verdicts hidden inside
+            # logs or properties, or a testcase nested under a testcase.
+            if suite.tag != "testcase":
+                _require(all(item.tag not in ("testsuite", "testsuites", "testcase",
+                                              "failure", "error", "skipped") for item in suite))
             continue
         _require(all(item.tag in ("testsuite", "testcase", "properties", "system-out", "system-err")
                      for item in suite))
@@ -37,12 +42,14 @@ def junit_counts(raw: bytes) -> dict:
     for case in tree.iter("testcase"):
         status = case.get("status", "passed").lower()
         result = case.get("result", "passed").lower()
+        disabled = case.get("disabled", "false").lower()
+        _require(disabled in ("true", "false", "0", "1"))
         _require(all(item.tag in ("failure", "error", "skipped", "properties", "system-out", "system-err")
                      for item in case))
         if (case.find("failure") is not None or case.find("error") is not None or
                 {status, result}.intersection(("fail", "failed", "error"))):
             counts["failed"] += 1
-        elif (case.find("skipped") is not None or case.get("disabled") in ("true", "1") or
+        elif (case.find("skipped") is not None or disabled in ("true", "1") or
               {status, result}.intersection(("skip", "skipped", "disabled", "notrun", "suppressed"))):
             counts["skipped"] += 1
         else:
