@@ -125,7 +125,12 @@ def task_mutation_guard(
         "baseline": baseline,
         "impacts": impacts,
     }
-    return _guard_token("task", material)
+    current = _guard_token("task", material)
+    binding = state.get("rule_guard_bindings", {}).get(nid)
+    # Even a carried claim stops matching on its first local or dependency change.
+    if binding and binding["current"] == current:
+        return binding["issued"]
+    return current
 
 
 def audit_mutation_guard(
@@ -234,6 +239,16 @@ def clear_active_pause(item: dict[str, Any]) -> None:
 
 def validate_state(plan: dict[str, Any], state: dict[str, Any]) -> list[str]:
     errors: list[str] = validate_proof_bindings(plan, state) + record_errors(state)
+    if "rule_guard_bindings" in state:
+        known_nodes = node_map(plan)
+        bindings = state["rule_guard_bindings"]
+        if (not isinstance(bindings, dict) or not bindings or not state.get("rules")
+                or any(nid not in known_nodes or not isinstance(pair, dict)
+                       or set(pair) != {"issued", "current"}
+                       or any(not isinstance(value, str) or not re.fullmatch(r"GUARD-TASK-[A-F0-9]{32}", value)
+                              for value in pair.values())
+                       for nid, pair in bindings.items())):
+            errors.append("Invalid task guard bindings after a rule change")
     expected = state_contract(plan)
     if state.get("schema_version") != expected["schema_version"]:
         errors.append(f"state.schema_version must be {expected['schema_version']}")

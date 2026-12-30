@@ -402,6 +402,8 @@ def replan_project(
                 item["blocker"] = "Replan changed this claim, its proof contract, or a prerequisite; re-audit required."
             item["updated_at"] = timestamp
             next_states[nid] = item
+        prior = state.copy()
+        state.pop("rule_guard_bindings", None)
         state["nodes"] = next_states
         if proof_bindings:
             state["proof_contract_bindings"] = proof_bindings
@@ -411,6 +413,10 @@ def replan_project(
             for item in next_states.values():
                 if item["execution"] in ("working", "paused"):
                     claim_inputs(paths["root"], merged, state, item)
+            from pyramid_rule_gate import independent_guards
+            bindings = independent_guards(paths, current, prior, merged, state)
+            if bindings:
+                state["rule_guard_bindings"] = bindings
         with publication(paths, merged, rules, "plan.replanned"):
             write_json(paths["plan"], merged)
             stale_inspections = _invalidate_assurance_for_change(

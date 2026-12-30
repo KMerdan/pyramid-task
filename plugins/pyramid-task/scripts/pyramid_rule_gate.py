@@ -29,6 +29,33 @@ def check(project, plan, state, nid=None, *, receipt=None):
     return rows
 
 
+def independent_guards(paths, current, prior, merged, state):
+    """Carry only untouched claims across a change confined to project rules."""
+    def without_rules(plan):
+        return {k: v for k, v in plan.items() if k not in ("revision", "rule_proposals")}
+
+    if prior.get("rules") == state.get("rules") or without_rules(current) != without_rules(merged):
+        return {}
+    from pyramid_rule_scope import applicable_rules
+    from pyramid_state import task_mutation_guard
+    from pyramid_storage import load_assurance_bundle
+
+    _, baseline, assurance = load_assurance_bundle(paths, current)
+    kept = {}
+    for nid, old in prior["nodes"].items():
+        if old["execution"] not in ("working", "paused"):
+            continue
+        # A newly relevant dependency must also invalidate this worker's packet.
+        selected = targets(merged, nid)
+        if any(applicable_rules(paths["root"], current, prior, key) !=
+               applicable_rules(paths["root"], merged, state, key) for key in selected):
+            continue
+        issued = task_mutation_guard(current, prior, nid, baseline, assurance)
+        fresh = task_mutation_guard(merged, state, nid, baseline, assurance)
+        kept[nid] = {"issued": issued, "current": fresh}
+    return kept
+
+
 def guard(project, plan, state, nid, original):
     """Also bind external audit approvals to locally observed, off-graph proof."""
     if state.get("rules"):
