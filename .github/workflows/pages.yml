@@ -6,6 +6,7 @@ on:
     paths:
       - docs/index.html
       - docs/landing/**
+      - docs/readme/together*.svg
       - docs/images/pyramid-task-explanation*.png
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -28,7 +29,8 @@ jobs:
           persist-credentials: false
       - name: Collect landing page assets
         run: |
-          mkdir -p _site/images
+          mkdir -p _site/images _site/readme
+          cp docs/readme/together*.svg _site/readme/
           cp docs/index.html _site/
           cp -R docs/landing _site/
           cp docs/images/pyramid-task-explanation.png docs/images/pyramid-task-explanation-builtin.png _site/images/
