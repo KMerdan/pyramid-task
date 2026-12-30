@@ -103,3 +103,41 @@ class Availability(RecoveryCLI, unittest.TestCase):
             self.assertEqual("review-resume-guards", result["recovery"]["next_action"])
             self.assertNotIn("hidden draft", json.dumps(result))
         self.assertFalse((self.root / "unsafe").exists())
+
+    def test_corrupt_private_record_or_head_does_not_hide_a_valid_formal_handoff(self):
+        self.paused()
+        head, = (self.home / "drafts").glob("*/*.head")
+        record = head.parent / head.read_text()
+        for broken in (record, head):
+            with self.subTest(file=broken.suffix):
+                broken.write_bytes(b"damaged")
+                before = snapshot(self.box)
+                for mode in ([], [TASK], [TASK, "--full"]):
+                    view = self.local("inspect", "--continuation", *mode)
+                    node, = view["nodes"]
+                    self.assertEqual("verified", node["recovery"]["handoff"]["status"])
+                    self.assertEqual("unverified", node["recovery"]["checkpoint"]["status"])
+                    self.assertIsNone(node["checkpoint_id"])
+                    self.assertNotIn("saved", node)
+                    self.assertNotIn("hidden draft", json.dumps(view))
+                self.local("inspect", "--continuation", TASK, "--checkpoint-id", record.name, code=2)
+                self.assertEqual(before, snapshot(self.box))
+
+    def test_path_only_draft_is_unverified_even_when_bytes_are_still_available(self):
+        import pyramid_checkpoint_io as store
+        from pyramid_files import project_paths
+        self.paused()
+        slot, = (self.home / "drafts").iterdir()
+        legacy = store.workspace(project_paths(self.root), fixture.load(self.meta / "plan.json"), legacy=True)
+        slot.rename(legacy)
+        before = snapshot(self.box)
+        for human in (True, False):
+            view = self.local("inspect", "--continuation", TASK, "--full", human=human)
+            if human:
+                view = json.loads(view)
+            row, = view["nodes"]
+            self.assertIsNone(row["checkpoint_id"])
+            self.assertEqual("legacy-path-binding", row["recovery"]["checkpoint"]["reason"])
+            self.assertEqual("verified", row["recovery"]["handoff"]["status"])
+            self.assertNotIn("hidden draft", json.dumps(view))
+        self.assertEqual(before, snapshot(self.box))

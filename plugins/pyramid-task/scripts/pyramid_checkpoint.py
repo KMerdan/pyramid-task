@@ -180,6 +180,15 @@ def saved_view(folder, digest, current, paths, notes, full):
     return result
 
 
+def continuation_row(folder, nid, item):
+    try:
+        return row(folder, nid, item)
+    except IO_ERRORS:
+        if not item.get("active_handoff_id"):
+            raise
+        return row(None, nid, item)
+
+
 def add_recovery_status(result, paths, plan, state):
     from pyramid_recovery_status import describe
     nodes = result["nodes"]
@@ -188,6 +197,8 @@ def add_recovery_status(result, paths, plan, state):
         for row in nodes])
     for row in nodes:
         row["recovery"] = details[row["node"]]
+        if row["handoff_id"] and row["recovery"]["checkpoint"]["status"] != "available":
+            row["checkpoint_id"] = None
     return result
 
 
@@ -203,13 +214,14 @@ def inspect_continuation(project, nid, full=False, checkpoint_id=None):
         result = {"schema": "pyramid-continuation-v1", "authority": "reference_only",
                   "context": context_identity(plan, state), "nodes": []}
         if nid == "*":
-            result["nodes"] = [row(folder, n, item) for n, item in sorted(state["nodes"].items())
+            result["nodes"] = [continuation_row(folder, n, item) for n, item in sorted(state["nodes"].items())
                                if item["execution"] in ("paused", "working")]
             return add_recovery_status(result, paths, plan, state)
         item = state["nodes"].get(nid)
         store.require(item, "Unknown continuation task")
-        current = row(folder, nid, item)
+        current = continuation_row(folder, nid, item)
         result["nodes"].append(current)
+        add_recovery_status(result, paths, plan, state)
         _, baseline, assurance = load_assurance_bundle(paths, plan)
         guard = task_mutation_guard(plan, state, nid, baseline, assurance)
         current["guard"] = guard
@@ -230,8 +242,11 @@ def inspect_continuation(project, nid, full=False, checkpoint_id=None):
         digest = checkpoint_id or current["checkpoint_id"]
         if digest:
             current["saved"] = saved_view(folder, digest, current, paths, notes, full)
-        store.require(load_json(paths["state"]) == state and (not folder or store.latest(folder, nid) == current["checkpoint_id"]),
+        # Only an explicitly selected or successfully read draft can supply
+        # saved content. A broken private head cannot hide a validated pause.
+        store.require(load_json(paths["state"]) == state and
+                      (not digest or store.latest(folder, nid) == current["checkpoint_id"]),
                       "Continuation changed during inspection. Refresh before acting")
-        return add_recovery_status(result, paths, plan, state)
+        return result
     except IO_ERRORS as exc:
         raise PyramidError(f"Cannot inspect local recovery material: {exc}") from exc
