@@ -162,6 +162,9 @@ def project_lock(paths: dict[str, Path], *, recovery=False):
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             if not recovery:
+                if present(paths["meta"] / "rule-publication.pending.json"):
+                    from pyramid_rule_transaction import recover_locked
+                    recover_locked(paths)
                 _check_locked_project(paths)
                 if paths["reselection"].exists():
                     from pyramid_reselect_transaction import recover_locked
@@ -177,6 +180,8 @@ def require_no_reselection(paths):
 
     A denied read raises. Since Python 3.14 pathlib would answer False for it.
     """
+    if present(paths["meta"] / "rule-publication.pending.json"):
+        raise PyramidError("Interrupted project rule publication. Run validate to recover it.")
     try:
         os.lstat(paths["reselection"])
     except (FileNotFoundError, NotADirectoryError):
@@ -186,7 +191,7 @@ def require_no_reselection(paths):
 
 def recover_reselection(paths):
     """A reader seeing a pending write waits for its writer or recovers on lock acquisition."""
-    if paths["reselection"].exists():
+    if paths["reselection"].exists() or present(paths["meta"] / "rule-publication.pending.json"):
         with project_lock(paths):
             pass
 

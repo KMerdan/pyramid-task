@@ -22,6 +22,7 @@ from pyramid_plan_bundle import _initialize_current
 from pyramid_plan_bundle import _purge_current
 from pyramid_plan_bundle import _resolve_archive
 from pyramid_plan_commands import create_project
+from pyramid_rule_transaction import publication
 from pyramid_rule_io import preview_rules, settle_rules
 from pyramid_rules import approval_of, carried, event_payload, restored, revisions
 from pyramid_state import active_claims
@@ -248,26 +249,33 @@ def reset_project(
             raise PyramidError("Reset safety check failed: current plan was not archived")
         if not Path(archived["archive"]).exists():
             raise PyramidError("Reset safety check failed: archive snapshot is missing")
-        _purge_current(
-            paths,
-            preserve_baseline=next_mode == "brownfield" and current_baseline is not None,
-            preserve_dossiers=True,
-        )
-        _, event = _initialize_current(
-            paths,
-            candidate,
-            actor,
-            {
-                **model_run,
-                "reset_from_archive": archived["archive_id"],
-                "reason": reason,
-                **({"transition_approval": transition_approval} if transition_approval else {}),
-                **event_payload(rule_report, rule_approval, revisions(kept)),
-            },
-            mode=next_mode,
-            baseline=current_baseline,
-            rules=rules,
-         ports=ports)
+        if archived_state.get("rules") != state.get("rules") or archived_state["lifecycle"]["archive_id"] != archived["archive_id"]:
+            raise PyramidError("Project rules changed during reset. Review the new archive first.")
+        checked, _ = settle_rules(paths["root"], candidate, kept, actor=actor, at=at, approval=rule_approval)
+        if checked != rules:
+            raise PyramidError("Rule sources changed during reset. Preview again.")
+        with publication(paths, candidate, rules, "plan.created", archived["archive_id"]):
+            _purge_current(
+                paths,
+                preserve_baseline=next_mode == "brownfield" and current_baseline is not None,
+                preserve_dossiers=True,
+            )
+            _, event = _initialize_current(
+                paths,
+                candidate,
+                actor,
+                {
+                    **model_run,
+                    "reset_from_archive": archived["archive_id"],
+                    "reason": reason,
+                    **({"transition_approval": transition_approval} if transition_approval else {}),
+                    **event_payload(rule_report, rule_approval, revisions(kept)),
+                },
+                mode=next_mode,
+                baseline=current_baseline,
+                rules=rules,
+                ports=ports,
+            )
     compiled = ports.compile_project(project)
     return {
         "status": "reset",
@@ -503,61 +511,66 @@ def restore_project(
         current_archive = archive_project(project, actor, f"Restore {archive_reference}: {reason}",
                                           expected_version=expected_version, ports=ports, _origin=_origin, _rules=kept)
     with project_lock(paths):
-        _purge_current(paths)
-        shutil.copy2(source / ".pyramid" / "plan.json", paths["plan"])
-        for key in ("project", "baseline", "assurance"):
-            source_file = source / ".pyramid" / paths[key].name
-            if source_file.exists():
-                shutil.copy2(source_file, paths[key])
-        restored_state = copy.deepcopy(source_state)
-        if rules:
-            restored_state["rules"] = rules
-        lifecycle = lifecycle_state(restored_state)
-        completion = {
-            key: lifecycle.get(key)
-            for key in ("completed_at", "completed_by", "completion_report")
-        }
-        restored_status = manifest.get("previous_status", "active")
-        lifecycle.update(default_lifecycle())
-        lifecycle["status"] = restored_status if restored_status in {"active", "completed"} else "active"
-        if lifecycle["status"] == "completed":
-            lifecycle.update(completion)
-        lifecycle["restored_from"] = manifest["archive_id"]
-        for item in restored_state["nodes"].values():
-            item["owner"] = None
-            item["lease_expires_at"] = None
-            if item["execution"] in {"working", "paused"}:
-                item["execution"] = item.get("work_origin") or "planned"
-            item["work_origin"] = None
-            item["active_handoff_id"] = None
-            item["paused_at"] = None
-            item["paused_by"] = None
-            item["pause_mode"] = None
-            item["resume_deadline"] = None
-        write_json(paths["state"], restored_state)
-        source_events = source / ".pyramid" / "events"
-        if source_events.exists():
-            shutil.copytree(source_events, paths["events"])
-        source_handoffs = source / ".pyramid" / "handoffs"
-        if source_handoffs.exists():
-            shutil.copytree(source_handoffs, paths["handoffs"])
-        source_reports = source / ".pyramid" / "reports"
-        if source_reports.exists():
-            shutil.copytree(source_reports, paths["reports"])
-        source_dossiers = source / ".pyramid" / "dossiers"
-        if source_dossiers.exists():
-            shutil.copytree(source_dossiers, paths["dossiers"])
-        event = ports.commit(
-            paths,
-            restored_state,
-            actor=actor,
-            event_type="plan.restored",
-            node=source_plan["intent"]["id"],
-            before={"current_archive": current_archive["archive_id"] if current_archive else None},
-            after={"restored_from": manifest["archive_id"], "status": lifecycle["status"]},
-            payload={"reason": reason, "archive_id": manifest["archive_id"],
-                     **event_payload({"recorded": []}, moved=moved)},
-        )
+        if current_archive is not None:
+            _, _, frozen = ports.read_project(project)
+            if frozen.get("rules") != kept or lifecycle_state(frozen)["archive_id"] != current_archive["archive_id"]:
+                raise PyramidError("Project rules changed during restore. Review the current archive first.")
+        with publication(paths, source_plan, rules, "plan.restored", current_archive and current_archive["archive_id"]):
+            _purge_current(paths)
+            shutil.copy2(source / ".pyramid" / "plan.json", paths["plan"])
+            for key in ("project", "baseline", "assurance"):
+                source_file = source / ".pyramid" / paths[key].name
+                if source_file.exists():
+                    shutil.copy2(source_file, paths[key])
+            restored_state = copy.deepcopy(source_state)
+            if rules:
+                restored_state["rules"] = rules
+            lifecycle = lifecycle_state(restored_state)
+            completion = {
+                key: lifecycle.get(key)
+                for key in ("completed_at", "completed_by", "completion_report")
+            }
+            restored_status = manifest.get("previous_status", "active")
+            lifecycle.update(default_lifecycle())
+            lifecycle["status"] = restored_status if restored_status in {"active", "completed"} else "active"
+            if lifecycle["status"] == "completed":
+                lifecycle.update(completion)
+            lifecycle["restored_from"] = manifest["archive_id"]
+            for item in restored_state["nodes"].values():
+                item["owner"] = None
+                item["lease_expires_at"] = None
+                if item["execution"] in {"working", "paused"}:
+                    item["execution"] = item.get("work_origin") or "planned"
+                item["work_origin"] = None
+                item["active_handoff_id"] = None
+                item["paused_at"] = None
+                item["paused_by"] = None
+                item["pause_mode"] = None
+                item["resume_deadline"] = None
+            write_json(paths["state"], restored_state)
+            source_events = source / ".pyramid" / "events"
+            if source_events.exists():
+                shutil.copytree(source_events, paths["events"])
+            source_handoffs = source / ".pyramid" / "handoffs"
+            if source_handoffs.exists():
+                shutil.copytree(source_handoffs, paths["handoffs"])
+            source_reports = source / ".pyramid" / "reports"
+            if source_reports.exists():
+                shutil.copytree(source_reports, paths["reports"])
+            source_dossiers = source / ".pyramid" / "dossiers"
+            if source_dossiers.exists():
+                shutil.copytree(source_dossiers, paths["dossiers"])
+            event = ports.commit(
+                paths,
+                restored_state,
+                actor=actor,
+                event_type="plan.restored",
+                node=source_plan["intent"]["id"],
+                before={"current_archive": current_archive["archive_id"] if current_archive else None},
+                after={"restored_from": manifest["archive_id"], "status": lifecycle["status"]},
+                payload={"reason": reason, "archive_id": manifest["archive_id"],
+                         **event_payload({"recorded": []}, moved=moved)},
+            )
     compiled = ports.compile_project(project)
     return {
         "status": "restored",

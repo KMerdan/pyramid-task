@@ -22,7 +22,7 @@ SOURCE = "design/runner.md"
 QUOTE = f"{STATEMENT}\n\n{GRANT}"
 
 
-class PrincipleAuthorityTests(unittest.TestCase):
+class RuleFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="pyramid-rule-authority-")
         self.addCleanup(temporary.cleanup)
@@ -136,6 +136,26 @@ class PrincipleAuthorityTests(unittest.TestCase):
         self.cli(*arguments, "--apply", "--approved-new-intent-sha256", preview["new_intent_sha256"], *approval)
         return preview
 
+    def work_result(self, claim, nid):
+        return {
+            "schema": "agent-result-v1", "task": nid, "outcome": "implemented", "changed_files": [],
+            "checks": [{"command": "fixture review", "result": "passed"}],
+            "acceptance_evidence": [
+                {"criterion": item["id"], "result": "passed", "reference": "synthetic legacy fixture"}
+                for item in claim["acceptance_criteria"]
+            ],
+            "discovered_risks": [], "suggested_graph_changes": [],
+        }
+
+    def review_result(self, nid):
+        return {
+            "schema": "audit-result-v1", "target": nid, "result": "pass", "affected_claims": [nid],
+            "checks": [{"id": "fixture-review", "result": "passed", "evidence": ["synthetic legacy fixture"]}],
+            "recommended_action": "advance",
+        }
+
+
+class PrincipleAuthorityTests(RuleFixture):
     def test_unapproved_project_document_cannot_authorize_its_own_rule(self):
         self.create_legacy()
         self.document()
@@ -436,24 +456,6 @@ class PrincipleAuthorityTests(unittest.TestCase):
         self.cli("audit", "--node", nid, "--actor", "fixture-reviewer", "--result", "pass",
                  "--evidence", self.artifact("audit-with-extra.json", audit))
         self.assertEqual([], self.rules()["rules"])
-
-    def work_result(self, claim, nid):
-        return {
-            "schema": "agent-result-v1", "task": nid, "outcome": "implemented", "changed_files": [],
-            "checks": [{"command": "fixture review", "result": "passed"}],
-            "acceptance_evidence": [
-                {"criterion": item["id"], "result": "passed", "reference": "synthetic legacy fixture"}
-                for item in claim["acceptance_criteria"]
-            ],
-            "discovered_risks": [], "suggested_graph_changes": [],
-        }
-
-    def review_result(self, nid):
-        return {
-            "schema": "audit-result-v1", "target": nid, "result": "pass", "affected_claims": [nid],
-            "checks": [{"id": "fixture-review", "result": "passed", "evidence": ["synthetic legacy fixture"]}],
-            "recommended_action": "advance",
-        }
 
     def test_invalid_proposals_and_unknown_rule_references_reject_without_writes(self):
         self.create_legacy()

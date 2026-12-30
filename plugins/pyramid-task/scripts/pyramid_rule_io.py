@@ -58,7 +58,7 @@ def settle_rules(root, plan, container, *, actor, at, approval=None):
 
 
 def inspect_rules(project, full=False):
-    paths, plan, state = load_project(project)
+    paths, plan, state = load_project(project, recover=False)
     latest = [chain[-1] for chain in records(state.get("rules")).values()]
     return view(plan, state, _documents(paths["root"], documents_needed(latest), commits=False),
                 context=context_identity(plan, state), full=full)
