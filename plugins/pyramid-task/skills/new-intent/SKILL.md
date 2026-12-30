@@ -19,7 +19,7 @@ Read `../../references/new-intent-contract.md`. Load `../../references/lifecycle
 
 1. Run `doctor --json`. Treat `.pyramid/project.json`, not `plan.json` or `state.json`, as the V3 project-format marker.
 2. Clarify, decompose, fact-check, and refine the new intent through the complete create workflow, but write only a temporary candidate plan and its `pyramid-plan-review-v1` artifact. Do not call `create` over an existing project and do not write generated `docs/tasks/` by hand.
-3. Preview the lifecycle transition:
+3. Preview the lifecycle transition. Report last-known unfinished work locally. Allow independent work and keep other projects out of agent packets.
 
 ```bash
 python3 ../../scripts/pyramid.py new-intent --project <project-root> --plan <candidate-plan.json> --actor <actor> --reason <reason> --mode auto --preview --json

@@ -1,9 +1,11 @@
 ---
 name: lifecycle
-description: Manage the full lifecycle of a Pyramid Task V3 plan. Use when the agent must reopen failed or stale work, reactivate a completed intent, close a fully assured graph with a change dossier, freeze it, safely reset while carrying the baseline, clean projections, inspect archives, or restore a plan without losing history.
+description: Manage the full lifecycle of a Pyramid Task V3 plan. Use for local inventory relinking, dismissal and recovery, or when the agent must reopen failed or stale work, reactivate a completed intent, close a fully assured graph with a change dossier, freeze it, safely reset while carrying the baseline, clean projections, inspect archives, or restore a plan without losing history.
 ---
 
 # Manage a Pyramid Task Lifecycle
+
+For a requested local inventory decision, follow `../../references/intent-inventory.md`. Preview the exact selector and review the evidence. Keep that decision separate from lifecycle authorization.
 
 Use `storage status` and `storage plan` to explain growth. Preserve current and rollback directories. Follow `../../references/storage-policy.md` before maintenance or recovery. Never infer permission to retire a directory from a successful export.
 

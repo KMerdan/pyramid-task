@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/intent-dismissal.schema.json",
+  "title": "Private intent dismissal",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "selector", "dismissed"],
+  "properties": {
+    "schema": {"const": "pyramid-intent-dismissal-v1"},
+    "selector": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "dismissed": {"type": "boolean"}
+  }
+}

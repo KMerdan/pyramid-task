@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/intent-decision.schema.json",
+  "title": "Guarded local intent decision",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "authority", "action", "selector", "previous_path", "previous_status", "previous_guard",
+               "proposed_path", "proposed_status", "proposed_guard", "dismissed", "can_apply", "applied", "reasons", "expected"],
+  "properties": {
+    "schema": {"const": "pyramid-intent-decision-v1"},
+    "authority": {"const": "reference_only"},
+    "action": {"enum": ["relink", "dismiss", "undismiss", "forget"]},
+    "selector": {"$ref": "#/$defs/digest"},
+    "previous_path": {"type": "string"},
+    "previous_status": {"$ref": "#/$defs/status"},
+    "previous_guard": {"$ref": "#/$defs/digest"},
+    "proposed_path": {"type": ["string", "null"]},
+    "proposed_status": {"oneOf": [{"$ref": "#/$defs/status"}, {"type": "null"}]},
+    "proposed_guard": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+    "dismissed": {"type": "boolean"},
+    "can_apply": {"type": "boolean"},
+    "applied": {"type": "boolean"},
+    "reasons": {"type": "array", "items": {"type": "string"}},
+    "expected": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]}
+  },
+  "$defs": {
+    "status": {"enum": ["verified", "absent", "replaced", "unreachable", "uncertain"]},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

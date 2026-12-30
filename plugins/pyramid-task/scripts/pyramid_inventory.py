@@ -5,7 +5,7 @@ import re
 
 from pyramid_errors import PyramidError
 from pyramid_graph import EXECUTABLE_KINDS
-from pyramid_identity import AUTHORITY, check_prior, text
+from pyramid_identity import AUTHORITY, HASH, check_prior, text
 from pyramid_state import canonical_sha256, context_identity
 
 SCHEMA = "pyramid-inventory-record-v1"
@@ -64,6 +64,23 @@ def record(observation, plan, state, entries):
     return dict(value, digest=canonical_sha256(value))
 
 
+def moved_workspace(record, root):
+    origin = record.get("workspace_origin") or canonical_sha256(record["observation"]["path"])
+    return origin != canonical_sha256(str(root))
+
+
+def carry_workspace(value, previous):
+    """Remember a move for this intent without persisting the private draft or its locator."""
+    if previous:
+        old, new = previous["observation"], value["observation"]
+        if (old["identities"]["intent"]["id"] == new["identities"]["intent"]["id"]
+                and moved_workspace(previous, new["path"])):
+            body = {k: v for k, v in value.items() if k != "digest"}
+            body["workspace_origin"] = previous.get("workspace_origin") or canonical_sha256(old["path"])
+            return dict(body, digest=canonical_sha256(body))
+    return value
+
+
 def check(value):
     """Detect torn or edited local records before using their identity as a prior."""
     body = dict(value)
@@ -71,5 +88,7 @@ def check(value):
     if (body.get("schema") != SCHEMA or body.get("authority") != AUTHORITY
             or body.get("freshness") != "last_known" or canonical_sha256(body) != digest):
         raise PyramidError("Damaged inventory record")
+    if "workspace_origin" in body:
+        text(body["workspace_origin"], HASH)
     check_prior(body["observation"])
     return value

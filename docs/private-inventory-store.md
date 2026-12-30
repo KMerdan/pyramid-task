@@ -1,10 +1,12 @@
 # Private incremental inventory store
 
-[简体中文](private-inventory-store.zh-CN.md) · [Identity contract](identity-contract.md) · [Architecture](architecture.md) · [Runtime navigation](runtime-navigation.md)
+[简体中文](private-inventory-store.zh-CN.md) · [Identity contract](identity-contract.md) · [Architecture](architecture.md) · [Runtime navigation](runtime-navigation.md) · [Performance measurements](inventory-performance.md)
 
 After a successful outer canonical project commit, Pyramid Task refreshes a single per-user private summary shard for that verified live project. The canonical `.pyramid/` directory remains the sole authority for lifecycle state, policy, and task ownership; the private inventory is a reference-only `last_known` summary and never blocks a canonical commit when unavailable.
 
-This stage maintains per-project private shards only. Cross-project discovery, listing commands, and interactive warnings are out of scope for this change; no new user-facing CLI command, flag, agent packet field, or `stdout` field is added.
+Use `intents --attention --json` from any directory. Check `coverage` and each row's `freshness`. Use `intents show SELECTOR --json` for one task list or `intents discover --root DIR --json` to locate earlier work. The [inventory guide](../plugins/pyramid-task/references/intent-inventory.md) explains selected roots, explicit refresh, moves, reversible dismissal, forgetting and guarded recovery.
+
+Git reminders use empty markers scoped to the repository, component and observed location. A stale marker cannot redirect a reminder after relinking. The private `dismissed-SELECTOR` files affect reminders and filtering only. Neither kind of record grants a project action or worktree retirement.
 
 ## Storage location and privacy requirements
 
@@ -28,6 +30,7 @@ This stage maintains per-project private shards only. Cross-project discovery, l
 | `archive_id`, `restored_from` | Optional archive/restore provenance IDs (`string` or `null`) |
 | `history` | Verified history ledger references (`{record_id, record_type, plan_id, sha256}`) |
 | `unfinished` | Unverified `primary` executable tasks in the current plan only: `{id, execution, verification, owner, lease_expires_at, active_handoff_id, paused_by, pause_mode, last_handoff_id, last_paused_by}` |
+| `workspace_origin` | Optional digest of the original workspace path after a verified move, used only to explain checkpoint availability |
 | `digest` | SHA-256 integrity digest over the record |
 
 ## Commit boundaries and role separation
@@ -44,7 +47,7 @@ This stage maintains per-project private shards only. Cross-project discovery, l
     ```text
     Pyramid: inventory coverage degraded. The project commit succeeded.
     ```
-  - **Corrupt private `0600` shard (rebuilt on that commit)**: when the inventory directory is private (`0700`) and safe, and only an owned non-symlink `0600` shard file is corrupt (for example truncated `{`), the next successful outer commit still exits `0`, emits the `stderr` degraded warning, and **rebuilds and atomically replaces** that shard from the verified reachable project source. A missed refresh or damaged private shard can also be repaired explicitly via `pyramid_inventory_io.refresh(project)`.
+  - **Corrupt private `0600` shard (rebuilt on that commit)**: when the inventory directory is private (`0700`) and safe, and only an owned non-symlink `0600` shard file is corrupt (for example truncated `{`), the next successful outer commit still exits `0`, emits the `stderr` degraded warning, and **rebuilds and atomically replaces** that shard from the verified reachable project source. A missed refresh or damaged private shard can also be repaired explicitly via `intents discover --root DIR --apply`.
 - **V3 continuation vs. older-version reverse write-back**:
   - **Supported continuation and compatible mixed writes**: a project created with an older V3 release (such as `v3.0.0` without a history ledger) and continued by the current runtime passes validation and refreshes normally. `v5.3.0` itself does not refresh the private inventory; when the project remains valid after `v5.3.0` writes, a subsequent current-runtime commit refreshes the shard normally.
   - **Older-version reverse write-back**: if an older `v3.0.0` writer mutates a project after current-runtime writes (for example `update --status release`), it does not update current head/context/event-chain metadata, so current `validate` fails and `inspect --identity` reports `unverified` / `project-invalid`. Inventory refresh refuses to publish from an unverified source: any existing shard stays byte-for-byte unchanged (`last_known`, `reference_only`), and no shard or directory is created if none exists.

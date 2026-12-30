@@ -1,4 +1,4 @@
 interface:
   display_name: "Inspect Pyramid Status and Usage"
-  short_description: "Query plan status or analyze the command usage audit"
-  default_prompt: "Use $inspect for the smallest requested status query or to analyze the Pyramid command usage audit for workflow overhead."
+  short_description: "Find unfinished intents, inspect status or review usage"
+  default_prompt: "Use $inspect to locate unfinished intents, run the smallest status query or to analyze the Pyramid command usage audit for workflow overhead."

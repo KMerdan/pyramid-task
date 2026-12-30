@@ -21,6 +21,7 @@
         "revision": {"properties": {"event": {"type": "object"}}}
       }
     },
+    "workspace_origin": {"$ref": "#/$defs/digest"},
     "title": {"type": "string", "minLength": 1},
     "last_activity": {"type": "string", "format": "date-time"},
     "validated_at": {"type": "string", "format": "date-time"},

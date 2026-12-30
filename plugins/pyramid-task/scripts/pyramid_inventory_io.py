@@ -96,7 +96,7 @@ def previous(path):
         if (value.get("schema") != inventory.SCHEMA
                 and str(value.get("schema")).startswith("pyramid-inventory-record-v")):
             raise ValueError("Unsupported inventory version")
-        return inventory.check(value)["observation"], False
+        return inventory.check(value), False
     except (PyramidError, KeyError, TypeError, UnicodeError, RecursionError):
         # Damage is recoverable only from a new verified live read.
         return None, True
@@ -143,6 +143,17 @@ def publishing(folder):
         os.close(fd)
 
 
+def publish(path, value, previous):
+    """Update reminder scope together with an atomic publication or verified move."""
+    value = inventory.carry_workspace(value, previous)
+    if value["observation"]["identities"]["repository"]:
+        from pyramid_intent_warnings import preparing
+        with preparing(path.parent, value["observation"], previous and previous["observation"]):
+            durable(path, value)
+    else:
+        durable(path, value)
+
+
 def refresh(project, *, event_id=None, discovered_guard=None):
     """Reconcile one named source. Return 'repaired' for damaged local coverage."""
     paths = project_paths(project)
@@ -167,7 +178,8 @@ def refresh(project, *, event_id=None, discovered_guard=None):
             raise PyramidError("Discovery observation changed")
         path = directory(root) / (key(seen) + ".json")
         generation = generation_of(path)
-        prior, damaged = previous(path)
+        record, damaged = previous(path)
+        prior = record and record["observation"]
         plan = load_json(paths["plan"])
         if prior:
             if discovered_guard and prior["path"] != seen["path"]:
@@ -185,7 +197,7 @@ def refresh(project, *, event_id=None, discovered_guard=None):
         with publishing(path.parent):
             if generation != generation_of(path) or before != source.stamp(root):
                 raise PyramidError("Source changed during inventory refresh")
-            durable(path, value)
+            publish(path, value, record)
         return "repaired" if damaged else "updated"
 
 

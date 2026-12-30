@@ -142,3 +142,12 @@ class Worktrees(ResourceCase):
         with self.assertRaisesRegex(core.PyramidError, "Reused"):
             self.retire()
         self.assertTrue(self.tree.exists())
+
+    def test_block_retirement_when_inventory_is_empty_but_project_data_exists(self):
+        self.prepare(False)
+        self.start()
+        self.release()
+        (self.tree / ".pyramid").mkdir()
+        with self.assertRaisesRegex(core.PyramidError, "unfinished tasks"):
+            self.retire()
+        self.assertTrue(self.tree.exists())

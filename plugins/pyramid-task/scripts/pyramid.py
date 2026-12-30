@@ -76,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def emit(data: dict[str, Any], as_json: bool = False) -> int:
-    if not as_json and data.get("schema") == "pyramid-intents-v1":
+    if not as_json and data.get("schema") in ("pyramid-intents-v1", "pyramid-intent-decision-v1"):
         from pyramid_cli_intents import render
         rendered = render(data)
     elif not as_json and data.get("schema") == "verification-assessment-v1":
