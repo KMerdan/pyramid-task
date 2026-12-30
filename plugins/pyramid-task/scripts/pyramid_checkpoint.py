@@ -180,11 +180,11 @@ def saved_view(folder, digest, current, paths, notes, full):
     return result
 
 
-def continuation_row(folder, nid, item):
+def continuation_row(folder, nid, item, *, listing=False):
     try:
         return row(folder, nid, item)
     except IO_ERRORS:
-        if not item.get("active_handoff_id"):
+        if not listing and not item.get("active_handoff_id"):
             raise
         return row(None, nid, item)
 
@@ -214,7 +214,7 @@ def inspect_continuation(project, nid, full=False, checkpoint_id=None):
         result = {"schema": "pyramid-continuation-v1", "authority": "reference_only",
                   "context": context_identity(plan, state), "nodes": []}
         if nid == "*":
-            result["nodes"] = [continuation_row(folder, n, item) for n, item in sorted(state["nodes"].items())
+            result["nodes"] = [continuation_row(folder, n, item, listing=True) for n, item in sorted(state["nodes"].items())
                                if item["execution"] in ("paused", "working")]
             return add_recovery_status(result, paths, plan, state)
         item = state["nodes"].get(nid)

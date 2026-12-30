@@ -28,7 +28,7 @@ def classify_copies(found, saved):
                 item["reasons"].append("divergent-copies")
             if same:
                 item["reasons"].append("matching-copy")
-            if same and key not in saved and item["role"] == "project":
+            if key not in saved and item["role"] == "project":
                 item["role"] = "copy-candidate"
 
 
