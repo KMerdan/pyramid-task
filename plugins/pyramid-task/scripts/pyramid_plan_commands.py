@@ -522,6 +522,10 @@ def close_project(
             raise PyramidError("Plan cannot close:\n- " + "\n- ".join(errors))
         completed_at = ports.clock()
         report = _completion_report(plan, state, actor, completed_at)
+        from pyramid_probe_spec import has_probes
+        if has_probes(plan):
+            from pyramid_probe_gate import trust_manifest
+            report["trust_manifest"] = trust_manifest(paths["root"], plan, state)
         report_id = f"FINAL-{slugify(plan['plan_id']).upper()}-R{plan['revision']}-G{state['graph_version'] + 1}"
         report_json = paths["reports"] / f"{report_id}.json"
         report_markdown = paths["reports"] / f"{report_id}.md"
@@ -573,6 +577,8 @@ def close_project(
             before=before,
             after=copy.deepcopy(lifecycle),
             payload={
+                **({"close_verify_digest": report["trust_manifest"]["close_verify_digest"]}
+                   if "trust_manifest" in report else {}),
                 "report_json": str(report_json.relative_to(paths["root"])),
                 "report_markdown": str(report_markdown.relative_to(paths["root"])),
                 "change_dossier_json": str(dossier_json.relative_to(paths["root"])) if dossier_json else None,

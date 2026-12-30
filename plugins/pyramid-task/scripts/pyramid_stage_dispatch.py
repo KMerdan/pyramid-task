@@ -13,6 +13,7 @@ from pyramid_files import load_json, nested_too_deeply, parse_json, project_lock
 from pyramid_graph import node_map
 from pyramid_model_receipts import check_observation, helper_path, save_notes, record_run, run_binding
 from pyramid_projection import task_packet
+from pyramid_probe_spec import has_probes
 from pyramid_results import _validate_audit_result, continuation_errors
 from pyramid_stage_context import PacketTooLarge, budget_report, encode_context, omitted, stage_context
 from pyramid_state import canonical_sha256, context_identity, require_active
@@ -47,6 +48,9 @@ def active_binding(project, operation, nid, budget, recovery=None, *, profile="f
             raise PyramidError(f"Unknown node: {nid}")
         if operation == "work" and state["nodes"][nid]["execution"] != "working":
             raise PyramidError(f"Claim or resume {nid} before dispatching work")
+        if operation == "work" and has_probes(plan):
+            from pyramid_probe_gate import require_current_dependencies
+            require_current_dependencies(paths, plan, state, node)
         packet = task_packet(plan, state, nid, baseline, assurance, frontier)
         guard = packet["mutation_guards"]["audit" if operation == "audit" else "task"]
     binding = run_binding(plan, operation, node, guard, state=state)
@@ -124,6 +128,10 @@ def worker_prompt(operation, selection, memory, instructions, *, wrapped=False):
               + instructions)
     contracts = {"plan": "plan", "replan": "plan", "expand": "expansion-proposal",
                  "audit": "audit-result", "work": "agent-result"}
+    if operation == "audit" and memory.get("task", {}).get("execution_probes"):
+        prompt += ("\nFor a pass, include one evidence_bundle item per execution_probes requirement. "
+                   "Use the exact proof_id, reviewer 'check' and explain adequacy. Reject inadequate probes "
+                   "even if every target passed. Missing execution is a proof gap.")
     if operation in ("plan", "replan"):
         prompt += "\nEvidence supports and contradicts arrays reference node IDs, never requirement IDs."
     if operation in contracts:

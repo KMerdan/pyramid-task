@@ -24,6 +24,24 @@
         "fail"
       ]
     },
+    "evidence_bundle": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["requirement", "proof_id", "reviewer", "adequacy"],
+        "properties": {
+          "requirement": {"type": "string", "minLength": 1},
+          "proof_id": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"},
+          "reviewer": {"type": "string", "minLength": 1, "maxLength": 200},
+          "adequacy": {"type": "string", "minLength": 1, "maxLength": 2000}
+        }
+      }
+    },
+    "upstream_verdicts": {
+      "description": "Runtime publication only. Omit from submissions.",
+      "readOnly": true, "type": "object",
+      "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    },
     "checks": {
       "type": "array",
       "minItems": 1,

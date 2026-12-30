@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/probe.schema.json",
+  "title": "Approved unittest execution preview and result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "request", "approval_sha256", "current"],
+  "properties": {
+    "schema": {"const": "pyramid-probe-v1"},
+    "status": {"enum": ["preview", "collected"]},
+    "approval_sha256": {"$ref": "#/$defs/digest"},
+    "exit_code": {"type": ["integer", "null"]},
+    "request": {
+      "type": "object", "additionalProperties": false,
+      "required": ["project", "plan", "node", "implementation", "binding_sha256", "adapter", "targets",
+                   "inputs", "protected", "python", "executable_sha256", "runner_sha256", "options",
+                   "cwd", "timeout_seconds"],
+      "oneOf": [{"required": ["rule"]}, {"required": ["requirement"]}],
+      "properties": {
+        "project": {"$ref": "#/$defs/digest"},
+        "plan": {"type": "string"}, "node": {"type": "string"},
+        "rule": {"type": "string"}, "requirement": {"type": "string"},
+        "implementation": {"type": ["object", "null"]},
+        "binding_sha256": {"$ref": "#/$defs/digest"},
+        "adapter": {"const": "python-unittest-v1"},
+        "targets": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"type": "string"}},
+        "inputs": {"$ref": "#/$defs/files"}, "protected": {"$ref": "#/$defs/files"},
+        "python": {"type": "string"}, "executable_sha256": {"$ref": "#/$defs/digest"},
+        "runner_sha256": {"$ref": "#/$defs/digest"},
+        "options": {"const": ["-I", "-B", "-S"]}, "cwd": {"const": "disposable-input-copy"},
+        "timeout_seconds": {"const": 60}
+      }
+    },
+    "current": {
+      "type": "object", "additionalProperties": false, "required": ["status", "reason", "proof_id"],
+      "properties": {
+        "status": {"enum": ["passed", "implementation_defect", "proof_gap", "interrupted"]},
+        "reason": {"type": "string"},
+        "proof_id": {"type": ["string", "null"], "pattern": "^PROBE-[a-f0-9]{64}$"}
+      }
+    }
+  },
+  "if": {"properties": {"status": {"const": "collected"}}},
+  "then": {"required": ["exit_code"]}, "else": {"not": {"required": ["exit_code"]}},
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "files": {"type": "object", "minProperties": 1, "maxProperties": 256,
+              "additionalProperties": {"$ref": "#/$defs/digest"}}
+  }
+}

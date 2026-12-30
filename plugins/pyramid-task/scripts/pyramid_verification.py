@@ -13,6 +13,9 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from pyramid_probe_spec import (assumption_errors, atom_bindings, binding_errors, has_probes,
+                                placeholder, probe_errors)
+
 
 CHANNELS = {"external", "internal", "visual"}
 ARTIFACT_DIR = ".pyramid/reports/proof-artifacts"
@@ -71,16 +74,26 @@ def _resolve(catalog: dict, key: str, trail: tuple = ()) -> tuple[str, dict, dic
 
 def validate_contracts(plan: dict) -> list[str]:
     errors: list[str] = []
+    strict = has_probes(plan)
+    if not strict and any("validity" in item for item in plan.get("intent", {}).get("assumptions", [])):
+        errors.append("Assumption validity requires an execution probe contract")
     if plan.get('schema_version') != 2:
         if any('verification' in e for n in plan.get('nodes', []) if isinstance(n, dict)
                for e in n.get('required_evidence', []) if isinstance(e, dict)):
             errors.append('Harness contracts require plan schema_version 2; older runtimes must reject them')
         return errors
     catalog = _catalog(plan)
+    if strict:
+        errors.extend(assumption_errors(plan))
+        for claim in plan["intent"]["success_evidence"]:
+            if placeholder(claim["description"]):
+                errors.append(f"{claim['id']}: incomplete or tautological success criterion")
     for node in plan['nodes']:
         if node.get('selection') != 'primary':
             continue
         criteria = {c['id'] for c in node.get('acceptance_criteria', [])}
+        if strict and any(placeholder(c["description"]) for c in node["acceptance_criteria"]):
+            errors.append(f"{node['id']}: incomplete or tautological acceptance criterion")
         if not criteria:
             errors.append(f"{node['id']}: a primary claim needs acceptance criteria in a harness-enabled plan")
         covered: set[str] = set()
@@ -111,6 +124,19 @@ def validate_contracts(plan: dict) -> list[str]:
                     errors.append(str(exc))
                 continue
             required = {'criteria', 'method', 'procedure', 'inputs', 'observations', 'not_applicable', 'environment'}
+            if strict and placeholder(spec.get('procedure')):
+                errors.append(f"{key}: incomplete or vacuous verification procedure")
+            if 'probe' in spec:
+                required.add('probe')
+                issues = probe_errors(spec['probe'])
+                errors.extend(f'{key}: {e}' for e in issues)
+                if 'lean_bindings' in spec:
+                    required.add('lean_bindings')
+                    if not issues and isinstance(spec.get("criteria"), list):
+                        errors.extend(f'{key}: {e}' for e in binding_errors(spec))
+                if (spec.get("method") != "command" or not isinstance(spec["probe"], dict)
+                        or spec.get("inputs") != spec["probe"].get("inputs")):
+                    errors.append(f"{key}: require command with the exact approved input list")
             if set(spec) != required:
                 errors.append(f'{key}: verification requires exactly {sorted(required)}')
             if spec.get('method') not in {'command', 'browser', 'review'}:
@@ -132,6 +158,18 @@ def validate_contracts(plan: dict) -> list[str]:
                 errors.append(f'{key}: explain every non-applicable observation channel')
         if criteria - covered:
             errors.append(f"{node['id']}: uncovered verification criteria: {', '.join(sorted(criteria-covered))}")
+    if strict and not errors and "lean_acceptance" in plan:
+        bindings = atom_bindings(plan)
+        acceptance = plan["lean_acceptance"]
+        if not _strings(acceptance["inputs"]):
+            return ["Lean inputs must name atoms"]
+        atoms = set(acceptance["inputs"])
+        for field in ("goals", "gates", "evidence"):
+            for text in acceptance[field].values():
+                if isinstance(text, str):
+                    atoms.update(re.findall(r"[a-z][a-z0-9_]*", text))
+        if atoms - bindings.keys():
+            errors.append("Lean acceptance has atoms without a linked criterion and execution target")
     return errors
 
 
@@ -671,6 +709,12 @@ def proof_readiness(root: Path, plan: dict, state: dict, nid: str, *, _scan: Pro
     payload = item.get('last_audit') if item.get('verification') == 'passed' else item.get('last_result')
     try:
         _checked_proofs(root, plan, state, nid, payload or {}, _scan)
+        if has_probes(plan):
+            from pyramid_probe_gate import check, upstream
+            accepted = item.get("verification") == "passed"
+            check(root, plan, state, nid, payload if accepted else None)
+            if accepted and (payload or {}).get("upstream_verdicts") != upstream(plan, state, nid):
+                raise VerificationError("Stale dependency verdict. Request a fresh independent review.")
         return {'mode': 'candidate-bound', 'ready': True, 'blockers': []}
     except (VerificationError, OSError) as exc:
         return {'mode': 'candidate-bound', 'ready': False, 'blockers': [str(exc)]}
@@ -713,6 +757,11 @@ def render_guide(plan: dict, nid: str | None = None) -> str:
                       f"- Procedure: {spec['procedure']}",
                       f"- Inputs: {', '.join(spec['inputs']) or 'Documentary review; no repository inputs'}",
                       f"- Required observations: {', '.join(spec['observations'])}"]
+            if "probe" in spec:
+                lines += [f"- Approved test targets {', '.join(spec['probe']['targets'])}",
+                          f"- Preview after implementation with `probe --node {node['id']} "
+                          f"--requirement {spec['requirement']} --json`. Review the exact inputs before approval.",
+                          "- Independently endorse this execution in the audit evidence_bundle."]
             lines += [f'- {channel} not applicable: {reason}' for channel, reason in spec['not_applicable'].items()]
             lines.append('')
     return '\n'.join(lines)

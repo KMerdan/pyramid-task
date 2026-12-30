@@ -129,6 +129,9 @@ class Checker:
             return set(self.rows).intersection(*(self.models[k] for k in keys))
 
         witnesses = common(premises)
+        # No implication is evidence when its premises cannot all hold.
+        if goals and not witnesses:
+            self.errors.append(f"unsatisfiable premises for {label}")
         if goals:
             witnesses -= common(goals)
         row = min(witnesses) if witnesses else None
@@ -276,4 +279,9 @@ def check_plan(candidate, formulas, repair, previous=None):
                 report["repair"] = {"stage": stage, "ids": sorted(changes), "diagnostic": diagnostic,
                                     "observation": observation}
                 formulas = {**formulas, **changes}
+    from pyramid_probe_spec import atom_bindings, has_probes
+    if has_probes(candidate):
+        missing = set(_validate(groups)) - atom_bindings(candidate).keys()
+        if missing:
+            raise PyramidError(f"Lean atoms need criterion and execution target links: {sorted(missing)}")
     return report

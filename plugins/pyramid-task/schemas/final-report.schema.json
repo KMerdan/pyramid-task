@@ -19,6 +19,46 @@
     "decisions": {"type": "array"},
     "evidence": {"type": "array"},
     "residual_risks": {"type": "array", "items": {"type": "string"}},
+    "trust_manifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "plan_sha256", "nodes", "review_identity", "assumptions", "uncovered", "close_verify_digest"],
+      "properties": {
+        "schema": {"const": "pyramid-trust-manifest-v1"},
+        "plan_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "review_identity": {"enum": ["separate_check_session", "declared_actor"]},
+        "nodes": {
+          "type": "object", "minProperties": 1,
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "required": ["probes", "judgment_only", "audit_sha256", "upstream", "strength", "exceptions"],
+            "properties": {
+              "probes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"}},
+              "judgment_only": {"type": "array", "items": {"type": "string"}},
+              "exceptions": {"type": "array", "items": {"type": "string"}},
+              "audit_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "upstream": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+              "strength": {"enum": ["review_only", "execution_and_review", "accepted_with_exceptions"]}
+            }
+          }
+        },
+        "assumptions": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "status", "effect", "linked_nodes", "validation_node", "requirement", "proof_ids"],
+            "properties": {
+              "id": {"type": "string"}, "validation_node": {"type": ["string", "null"]},
+              "requirement": {"type": ["string", "null"]},
+              "status": {"enum": ["unverified", "probe_reviewed", "refuted", "stale", "expired"]},
+              "effect": {"enum": ["invalidating", "scoping"]},
+              "linked_nodes": {"type": "array", "items": {"type": "string"}},
+              "proof_ids": {"type": "array", "items": {"type": "string", "pattern": "^PROBE-[a-f0-9]{64}$"}}
+            }
+          }
+        },
+        "uncovered": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "close_verify_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
     "change_dossier": {"type": "string"}
   }
 }

@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 from pyramid_errors import PyramidError
+from pyramid_probe_spec import has_probes
 from pyramid_graph import AUDIT_BLOCKING, EXECUTABLE_KINDS, ID_PATTERN, edges_from, edges_to, node_map
 from pyramid_validation import _is_string_list, validate_candidate, validate_plan
 
@@ -30,7 +31,12 @@ def _edge_key(edge: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def protected_intent(plan: dict[str, Any]) -> dict[str, Any]:
-    """Assumptions may be revised as new evidence arrives."""
+    """Execution-bound specs and their assumptions require owner change approval."""
+    if has_probes(plan):
+        return {**plan["intent"], "probe_contracts": {
+            n["id"]: [n.get("acceptance_criteria"), n.get("required_evidence")]
+            for n in plan["nodes"] if n.get("selection") == "primary"},
+            "lean_acceptance": plan.get("lean_acceptance")}
     return {key: value for key, value in plan["intent"].items() if key != "assumptions"}
 
 

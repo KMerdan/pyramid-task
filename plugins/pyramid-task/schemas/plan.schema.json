@@ -418,7 +418,19 @@
                 "not_applicable",
                 "environment"
               ],
+              "if": {"required": ["probe"]},
+              "then": {"properties": {"method": {"const": "command"}}},
+              "else": {"not": {"required": ["lean_bindings"]}},
               "properties": {
+                "probe": {"$ref": "probe-spec.schema.json"},
+                "lean_bindings": {
+                  "type": "object", "minProperties": 1, "maxProperties": 10,
+                  "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,39}$"},
+                  "additionalProperties": {
+                    "type": "object", "required": ["criterion", "target"], "additionalProperties": false,
+                    "properties": {"criterion": {"$ref": "#/$defs/id"}, "target": {"type": "string"}}
+                  }
+                },
                 "criteria": {
                   "type": "array",
                   "items": {
@@ -535,6 +547,19 @@
               },
               "validation_node": {
                 "$ref": "#/$defs/id"
+              },
+              "validity": {
+                "type": "object", "additionalProperties": false, "required": ["effect", "linked_nodes"],
+                "if": {"properties": {"effect": {"const": "invalidating"}}},
+                "then": {"required": ["requirement"]},
+                "properties": {
+                  "effect": {"enum": ["invalidating", "scoping"]},
+                  "requirement": {"$ref": "#/$defs/id"},
+                  "linked_nodes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+                  "review_by": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+                  "files": {"type": "object", "maxProperties": 32,
+                            "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+                }
               }
             }
           }

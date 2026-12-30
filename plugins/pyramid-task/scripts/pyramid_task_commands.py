@@ -32,6 +32,7 @@ from pyramid_change_io import (_record_scope_drift, _invalidate_inspections_for_
 from pyramid_changes import _path_matches
 from pyramid_results import _validate_agent_result
 from pyramid_proof_io import _normalize_proofs
+from pyramid_probe_spec import has_probes
 from pyramid_amendment import prepare_amendment
 from pyramid_parallel import _task_scopes, _patterns_overlap
 from pyramid_assurance_rules import asset_ids_for_file
@@ -87,6 +88,11 @@ def take_task(
             if not ready:
                 raise PyramidError("No ready executable task is available")
             nid = ready[0]["id"]
+            if has_probes(plan):
+                from pyramid_probe_gate import dispatch_errors
+                # Fall through to the precise first blocker if none are current.
+                nid = next((candidate["id"] for candidate in ready
+                            if not dispatch_errors(paths, plan, state, candidate)), nid)
         if not nid or nid not in nodes:
             raise PyramidError(f"Unknown node: {nid}")
         _, baseline, assurance = load_assurance_bundle(paths, plan)
@@ -104,6 +110,9 @@ def take_task(
         current_availability = "ready" if expired else availability(plan, state, node)
         if current_availability not in {"ready", "needs-rework"}:
             raise PyramidError(f"{nid} is {current_availability}, not ready or awaiting rework")
+        if has_probes(plan):
+            from pyramid_probe_gate import require_current_dependencies
+            require_current_dependencies(paths, plan, state, node)
         if scope_check:
             submission_scope.reserve(paths, plan, nid)
         before = copy.deepcopy(item)
@@ -339,6 +348,9 @@ def resume_task(
         blocked_by = start_blockers(plan, state, nodes[nid])
         if blocked_by:
             raise PyramidError(f"{nid} cannot resume because dependencies are not verified: {', '.join(blocked_by)}")
+        if has_probes(plan):
+            from pyramid_probe_gate import require_current_dependencies
+            require_current_dependencies(paths, plan, state, nodes[nid])
         drift = _handoff_drift(paths, state, handoff)
         if drift and not accept_stale:
             return {
@@ -604,8 +616,12 @@ def audit_node(
                 raise PyramidError(f"{nid} has changed since this Check was sent, for example by a rework, another "
                                    "verdict or a restore. Run models run --operation audit with the current packet.")
             model_run["model_run"] = receipt
-        evidence, pending = examine(paths, plan, state, nid, evidence, result_value)
+        evidence, pending = examine(paths, plan, state, nid, evidence, result_value,
+                                    actor=actor, receipt=model_run.get("model_run"))
         item = state["nodes"][nid]
+        if result_value == "pass" and has_probes(plan):
+            from pyramid_probe_gate import upstream
+            evidence["upstream_verdicts"] = upstream(plan, state, nid)
         if result_value == "pass" and "lean_acceptance" in plan:
             from pyramid_acceptance import applicability, verify
             scope = applicability(plan)
