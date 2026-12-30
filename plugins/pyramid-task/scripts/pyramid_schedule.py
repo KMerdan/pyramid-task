@@ -76,7 +76,7 @@ def dispatch(args, invoke):
 
 
 def _dispatch(args, invoke):
-    if args.command == "inspect" and getattr(args, "identity", False):
+    if args.command == "inspect" and (getattr(args, "identity", False) or getattr(args, "rules", False)):
         # Missing, locked and interrupted projects are results of this read.
         return invoke(args)
     project = getattr(args, "project", None)

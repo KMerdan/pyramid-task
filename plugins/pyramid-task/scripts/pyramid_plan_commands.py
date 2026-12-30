@@ -29,6 +29,7 @@ from pyramid_projection import _dossier_markdown
 from pyramid_projection import _report_markdown
 from pyramid_projection import slugify
 from pyramid_projection import task_packet
+from pyramid_rule_transaction import publication
 from pyramid_rule_io import preview_rules, settle_rules
 from pyramid_rules import approval_of, event_payload
 from pyramid_proof_io import _proof_errors
@@ -107,25 +108,26 @@ def create_project(
             "nodes": {node["id"]: ports.initial_state(node, timestamp) for node in plan["nodes"]},
             **({"rules": rules} if rules else {}),
         }
-        write_json(paths["plan"], plan)
-        write_json(paths["project"], manifest)
-        if baseline is not None and assurance is not None:
-            write_json(paths["baseline"], baseline)
-            write_json(paths["assurance"], assurance)
-        event = {
-            "schema": "pyramid-event-v1",
-            "id": ports.event_id(),
-            "at": timestamp,
-            "graph_version": 1,
-            "actor": actor,
-            "type": "plan.created",
-            "node": plan["intent"]["id"],
-            "before": None,
-            "after": {"plan_id": plan["plan_id"], "revision": plan["revision"]},
-            "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION, **model_run,
-                        **event_payload(rule_report, rule_approval)},
-        }
-        _persist_event(paths, plan, state, event)
+        with publication(paths, plan, rules, "plan.created"):
+            write_json(paths["plan"], plan)
+            write_json(paths["project"], manifest)
+            if baseline is not None and assurance is not None:
+                write_json(paths["baseline"], baseline)
+                write_json(paths["assurance"], assurance)
+            event = {
+                "schema": "pyramid-event-v1",
+                "id": ports.event_id(),
+                "at": timestamp,
+                "graph_version": 1,
+                "actor": actor,
+                "type": "plan.created",
+                "node": plan["intent"]["id"],
+                "before": None,
+                "after": {"plan_id": plan["plan_id"], "revision": plan["revision"]},
+                "payload": {"mode": manifest["mode"], "project_format_version": PROJECT_FORMAT_VERSION, **model_run,
+                            **event_payload(rule_report, rule_approval)},
+            }
+            _persist_event(paths, plan, state, event)
         try:
             ensure_intent_start(paths["meta"], paths["root"], plan, state, actor)
         except HistoryError as exc:
@@ -405,36 +407,37 @@ def replan_project(
             state["proof_contract_bindings"] = proof_bindings
         if rules:
             state["rules"] = rules
-        write_json(paths["plan"], merged)
-        stale_inspections = _invalidate_assurance_for_change(
-            paths,
-            merged,
-            affected_tasks,
-            actor,
-            "Replan changed task contracts or graph relations; impact and inspection evidence require review.",
-        )
-        event = ports.commit(
-            paths,
-            state,
-            actor=actor,
-            event_type="plan.replanned",
-            node=merged["intent"]["id"],
-            before=before,
-            after={"revision": merged["revision"]},
-            payload={
-                "reason": reason,
-                "diff": diff,
-                **model_run,
-                **metadata,
-                **event_payload(rule_report, rule_approval),
-                "invalidated_claims": sorted(stale_claims),
-                "stale_inspections": stale_inspections,
-                "proof_contract_bindings": {
-                    rid: binding for rid, binding in proof_bindings.items()
-                    if binding.get("to_revision") == merged["revision"]
+        with publication(paths, merged, rules, "plan.replanned"):
+            write_json(paths["plan"], merged)
+            stale_inspections = _invalidate_assurance_for_change(
+                paths,
+                merged,
+                affected_tasks,
+                actor,
+                "Replan changed task contracts or graph relations; impact and inspection evidence require review.",
+            )
+            event = ports.commit(
+                paths,
+                state,
+                actor=actor,
+                event_type="plan.replanned",
+                node=merged["intent"]["id"],
+                before=before,
+                after={"revision": merged["revision"]},
+                payload={
+                    "reason": reason,
+                    "diff": diff,
+                    **model_run,
+                    **metadata,
+                    **event_payload(rule_report, rule_approval),
+                    "invalidated_claims": sorted(stale_claims),
+                    "stale_inspections": stale_inspections,
+                    "proof_contract_bindings": {
+                        rid: binding for rid, binding in proof_bindings.items()
+                        if binding.get("to_revision") == merged["revision"]
+                    },
                 },
-            },
-        )
+            )
     compiled = ports.compile_project(project)
     return {
         "status": "applied",

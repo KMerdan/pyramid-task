@@ -196,6 +196,9 @@ def _persist_event(
     writer=write_json,
 ) -> dict[str, Any]:
     previous_id, previous_sha256 = _previous_event(paths)
+    if state.get("rules"):
+        from pyramid_rule_transaction import enroll
+        enroll(paths, state, event, writer)
     # Proof blobs share the existing event/head publication and archive boundary.
     # Validation happens before this point; an interrupted publication fails the
     # canonical-head check rather than silently accepting partial evidence.
@@ -262,6 +265,10 @@ def head_validation_errors(
     if head.get("schema") != "pyramid-head-v1":
         errors.append("head.schema must be pyramid-head-v1")
         return errors
+    if paths["project"].exists():
+        enrolled = load_json(paths["project"]).get("rules_sha256")
+        if enrolled is not None and (not state.get("rules") or canonical_sha256(state["rules"]) != enrolled):
+            errors.append("Enrolled project rules are missing or inconsistent. Restore the committed rules from backup.")
     expected_context = context_identity(plan, state)
     if state.get("context_id") != canonical_context_id(plan, state):
         errors.append("state.context_id does not match canonical plan and state content")
