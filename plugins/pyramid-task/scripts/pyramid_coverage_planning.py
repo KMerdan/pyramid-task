@@ -36,7 +36,10 @@ def _local_git(root: Path, *arguments: str, data: bytes | None = None) -> bytes:
     try:
         args = [str(Path(git).resolve()), "--no-pager", "-c", "core.fsmonitor=false", *arguments]
         result = subprocess.run(args, cwd=root, env=env, input=data if data is not None else b"",
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=False)
+        # git diff --no-index exits with 1 for a valid nonempty difference.
+        if arguments[:2] != ("diff", "--no-index") or result.returncode != 1:
+            result.check_returncode()
     except (OSError, subprocess.SubprocessError) as exc:
         raise PyramidError("Cannot verify coverage_gate.base as a local commit") from exc
     return result.stdout

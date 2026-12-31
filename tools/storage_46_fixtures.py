@@ -34,6 +34,7 @@ def inventory(*, stock=False):
         expected.pop("probe", None)
         expected.pop("close-verify", None)
         expected.pop("coverage", None)
+        expected.pop("measure", None)
         expected.pop("checkpoint", None)
         expected.pop("intents", None)
         expected.pop("resources", None)

@@ -30,7 +30,7 @@ python3 ../../scripts/pyramid.py update --project <project-root> --node TASK-203
 python3 ../../scripts/pyramid.py update --project <project-root> --node TASK-203 --actor <actor> --status release --expected-guard <task-guard> --json
 ```
 
-4. Report execution, verification, health, availability, detected scope drift, invalidated assurance, and remaining rework separately.
+4. Report execution, verification, health, availability, detected scope drift, invalidated assurance, and remaining rework separately. To share existing JUnit, Vitest or LCOV reports with Monitor after the update, follow `../../references/code-coverage.md` and run `measure` separately. Never repeat an update or run tests just for Monitor.
 5. For eligible additive file/context discoveries, read `../../references/task-amendments.md` and use `amend` without releasing ownership. If the unchanged task contract needs internal decomposition, include `suggested_graph_changes`, release the claim, and use `expand`. Use `replan` when the contract, proof or selected path changed.
 
 ## Boundaries

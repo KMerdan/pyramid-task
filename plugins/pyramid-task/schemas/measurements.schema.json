@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.codex/pyramid-task/measurements.schema.json",
+  "title": "Local measurements for the current plan and Git commit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "plan_id", "revision", "graph_version", "context_id", "commit", "runs"],
+  "properties": {
+    "schema": {"const": "pyramid-measurements-v1"},
+    "plan_id": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "context_id": {"type": "string", "pattern": "^CTX-[A-F0-9]{32}$"},
+    "graph_version": {"type": "integer", "minimum": 1},
+    "commit": {"$ref": "#/$defs/commit"},
+    "runs": {
+      "type": "array", "minItems": 1, "maxItems": 32,
+      "description": "Newest completion first. One attempt per logical run ID.",
+      "items": {"$ref": "#/$defs/run"}
+    }
+  },
+  "$defs": {
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "attempt", "completed_at"],
+      "anyOf": [{"required": ["tests"]}, {"required": ["coverage"]}],
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+        "attempt": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "task": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{0,127}$"},
+        "completed_at": {
+          "type": "string", "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "tests": {
+          "type": "object", "additionalProperties": false,
+          "required": ["format", "passed", "failed", "skipped"],
+          "properties": {
+            "format": {"enum": ["junit", "vitest"]},
+            "passed": {"$ref": "#/$defs/count"},
+            "failed": {"$ref": "#/$defs/count"},
+            "skipped": {"$ref": "#/$defs/count"}
+          },
+          "not": {"properties": {"passed": {"const": 0}, "failed": {"const": 0}, "skipped": {"const": 0}}}
+        },
+        "coverage": {
+          "type": "object", "additionalProperties": false,
+          "required": ["format", "scope", "files", "covered", "total", "uncovered"],
+          "properties": {
+            "format": {"const": "lcov"},
+            "scope": {"enum": ["project", "changed"]},
+            "files": {"type": "integer", "minimum": 1, "maximum": 2048,
+                      "description": "Source files in the supplied LCOV report before filtering changed lines."},
+            "base": {"$ref": "#/$defs/commit"},
+            "covered": {"$ref": "#/$defs/count"},
+            "total": {"$ref": "#/$defs/count"},
+            "uncovered": {
+              "type": "array", "maxItems": 20, "uniqueItems": true,
+              "items": {
+                "type": "string", "maxLength": 240,
+                "pattern": "^(?!~)(?!(?:.*/)?(?:\\.{1,2}|\\.git|\\.pyramid)(?:/|:))[^/:\\\\\\x00-\\x1f\\x7f-\\x9f]+(?:/[^/:\\\\\\x00-\\x1f\\x7f-\\x9f]+)*:[1-9][0-9]{0,8}$"
+              }
+            }
+          },
+          "if": {"properties": {"scope": {"const": "changed"}}},
+          "then": {"required": ["base"]},
+          "else": {"not": {"required": ["base"]}}
+        }
+      }
+    }
+  }
+}

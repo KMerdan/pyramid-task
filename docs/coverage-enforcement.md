@@ -4,6 +4,8 @@
 
 When a schema-3 plan enables a hard `coverage_gate` (or when a repository declares `.pyramid-coverage.json`), Pyramid Task requires collected, verified line-coverage evidence before passing a joint audit, a final intent audit, or formal closure. Planning records, manual numbers, or older audit verdicts never satisfy the current gate.
 
+For Monitor, [import existing reports with `measure`](../plugins/pyramid-task/references/code-coverage.md#import-existing-reports-for-monitor) after `update`. For example, `measure --project ROOT --run-id ci-483 --junit junit.xml --lcov lcov.info` accepts either report independently. Substitute `--vitest vitest.json` for JUnit when using Vitest. The local summary needs no threshold, starts no tests and leaves the gate unchanged. Its file count refers to the supplied LCOV report.
+
 ## Commands, modes, and exit codes
 
 | Command form | Mode | Exit code | Behavior |
