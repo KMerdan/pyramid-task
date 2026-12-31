@@ -96,6 +96,7 @@
         "properties": {
           "status": {"enum": ["unsupported", "unavailable", "partial", "available", "empty"]},
           "attempt_count": {"$ref": "#/$defs/optionalCount"}, "result_count": {"$ref": "#/$defs/optionalCount"},
+          "worker_usage": {"$ref": "#/$defs/workerUsage"},
           "unlinked_count": {"$ref": "#/$defs/optionalCount"}, "truncated": {"type": "boolean"}
         },
         "if": {"properties": {"status": {"const": "unsupported"}}},
@@ -110,6 +111,12 @@
           "else": {"properties": {"attempt_count": {"type": "integer"}}}
         },
         "allOf": [
+          {
+            "if": {"required": ["worker_usage"]},
+            "then": {"properties": {
+              "status": {"enum": ["available", "partial"]}, "attempt_count": {"type": "integer", "minimum": 1}
+            }}
+          },
           {
             "if": {"properties": {"status": {"const": "empty"}}},
             "then": {"properties": {
@@ -150,6 +157,19 @@
   },
   "unevaluatedProperties": false,
   "$defs": {
+    "tokenCount": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "workerUsage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "turns", "input_tokens", "cached_input_tokens", "output_tokens",
+                   "reasoning_output_tokens", "total_tokens"],
+      "properties": {
+        "source": {"const": "codex_app_server"},
+        "turns": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "input_tokens": {"$ref": "#/$defs/tokenCount"}, "cached_input_tokens": {"$ref": "#/$defs/tokenCount"},
+        "output_tokens": {"$ref": "#/$defs/tokenCount"}, "reasoning_output_tokens": {"$ref": "#/$defs/tokenCount"},
+        "total_tokens": {"$ref": "#/$defs/tokenCount"}
+      }
+    },
     "node": {"type": "string", "pattern": "^[A-Z][A-Z0-9-]{0,127}$"},
     "nullableNode": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/node"}]},
     "nodes": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/node"}},

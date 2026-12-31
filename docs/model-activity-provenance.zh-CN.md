@@ -28,8 +28,13 @@ python3 plugins/pyramid-task/scripts/pyramid.py models activity \
 | `plan_ref` | 当前活动计划的 64 位小写十六进制引用；`--unbound` 模式下为 `null` |
 | `attempt_count`、`result_count`、`unlinked_count` | 仅覆盖已读取记录的去重计数（`status == "unavailable"` 时 `attempt_count` 保持 `null`，绝不用 `0` 或 `result_count` 补齐） |
 | `truncated` | 尝试数或结果数超过 50 条（两个数组各上限 50 项，尝试按最近优先排序）或超过每类 4,096 条扫描上限时为 `true`（超过扫描上限同时将 `status` 设为 `"partial"`） |
+| `worker_usage` | 可选，来源为 `codex_app_server`，汇总读取范围内有实测数据的工作轮次。缺失时用量未知。 |
 | `attempts[]` | `{operation, role, attempt_id, parent_attempt_id, started_at, kind, status, result_ref, provenance: "worker", text_estimate}`；其中 `kind` 为 `"request"` / `"context_retry"` / `"repair"`，`status` 为 `"started"` / `"failed"` / `"returned"` / `"published"`，仅 `published` 时 `result_ref` 非空。`--unbound` 同时包含真正调用 worker 的 `models select` 策略评估（`operation: "assess"`、`role: "plan"`、`plan_ref: null`；显式 `--lean` 跳过评估、空/非法输入、`confirm` 与 `preflight` 均零新增） |
 | `results[]` | 已提交事件采纳的回执：`{operation, role, attempt_id, result_ref, provenance}`；`provenance` 为 `"linked"`（含 `attempt_id`）或 `"unlinked"`（`attempt_id: null`）；`assess` 永不进入活动计划结果或快照计数 |
+
+每次 Codex 临时工作线程只运行一轮。只采用该轮成功结束前，线程和轮次 ID 均相符的最后一条 `thread/tokenUsage/updated` 累计值 `tokenUsage.total`。末条数据缺失或无效时跳过该轮。每次有实测的尝试只计一次，包含重试和模型已完成但输出未通过校验的轮次。本机活动库按需新增 `codex_usage` 表，仅存尝试 ID 和五个计数。无需迁移旧库、改写回执或读取历史会话。
+
+当前计划的快照复用同一份 `activity.worker_usage` 汇总。`turns` 统计最近最多 4,096 条尝试中的实测轮次，明细的 50 条显示上限不影响汇总。`total_tokens` 等于 `input_tokens` 与 `output_tokens` 之和，后两者已分别包含 `cached_input_tokens` 和 `reasoning_output_tokens`。Hook 可能记录同一批请求，两组计数应分开使用。这里不含日常聊天，无法据此确定账单。
 
 在 `model-run.schema.json` 中，仅在成功记录实际请求后附带可选 `attempt` 字段（`{"schema": "pyramid-attempt-ref-v1", "attempt_id": "<64hex>"}`）。与 `5.3.0` 的兼容边界：
 - 对未重选、无门槛的初始规划回执，`5.3.0` 运行时可读取含 `attempt` 的增量回执并通过校验与检查；

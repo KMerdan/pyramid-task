@@ -18,4 +18,6 @@ If a model or project rule change was interrupted, the current-plan query stops.
 
 Attempt records stay on this machine beside the usage store and hold no prompts, answers or account details. They belong to one checkout at one path, so results accepted before a move or copy read as `unlinked`. `PYRAMID_USAGE=off` stops new attempt records and leaves accepted receipts readable. A collection failure never changes routing or task results.
 
+Report `worker_usage` only when present. It totals measured tokens from `turns` completed, single-turn Codex workers in this query, including measured retries. Missing usage stays unknown. The count covers the scan window, even when only 50 attempts are listed. Cache and reasoning counts already contribute to input and output respectively. Keep this source separate from Hook counts that could overlap, billing data and text estimates.
+
 Every attempt carries `text_estimate`. It is `null` unless the request was made with `PYRAMID_TEXT_ESTIMATES=on`. It then holds `method: utf8_bytes_div_4`, `input` and `output`, each the UTF-8 byte count divided by four and rounded up. `output` is `null` when no response text is available. It is not billing data. Never report it as measured tokens or cost, and never infer input or retry cost from an accepted output or a CLI count.
