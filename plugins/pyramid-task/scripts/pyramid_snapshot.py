@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from pyramid_state import canonical_sha256
+from pyramid_worker_usage import FIELDS, MAX_TOTAL, SCAN_LIMIT, SOURCE, valid_counts
 
 SCHEMA = "pyramid-snapshot-v1"
 ROW_LIMIT = 16
@@ -108,6 +109,12 @@ def activity_view(data):
         require(not (attempts or results or result["truncated"]))
     elif status == "available":
         require((attempts or results) and not unlinked)
+    if "worker_usage" in data:
+        usage = producer_fields(data["worker_usage"], "source", "turns", *FIELDS)
+        require(status in ("available", "partial") and usage["source"] == SOURCE
+                and count(usage["turns"]) and 1 <= usage["turns"] <= min(attempts, SCAN_LIMIT)
+                and valid_counts(usage, MAX_TOTAL))
+        result["worker_usage"] = usage
     return result
 
 

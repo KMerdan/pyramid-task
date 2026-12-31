@@ -64,7 +64,7 @@ python3 plugins/pyramid-task/scripts/pyramid.py inspect \
 - 游标绑定解析后的路径，以及根目录、元数据目录和已有锁文件的本地身份。即便同一路径替换成内容完全相同的副本，原游标也会失效。此前缺少该绑定的游标同样返回 `stale`。请确认项目身份，再去掉 `--after` 重新读取。
 - 私有检查点只核验前 16 行。检查点损坏或无法核实时，正式交接标记仍可见，对应的 `checkpoint_id` 置为 `null`，快照返回 `partial` 和 `omitted.continuation: null`。仅核验这个项目本地及旧版的存储位置，不跨工作树搜索草稿。
 - 分页支持 `plan.models-reselected`、`rule.exception-granted` 和 `rule.exception-revoked`，只返回既有的事件摘要字段。模型选择、批准引用和理由不对外展示。
-- `revisions.activity` 只覆盖汇总字段 `status`、`attempt_count`、`result_count`、`unlinked_count` 和 `truncated`。某次尝试从 `started` 变为 `failed` 或 `published` 时，这些字段可能全部不变。仅当 `capabilities.activity` 为 `true` 且 `models --help` 列出 `activity` 时，才对同一项目运行 `models activity --project ROOT --json` 查询明细。若尝试仍为 `started`，即使摘要没变也要定期重读，并限制重试次数。仍没有结果时，显示为结果未知。
+- `revisions.activity` 覆盖汇总字段 `status`、`attempt_count`、`result_count`、`unlinked_count`、`truncated` 以及可选的 [`worker_usage` 实测用量](model-activity-provenance.zh-CN.md)。某次尝试从 `started` 变为 `failed` 或 `published` 时，这些字段可能全部不变。仅当 `capabilities.activity` 为 `true` 且 `models --help` 列出 `activity` 时，才对同一项目运行 `models activity --project ROOT --json` 查询明细。若尝试仍为 `started`，即使摘要没变也要定期重读，并限制重试次数。仍没有结果时，显示为结果未知。
 - 项目已有锁文件时，快照读取期间会持有共享锁。状态写入和保存检查点可能需要等待读取结束，大项目尤其明显。每个项目同一时间只发起一次轮询，等本次读取完成再开始下一次。避免挂起持锁的读取进程。
 - **严格白名单**：省略原始提示词、交接正文、操作者姓名、密钥、变更 `guard` 及可执行命令参数；所有证据引用均脱敏为 `sha256:<64hex>` 或 `null`。
 

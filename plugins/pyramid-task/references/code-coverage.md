@@ -1,5 +1,27 @@
 # Coverage at planning time
 
+## Import existing reports for Monitor
+
+After a successful `update`, use `measure` to share test counts or line coverage from the same run. This also works on its own without a threshold or coverage policy. Use the Git worktree root as the project, keep `.pyramid/local-v1/` ignored and untracked, and pass the exact report paths. The command reads existing reports and never starts a test runner.
+
+For a task, copy the update event's `graph_version` and `context_id` into the version and context guards. Pass the full commit captured when running the tests. Use the same run ID, task and attempt for reports arriving separately.
+
+```bash
+python3 ../../scripts/pyramid.py measure --project "$project" --task TASK-203 \
+  --run-id ci-483 --attempt 1 --commit "$tested_commit" --expected-version "$version" \
+  --expected-context "$context" --junit "$reports/junit.xml" --json
+python3 ../../scripts/pyramid.py measure --project "$project" --task TASK-203 \
+  --run-id ci-483 --attempt 1 --commit "$tested_commit" --expected-version "$version" \
+  --expected-context "$context" --lcov "$reports/lcov.info" --scope changed --base "$base_commit" --json
+```
+
+- For Vitest's JSON reporter, use `--vitest "$reports/vitest.json"` in place of `--junit`. Pending and todo tests count as skipped. Supply either test format alone or combine it with `--lcov` in a single import. Omit `--task` for a project run.
+- LCOV defaults to `--scope project`, counting executable lines listed in the report. Use `--scope changed --base` with a full local commit to count only reported lines changed in the worktree, including untracked files. A zero denominator means no applicable lines. `coverage.files` counts all sources named by LCOV before filtering. Check this number before drawing conclusions about a whole project. Only referenced sources are checked. Reports and source files may each be up to 8 MiB, with at most 2,048 sources and 64 MiB of source data.
+- Use a fresh run ID for each independent run. Set `--completed-at` to the actual UTC finish time (for example `2026-01-03T12:04:05Z`) when importing later. The default is the first import time for that attempt. Replays do nothing. A higher attempt replaces the entire older attempt. Conflicting data for one attempt is rejected.
+- The [local index](../schemas/measurements.schema.json) retains up to 32 runs in `.pyramid/local-v1/measurements.json`, newest first. It stores counts and up to 20 relative uncovered locations per run, excluding test names and raw output. A different plan context, graph version, plan revision or HEAD invalidates the index. A commit ID alone cannot establish whether uncommitted inputs matched the run.
+
+These measurements have no effect on acceptance, audits, closure or an existing gate. An import failure leaves the task update committed. Retry only the import.
+
 ## Confirm the decision
 
 After scoping an intent, inspect the repository instructions, CI, test runner and any `.pyramid-coverage.json` at the project root. Ask the user whether to require a minimum percentage of executable lines covered. Present the available scope, minimum, exclusions and test command. Reuse an explicit decision already made for that intent.

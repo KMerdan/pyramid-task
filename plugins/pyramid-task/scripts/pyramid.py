@@ -69,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
     _cli_models.add_commands(sub)
     import pyramid_resources
     pyramid_resources.add_commands(sub)
+    import pyramid_measurements
+    pyramid_measurements.add_commands(sub)
     import pyramid_cli_storage
     pyramid_cli_storage.add_commands(sub)
     import pyramid_cli_intents
@@ -106,6 +108,9 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
 
 def _invoke(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if args.command == "measure":
+        import pyramid_measurements
+        return pyramid_measurements.run(args)
     if args.command == "intents":
         import pyramid_cli_intents
         return pyramid_cli_intents.run(args)

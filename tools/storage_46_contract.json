@@ -2,6 +2,7 @@
   "base": "675096608cd731d7effd7a5c6ea477396341abab",
   "actions": {
     "coverage": "read|collect",
+    "measure": "local-measurements",
     "create": "initialize",
     "new-intent": "preview|switch",
     "assess": "preview|baseline",

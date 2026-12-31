@@ -28,6 +28,7 @@ python3 plugins/pyramid-task/scripts/pyramid.py models activity \
 | `plan_ref` | 64-char lowercase hex reference for the active plan, or `null` for `--unbound` |
 | `attempt_count`, `result_count`, `unlinked_count` | Deduplicated counts over read records only (`attempt_count` is `null` when `status == "unavailable"`, never backfilled with `0` or `result_count`) |
 | `truncated` | `true` when more than 50 attempts or 50 results exist (arrays cap at 50 items each, most recent attempts first) or when the per-category 4,096-row scan limit is exceeded (which also sets `status: "partial"`) |
+| `worker_usage` | Optional `codex_app_server` totals for measured worker turns in the scan window. Missing measurements stay unknown. |
 | `attempts[]` | `{operation, role, attempt_id, parent_attempt_id, started_at, kind, status, result_ref, provenance: "worker", text_estimate}` where `kind` is `"request"`, `"context_retry"`, or `"repair"`, `status` is `"started"`, `"failed"`, `"returned"`, or `"published"`, and `result_ref` is non-null only when `status == "published"`. Unbound `--unbound` attempts also include `models select` strategy assessments (`operation: "assess"`, `role: "plan"`, `plan_ref: null`) whenever `assess` actually invokes a worker (explicit `--lean` skipping assessment, invalid inputs, `confirm`, and `preflight` add zero records) |
 | `results[]` | Committed event receipts: `{operation, role, attempt_id, result_ref, provenance}` where `provenance` is `"linked"` (non-null `attempt_id`) or `"unlinked"` (`attempt_id: null`); `assess` is never included in active-plan results or snapshot counts |
 
@@ -35,6 +36,12 @@ When a routed request is recorded in `model-run.schema.json`, an optional `attem
 - The `5.3.0` runtime can read incremental receipts containing `attempt` for un-reselected, ungated initial planning receipts and passes validation/inspection;
 - The `5.3.0` strict `model-run.schema.json` (`additionalProperties: false`) rejects incremental receipts that include `attempt`;
 - When `PYRAMID_USAGE=off` or the attempt store is unavailable, receipts keep the original fields without `attempt`.
+
+## Measured worker tokens
+
+Each ephemeral Codex worker runs one turn. A successful turn contributes its latest `thread/tokenUsage/updated` cumulative `tokenUsage.total` matching both thread and turn before completion. A missing or invalid final measurement contributes nothing. Each observed attempt counts once, including a measured retry or a completed turn whose output later fails validation. The optional private `codex_usage` table stores only the attempt ID and five counters. Receipts, old databases and disabled collection require no migration or history access.
+
+The current plan snapshot exposes the same `activity.worker_usage` summary. `turns` counts measured attempts among the latest 4,096 read, even when the output lists only 50. `total_tokens` equals `input_tokens` plus `output_tokens`. Those already include `cached_input_tokens` and `reasoning_output_tokens` respectively. Keep Hook measurements separate because they can cover the same requests. The summary excludes ordinary host chat and cannot establish account costs.
 
 ## Environment controls, privacy, and failure boundaries
 

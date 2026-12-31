@@ -14,9 +14,9 @@ from pyramid_files import load_json, utc_now
 from pyramid_model_policy import OPERATIONS, ROLES
 from pyramid_state import canonical_sha256
 from pyramid_usage import collection_enabled, usage_path
+from pyramid_worker_usage import FIELDS, SCAN_LIMIT, SOURCE, capture_usage, valid_counts
 
 LIMIT = 50
-SCAN_LIMIT = 4096
 REFERENCE = "pyramid-attempt-ref-v1"
 _HEX = re.compile("[a-f0-9]{64}")
 _ERRORS = (OSError, sqlite3.Error, ValueError, RuntimeError, OverflowError)
@@ -89,6 +89,14 @@ def _store(row):
             ON CONFLICT(attempt_id) DO UPDATE SET plan_ref=excluded.plan_ref,
                 status=excluded.status, result_ref=excluded.result_ref,
                 receipt_ref=excluded.receipt_ref, output=excluded.output""", row)
+        if "total_tokens" in row:
+            # Keep the v1 attempts columns intact for older writers. Publication can
+            # save one attempt repeatedly, but never adds another measured turn.
+            db.execute("""CREATE TABLE IF NOT EXISTS codex_usage (
+                attempt_id TEXT PRIMARY KEY, input_tokens INTEGER NOT NULL, cached_input_tokens INTEGER NOT NULL,
+                output_tokens INTEGER NOT NULL, reasoning_output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL)""")
+            db.execute("""INSERT INTO codex_usage VALUES (:attempt_id, :input_tokens, :cached_input_tokens,
+                :output_tokens, :reasoning_output_tokens, :total_tokens) ON CONFLICT(attempt_id) DO NOTHING""", row)
 
 
 def _estimate(text):
@@ -140,7 +148,9 @@ class Attempts:
         self.rows.append(row)
         self.saved = self._save(row)
         # Never catch a worker exception as a storage failure or dispatch it twice.
-        text, observation = self.worker(selection, prompt, project)
+        with capture_usage() as measured:
+            text, observation = self.worker(selection, prompt, project)
+        row.update(measured)
         row["status"] = "returned"
         if estimates:
             try:
@@ -212,24 +222,35 @@ def _attempt(row):
 def _read(scope, plan_ref):
     path = _path(False)
     if path is None:
-        return {}, False, False
+        return {}, False, False, None
     attempts, partial, truncated = {}, False, False
+    usage = dict.fromkeys(FIELDS, 0)
+    turns = 0
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
         db.row_factory = sqlite3.Row
         if db.execute("PRAGMA user_version").fetchone()[0] != 1:
             raise ValueError("Unknown activity version")
-        rows = db.execute("""SELECT * FROM attempts WHERE scope=? AND plan_ref IS ?
-                             ORDER BY rowid DESC LIMIT ?""", (scope, plan_ref, SCAN_LIMIT + 1))
+        measured = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='codex_usage'").fetchone()
+        join = "LEFT JOIN codex_usage USING(attempt_id)" if measured else ""
+        rows = db.execute(f"""SELECT * FROM attempts {join} WHERE scope=? AND plan_ref IS ?
+                              ORDER BY attempts.rowid DESC LIMIT ?""", (scope, plan_ref, SCAN_LIMIT + 1))
         for i, row in enumerate(rows):
             if i == SCAN_LIMIT:
                 partial = truncated = True
                 break
             item = _attempt(row)
-            if item is None:
+            if item is None or item["attempt_id"] in attempts:
                 partial = True
                 continue
             attempts[item["attempt_id"]] = (item, row["receipt_ref"])
-    return attempts, partial, truncated
+            if measured and any(row[k] is not None for k in FIELDS):
+                if item["status"] == "started" or not valid_counts(row):
+                    partial = True
+                    continue
+                turns += 1
+                for key in FIELDS:
+                    usage[key] += row[key]
+    return attempts, partial, truncated, dict(usage, source=SOURCE, turns=turns) if turns else None
 
 
 def _accepted(receipt, scope, plan_id, attempts):
@@ -258,9 +279,9 @@ def activity_summary(paths, plan, state):
     plan_ref = _plan(scope, plan_id)
     unavailable = False
     try:
-        attempts, partial, truncated = _read(scope, plan_ref)
+        attempts, partial, truncated, usage = _read(scope, plan_ref)
     except (*_ERRORS, IndexError):
-        attempts, partial, truncated, unavailable = {}, False, False, True
+        attempts, partial, truncated, unavailable, usage = {}, False, False, True, None
     results = {}
     if plan:
         try:
@@ -296,4 +317,5 @@ def activity_summary(paths, plan, state):
                 attempt_count=None if unavailable else len(attempts), result_count=len(results),
                 unlinked_count=unlinked, truncated=truncated or max(len(attempts), len(results)) > LIMIT,
                 attempts=[item for item, _ in attempts.values()][:LIMIT],
-                results=[results[key] for key in sorted(results)[:LIMIT]])
+                results=[results[key] for key in sorted(results)[:LIMIT]],
+                **({"worker_usage": usage} if usage else {}))

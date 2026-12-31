@@ -4,6 +4,8 @@
 
 当 schema-3 计划启用硬性 `coverage_gate`（或仓库根目录存在 `.pyramid-coverage.json` 规则）时，Pyramid Task 在联合审计、最终目标审计与正式关闭前强制要求已收集且经验证的行覆盖率证据。规划记录、手工填报数字或历史审计结论均不能替代当前候选的实测覆盖率。
 
+要在 Monitor 里查看已有报告，可在 `update` 成功后[用 `measure` 导入](../plugins/pyramid-task/references/code-coverage.md#import-existing-reports-for-monitor)。例如 `measure --project ROOT --run-id ci-483 --junit junit.xml --lcov lcov.info`，两份报告可以单独提供。Vitest 用户可把 `--junit junit.xml` 换成 `--vitest vitest.json`。本机汇总无需设定门槛，不会触发测试，也不影响审计或关闭条件。覆盖率的文件数仅统计 LCOV 报告列出的文件。
+
 ## 命令形式、模式与退出码
 
 | 命令形式 | 模式 | 退出码 | 行为 |

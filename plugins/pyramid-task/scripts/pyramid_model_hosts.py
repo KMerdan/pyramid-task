@@ -10,6 +10,7 @@ from contextlib import contextmanager
 
 from pyramid_errors import PyramidError
 from pyramid_review import check_size
+from pyramid_worker_usage import codex_total, current_usage
 
 
 class HostStream:
@@ -150,14 +151,22 @@ def _codex_turn(stream, model, prompt, cwd):
                         "developerInstructions": "Return the requested JSON object. Use the supplied task context. Do not use tools or dispatch other agents."})
     if thread["model"] != model:
         raise PyramidError(f"Codex selected {thread['model']} instead of {model}")
-    session = thread["thread"]["id"]
+    metadata = thread["thread"]
+    session = metadata["id"]
     events = []
+    # A resumed or persistent thread's totals may include other turns.
+    usage = current_usage() if metadata.get("ephemeral", True) is True and not metadata.get("turns") else None
 
     def observe(message):
         p = message.get("params", {})
+        method = message["method"]
+        if method == "thread/tokenUsage/updated":
+            if usage is not None and isinstance(p, dict) and p.get("threadId") == session:
+                # turn/start may deliver notifications before it returns the turn ID.
+                events.append((method, dict(turnId=p.get("turnId"), counts=codex_total(p.get("tokenUsage")))))
+            return
         if p.get("threadId") != session:
             return
-        method = message["method"]
         if method == "thread/settings/updated" and p["threadSettings"]["model"] != model:
             raise PyramidError("Codex changed the worker model during the turn")
         if method == "model/rerouted":
@@ -169,12 +178,16 @@ def _codex_turn(stream, model, prompt, cwd):
                          "input": [{"type": "text", "text": prompt}]}, observe)
     turn = started["turn"]["id"]
     answer = None
+    measured = None
     index = 0
     while True:
         while index < len(events):
             method, p = events[index]
             index += 1
-            if method == "item/completed" and p.get("turnId") == turn:
+            if method == "thread/tokenUsage/updated" and p.get("turnId") == turn:
+                # This fresh thread runs exactly one turn. Updates replace its cumulative total.
+                measured = p["counts"]
+            elif method == "item/completed" and p.get("turnId") == turn:
                 item = p["item"]
                 if item["type"] == "agentMessage":
                     answer = item["text"]
@@ -183,6 +196,8 @@ def _codex_turn(stream, model, prompt, cwd):
             elif method == "turn/completed" and p["turn"]["id"] == turn:
                 if p["turn"]["status"] != "completed" or not answer:
                     raise PyramidError(f"Codex turn did not complete with output: {p['turn'].get('error')}")
+                if measured and all(isinstance(v, str) and v for v in (session, turn)):
+                    usage.update(measured)
                 return answer, {"session": session, "turn": turn, "requested": model, "effective": thread["model"]}
         msg = stream.receive()
         if "method" in msg and "id" in msg:
